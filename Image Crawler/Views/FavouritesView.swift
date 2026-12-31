@@ -57,9 +57,17 @@ struct FavouritesView: View {
         var id: Int64 { record.id }
     }
 
+    private struct SelectionKey: Hashable {
+        let sessionID: String
+        let imageID: Int64
+    }
+
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+    @State private var isSelecting = false
+    @State private var selection: Set<SelectionKey> = []
+    @State private var confirmingUnfavourite = false
     @State private var searchText = ""
     @State private var selectedTag: String?
     @State private var untaggedOnly = false
@@ -151,11 +159,16 @@ struct FavouritesView: View {
                     .transition(.opacity)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting && !groups.isEmpty {
+                selectionBar
+            }
+        }
         .navigationTitle("Favourites")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
         .toolbar {
-            if !groups.isEmpty {
+            if !groups.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
@@ -195,6 +208,13 @@ struct FavouritesView: View {
                     }
                 }
             }
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? "Done" : "Select") {
+                        endOrStartSelecting()
+                    }
+                }
+            }
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
@@ -227,6 +247,18 @@ struct FavouritesView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Labels are stored with the image in its session. Leave empty to remove tags.")
+        }
+        .confirmationDialog(
+            selection.count == 1 ? "Unfavourite 1 image?" : "Unfavourite \(selection.count) images?",
+            isPresented: $confirmingUnfavourite,
+            titleVisibility: .visible
+        ) {
+            Button("Unfavourite", role: .destructive) {
+                performUnfavourite()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their star will be removed in their own sessions.")
         }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -472,9 +504,18 @@ struct FavouritesView: View {
             LazyVGrid(columns: thumbColumns, spacing: 4) {
                 ForEach(group.images) { record in
                     Button {
-                        open(record, in: group)
+                        if isSelecting {
+                            toggleSelection(record, in: group)
+                        } else {
+                            open(record, in: group)
+                        }
                     } label: {
                         GalleryThumb(record: record)
+                            .overlay(alignment: .topTrailing) {
+                                if isSelecting {
+                                    selectionBadge(isOn: selection.contains(SelectionKey(sessionID: group.summary.id, imageID: record.id)))
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -495,6 +536,101 @@ struct FavouritesView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private var selectionBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button("Select All") {
+                    selection = Set(displayedGroups.flatMap { group in
+                        group.images.map { SelectionKey(sessionID: group.summary.id, imageID: $0.id) }
+                    })
+                }
+                .buttonStyle(.bordered)
+                .disabled(displayedGroups.isEmpty)
+
+                Button("Clear") {
+                    selection.removeAll()
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+
+                Spacer(minLength: 4)
+
+                Text("\(selection.count) selected")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Button(role: .destructive) {
+                confirmingUnfavourite = true
+            } label: {
+                Label("Unfavourite", systemImage: "star.slash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selection.isEmpty)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func selectionBadge(isOn: Bool) -> some View {
+        ZStack {
+            if isOn {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 24, height: 24)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+            } else {
+                Circle()
+                    .strokeBorder(Color.white, lineWidth: 2)
+                    .background(Circle().fill(Color.black.opacity(0.2)))
+                    .frame(width: 22, height: 22)
+            }
+        }
+        .padding(6)
+    }
+
+    private func endOrStartSelecting() {
+        isSelecting.toggle()
+        if !isSelecting {
+            selection.removeAll()
+        }
+    }
+
+    private func toggleSelection(_ record: ImageRecord, in group: FavouriteGroup) {
+        let key = SelectionKey(sessionID: group.summary.id, imageID: record.id)
+        if selection.contains(key) {
+            selection.remove(key)
+        } else {
+            selection.insert(key)
+        }
+    }
+
+    private func performUnfavourite() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        selection.removeAll()
+        Task { @MainActor in
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                await database.setFavourite(ids: keys.map { $0.imageID }, value: false)
+                await database.close()
+            }
+            showNotice(chosen.count == 1 ? "Removed 1 from favourites" : "Removed \(chosen.count) from favourites")
+            await load()
+            if groups.isEmpty {
+                isSelecting = false
+            }
+        }
     }
 
     private func open(_ record: ImageRecord, in group: FavouriteGroup) {
@@ -567,6 +703,14 @@ struct FavouritesView: View {
             }
         }
         groups = found
+        let validKeys = Set(found.flatMap { group in
+            group.images.map { SelectionKey(sessionID: group.summary.id, imageID: $0.id) }
+        })
+        selection = selection.intersection(validKeys)
+        if found.isEmpty {
+            isSelecting = false
+            selection.removeAll()
+        }
         if let selectedTag {
             let stillPresent = found.contains { group in
                 group.images.contains { (group.tagsByImage[$0.id] ?? []).contains(selectedTag) }
