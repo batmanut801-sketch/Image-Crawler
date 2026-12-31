@@ -213,10 +213,14 @@ struct BlockedHostsView: View {
     }
 
     private var blockedHostLines: [String] {
-        blockedHosts.map { host -> String in
-            guard let entry = usage[host], entry.images > 0 else { return host }
+        var lines = blockedHosts.map { host -> String in
+            guard let entry = usage[host], entry.images > 0 else { return "\(host)\tNo saved images yet" }
             return "\(host)\t\(usageText(for: host))"
         }
+        let count = blockedHosts.count
+        lines.append("")
+        lines.append(count == 1 ? "1 host blocked" : "\(count) hosts blocked")
+        return lines
     }
 
     private func shareHosts() {
