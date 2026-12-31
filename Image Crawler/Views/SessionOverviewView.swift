@@ -16,6 +16,7 @@ struct SessionOverviewView: View {
     @State private var topPages: [PageRecord] = []
     @State private var largestImage: ImageRecord?
     @State private var favouriteCount = 0
+    @State private var deletedCount = 0
     @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
@@ -235,6 +236,32 @@ struct SessionOverviewView: View {
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
+            }
+            if deletedCount > 0 {
+                Divider()
+                NavigationLink {
+                    RecentlyDeletedView(database: database, onRestored: {
+                        Task { await load() }
+                    })
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trash")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Recently deleted")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("\(deletedCount)")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if let durationText {
                 Divider()
@@ -496,6 +523,7 @@ struct SessionOverviewView: View {
         let records = await database.records()
         largestImage = records.max { $0.byteSize < $1.byteSize }
         favouriteCount = await database.favouriteCount()
+        deletedCount = (await database.deletedImages()).count
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
