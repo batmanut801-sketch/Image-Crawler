@@ -361,6 +361,9 @@ enum CrawlEngine {
             guard let info = ImageDecoding.inspect(data: data) else {
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Not an image")
             }
+            if !settings.allowsImageFormat(ImageDecoding.format(of: data)) {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
             if settings.minImageSide > 0 && (info.width < settings.minImageSide || info.height < settings.minImageSide) {
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
             }

@@ -17,10 +17,31 @@ struct ImageInfo {
     let typeIdentifier: String?
 }
 
+enum ImageFormat: String {
+    case jpeg
+    case png
+    case gif
+    case webp
+    case other
+}
+
 enum ImageDecoding {
     /// SHA-256 of the image bytes, used to recognise the same picture saved twice.
     static func contentHash(of data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The real type of the downloaded bytes, read from the file signature.
+    static func format(of data: Data) -> ImageFormat {
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return .jpeg }
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return .png }
+        if data.starts(with: Array("GIF8".utf8)) { return .gif }
+        if data.count >= 12,
+           data.starts(with: Array("RIFF".utf8)),
+           data.dropFirst(8).starts(with: Array("WEBP".utf8)) {
+            return .webp
+        }
+        return .other
     }
 
     static func inspect(data: Data) -> ImageInfo? {

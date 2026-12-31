@@ -19,6 +19,10 @@ struct CrawlSettings: Codable, Equatable {
     var allowCrossHostImages: Bool = true
     var skipDuplicateImages: Bool = true
     var skipHostsText: String = ""
+    var allowJPEG: Bool = true
+    var allowPNG: Bool = true
+    var allowGIF: Bool = true
+    var allowWebP: Bool = true
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
     var skipDuplicateImages: Bool = true
@@ -45,6 +49,10 @@ struct CrawlSettings: Codable, Equatable {
         allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages
         skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
         skipHostsText = try container.decodeIfPresent(String.self, forKey: .skipHostsText) ?? defaults.skipHostsText
+        allowJPEG = try container.decodeIfPresent(Bool.self, forKey: .allowJPEG) ?? defaults.allowJPEG
+        allowPNG = try container.decodeIfPresent(Bool.self, forKey: .allowPNG) ?? defaults.allowPNG
+        allowGIF = try container.decodeIfPresent(Bool.self, forKey: .allowGIF) ?? defaults.allowGIF
+        allowWebP = try container.decodeIfPresent(Bool.self, forKey: .allowWebP) ?? defaults.allowWebP
         minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
         skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
@@ -56,6 +64,16 @@ struct CrawlSettings: Codable, Equatable {
     var includeTerms: [String] { CrawlSettings.terms(from: includeTermsText) }
     var excludeTerms: [String] { CrawlSettings.terms(from: excludeTermsText) }
     var skipHosts: [String] { CrawlSettings.terms(from: skipHostsText) }
+
+    func allowsImageFormat(_ format: ImageFormat) -> Bool {
+        switch format {
+        case .jpeg: return allowJPEG
+        case .png: return allowPNG
+        case .gif: return allowGIF
+        case .webp: return allowWebP
+        case .other: return true
+        }
+    }
 
     var hostDelay: TimeInterval {
         TimeInterval(max(0, hostDelayMilliseconds)) / 1000

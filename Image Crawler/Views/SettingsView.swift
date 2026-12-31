@@ -66,10 +66,14 @@ struct SettingsView: View {
                 TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settingsStore.settings.skipHostsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                Toggle("Download JPEG", isOn: $settingsStore.settings.allowJPEG)
+                Toggle("Download PNG", isOn: $settingsStore.settings.allowPNG)
+                Toggle("Download GIF", isOn: $settingsStore.settings.allowGIF)
+                Toggle("Download WebP", isOn: $settingsStore.settings.allowWebP)
             } header: {
                 Text("Images")
             } footer: {
-                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored.")
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. The format toggles check the downloaded file's actual type, and switched-off formats are skipped.")
             }
 
             Section {
