@@ -191,6 +191,7 @@ struct HostImagesView: View {
                     .padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.bottom, 16)
+                    .allowsHitTesting(false)
                     .transition(.opacity)
             }
         }

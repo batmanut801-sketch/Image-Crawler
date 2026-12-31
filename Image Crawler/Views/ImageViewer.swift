@@ -77,6 +77,7 @@ struct ImageViewer: View {
                     .padding(.vertical, 8)
                     .background(Color.black.opacity(0.65), in: Capsule())
                     .padding(.top, 70)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottom) {

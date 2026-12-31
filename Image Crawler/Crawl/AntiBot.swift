@@ -90,7 +90,13 @@ private final class ChallengeRunner {
         let view = WKWebView(frame: frame, configuration: configuration)
         view.customUserAgent = userAgent
         view.alpha = 0.01
+        // Keep the hidden challenge browser invisible to eyes, touch and VoiceOver.
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.backgroundColor = .clear
         view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        view.accessibilityElementsHidden = true
         let window = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
