@@ -599,6 +599,11 @@ struct SessionRow: View {
                     .lineLimit(1)
                 HStack(spacing: 8) {
                     Label("\(summary.imageCount) images", systemImage: "photo")
+                    if summary.favouriteCount > 0 {
+                        Text("·")
+                        Label("\(summary.favouriteCount)", systemImage: "star")
+                            .accessibilityLabel("\(summary.favouriteCount) starred")
+                    }
                     Text("·")
                     Text(ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file))
                     Text("·")
