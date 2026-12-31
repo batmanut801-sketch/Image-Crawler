@@ -169,10 +169,13 @@ struct AllSessionsOverviewView: View {
             "Sessions\t\(overview.sessionCount)",
             "Images\t\(overview.totalImages)",
             "Storage\t\(byteText(overview.totalBytes))",
-            "Duplicates skipped\t\(overview.duplicatesSkipped)",
-            "",
-            "Sessions ranked by \(sort.rawValue.lowercased())"
+            "Duplicates skipped\t\(overview.duplicatesSkipped)"
         ]
+        if overview.blockedHostCount > 0 {
+            lines.append("Blocked hosts\t\(overview.blockedHostCount)")
+        }
+        lines.append("")
+        lines.append("Sessions ranked by \(sort.rawValue.lowercased())")
         let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts)
         if ranked.isEmpty {
             lines.append("No sessions saved yet.")
