@@ -321,11 +321,28 @@ struct SessionDetailView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var pageTitleLookup: [String: String] {
+        var lookup: [String: String] = [:]
+        for page in pages {
+            if page.hasTitle, let title = page.title {
+                lookup[page.url] = title.lowercased()
+            }
+        }
+        return lookup
+    }
+
     private var filteredRecords: [ImageRecord] {
         let query = normalizedQuery
         guard !query.isEmpty else { return records }
+        let titles = pageTitleLookup
         return records.filter { record in
-            record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
+            if record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query) {
+                return true
+            }
+            if let title = titles[record.sourcePage], title.contains(query) {
+                return true
+            }
+            return false
         }
     }
 
@@ -465,7 +482,9 @@ struct SessionDetailView: View {
     private var filteredPages: [PageRecord] {
         let query = normalizedQuery
         guard !query.isEmpty else { return pages }
-        return pages.filter { $0.url.lowercased().contains(query) }
+        return pages.filter { page in
+            page.url.lowercased().contains(query) || ((page.title ?? "").lowercased().contains(query))
+        }
     }
 
     private var displayedPages: [PageRecord] {
