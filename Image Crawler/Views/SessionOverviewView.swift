@@ -20,6 +20,7 @@ struct SessionOverviewView: View {
     @State private var topTags: [SessionTagCount] = []
     @State private var favouriteCount = 0
     @State private var deletedCount = 0
+    @State private var deletedBytes = 0
     @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
@@ -258,7 +259,7 @@ struct SessionOverviewView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 8)
-                        Text("\(deletedCount)")
+                        Text("\(deletedCount) · \(byteText(deletedBytes))")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                         Image(systemName: "chevron.right")
@@ -654,7 +655,9 @@ struct SessionOverviewView: View {
                 .prefix(5)
         )
         favouriteCount = await database.favouriteCount()
-        deletedCount = (await database.deletedImages()).count
+        let deleted = await database.deletedImages()
+        deletedCount = deleted.count
+        deletedBytes = deleted.reduce(0) { $0 + $1.byteSize }
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
