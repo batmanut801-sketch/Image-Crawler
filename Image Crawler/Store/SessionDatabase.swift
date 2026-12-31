@@ -296,6 +296,91 @@ actor SessionDatabase {
         sqlite3_step(statement)
     }
 
+    // MARK: - Stats
+
+    func stats() -> SessionStats {
+        guard let handle else { return .empty }
+        let imageCount = scalar("SELECT COUNT(*) FROM images;")
+        let totalBytes = scalar("SELECT COALESCE(SUM(byte_size), 0) FROM images;")
+        let pageCount = scalar("SELECT COUNT(*) FROM pages;")
+
+        var status2xx = 0
+        var status3xx = 0
+        var status4xx = 0
+        var status5xx = 0
+        var statusNone = 0
+        var statusStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT status, COUNT(*) FROM pages GROUP BY status;", -1, &statusStatement, nil) == SQLITE_OK,
+           let statement = statusStatement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let status = Int(sqlite3_column_int64(statement, 0))
+                let count = Int(sqlite3_column_int64(statement, 1))
+                switch status {
+                case 200..<300: status2xx += count
+                case 300..<400: status3xx += count
+                case 400..<500: status4xx += count
+                case 500..<600: status5xx += count
+                default: statusNone += count
+                }
+            }
+        }
+
+        var depthPages: [Int: Int] = [:]
+        var depthImages: [Int: Int] = [:]
+        var pageDepthStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT depth, COUNT(*) FROM pages GROUP BY depth;", -1, &pageDepthStatement, nil) == SQLITE_OK,
+           let statement = pageDepthStatement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                depthPages[Int(sqlite3_column_int64(statement, 0))] = Int(sqlite3_column_int64(statement, 1))
+            }
+        }
+        var imageDepthStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT p.depth, COUNT(*) FROM images i JOIN pages p ON p.url = i.source_page GROUP BY p.depth;", -1, &imageDepthStatement, nil) == SQLITE_OK,
+           let statement = imageDepthStatement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                depthImages[Int(sqlite3_column_int64(statement, 0))] = Int(sqlite3_column_int64(statement, 1))
+            }
+        }
+        let depths = Set(depthPages.keys).union(Set(depthImages.keys)).sorted()
+        let depthRows = depths.map { depth in
+            SessionStats.DepthRow(depth: depth, pageCount: depthPages[depth] ?? 0, imageCount: depthImages[depth] ?? 0)
+        }
+
+        var hostCounts: [String: Int] = [:]
+        var hostsStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT url FROM images;", -1, &hostsStatement, nil) == SQLITE_OK,
+           let statement = hostsStatement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let urlString = SessionDatabase.columnText(statement, 0),
+                      let host = URL(string: urlString)?.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let normalized = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                hostCounts[normalized, default: 0] += 1
+            }
+        }
+        let topHosts = hostCounts
+            .map { SessionStats.HostCount(host: $0.key, imageCount: $0.value) }
+            .sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.host < $1.host }
+            .prefix(5)
+
+        return SessionStats(
+            imageCount: imageCount,
+            totalBytes: totalBytes,
+            pageCount: pageCount,
+            status2xx: status2xx,
+            status3xx: status3xx,
+            status4xx: status4xx,
+            status5xx: status5xx,
+            statusNone: statusNone,
+            depthRows: depthRows,
+            topHosts: Array(topHosts)
+        )
+    }
+
     // MARK: - Lifecycle
 
     func close() {

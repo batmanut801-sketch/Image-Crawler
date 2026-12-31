@@ -49,6 +49,16 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
         .toolbar {
+            if let database, !isSelecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        SessionOverviewView(summary: summary, database: database)
+                    } label: {
+                        Image(systemName: "chart.bar")
+                    }
+                    .accessibilityLabel("Overview")
+                }
+            }
             if canContinue && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
