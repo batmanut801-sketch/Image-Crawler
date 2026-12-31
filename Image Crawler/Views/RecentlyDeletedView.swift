@@ -15,6 +15,18 @@ struct RecentlyDeletedView: View {
     @State private var records: [DeletedImageRecord] = []
     @State private var isLoading = true
     @State private var workingID: Int64?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredRecords: [DeletedImageRecord] {
+        guard !query.isEmpty else { return records }
+        return records.filter { record in
+            record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -24,19 +36,40 @@ struct RecentlyDeletedView: View {
             } else if records.isEmpty {
                 emptyState
             } else {
-                List {
-                    ForEach(records) { record in
-                        row(record)
+                VStack(spacing: 0) {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredRecords.isEmpty {
+                        VStack(spacing: 12) {
+                            Text("No deleted image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            Button("Clear search") {
+                                searchText = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 32)
+                        Spacer(minLength: 0)
+                    } else {
+                        List {
+                            ForEach(filteredRecords) { record in
+                                row(record)
+                            }
+                        }
+                        .listStyle(.insetGrouped)
+                        .scrollContentBackground(.hidden)
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
             }
         }
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !records.isEmpty {
+            if !filteredRecords.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
                         clearAll()
@@ -45,6 +78,32 @@ struct RecentlyDeletedView: View {
             }
         }
         .task { await load() }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search deleted images", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var emptyState: some View {

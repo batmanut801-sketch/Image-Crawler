@@ -20,6 +20,7 @@ struct ImageRecord: Identifiable, Hashable {
 struct DeletedImageRecord: Identifiable, Hashable {
     let id: Int64
     let url: String
+    let sourcePage: String
     let width: Int
     let height: Int
     let byteSize: Int

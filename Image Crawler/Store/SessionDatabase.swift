@@ -976,7 +976,7 @@ actor SessionDatabase {
     func deletedImages() -> [DeletedImageRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, width, height, byte_size, thumb, deleted_at FROM deleted_images ORDER BY deleted_at DESC, id DESC;"
+        let sql = "SELECT id, url, width, height, byte_size, thumb, deleted_at, IFNULL(source_page, '') FROM deleted_images ORDER BY deleted_at DESC, id DESC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         var result: [DeletedImageRecord] = []
@@ -988,7 +988,8 @@ actor SessionDatabase {
             let byteSize = Int(sqlite3_column_int64(statement, 4))
             let thumb = SessionDatabase.columnBlob(statement, 5)
             let deletedAt = sqlite3_column_double(statement, 6)
-            result.append(DeletedImageRecord(id: id, url: url, width: width, height: height, byteSize: byteSize, thumbData: thumb, deletedAt: deletedAt))
+            let sourcePage = SessionDatabase.columnText(statement, 7) ?? ""
+            result.append(DeletedImageRecord(id: id, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, deletedAt: deletedAt))
         }
         return result
     }
