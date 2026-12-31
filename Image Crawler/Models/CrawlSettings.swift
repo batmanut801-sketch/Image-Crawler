@@ -19,12 +19,40 @@ struct CrawlSettings: Codable, Equatable {
     var allowCrossHostImages: Bool = true
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
+    var respectRobotsTxt: Bool = true
+    var hostDelayMilliseconds: Int = 0
     var userAgent: String = CrawlSettings.defaultUserAgent
 
     static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = CrawlSettings()
+        maxDepth = try container.decodeIfPresent(Int.self, forKey: .maxDepth) ?? defaults.maxDepth
+        maxPages = try container.decodeIfPresent(Int.self, forKey: .maxPages) ?? defaults.maxPages
+        maxImages = try container.decodeIfPresent(Int.self, forKey: .maxImages) ?? defaults.maxImages
+        concurrency = try container.decodeIfPresent(Int.self, forKey: .concurrency) ?? defaults.concurrency
+        requestTimeout = try container.decodeIfPresent(Double.self, forKey: .requestTimeout) ?? defaults.requestTimeout
+        sameHostOnly = try container.decodeIfPresent(Bool.self, forKey: .sameHostOnly) ?? defaults.sameHostOnly
+        stayInsideStartFolder = try container.decodeIfPresent(Bool.self, forKey: .stayInsideStartFolder) ?? defaults.stayInsideStartFolder
+        includeTermsText = try container.decodeIfPresent(String.self, forKey: .includeTermsText) ?? defaults.includeTermsText
+        excludeTermsText = try container.decodeIfPresent(String.self, forKey: .excludeTermsText) ?? defaults.excludeTermsText
+        allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages
+        minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
+        minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
+        respectRobotsTxt = try container.decodeIfPresent(Bool.self, forKey: .respectRobotsTxt) ?? defaults.respectRobotsTxt
+        hostDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .hostDelayMilliseconds) ?? defaults.hostDelayMilliseconds
+        userAgent = try container.decodeIfPresent(String.self, forKey: .userAgent) ?? defaults.userAgent
+    }
+
     var includeTerms: [String] { CrawlSettings.terms(from: includeTermsText) }
     var excludeTerms: [String] { CrawlSettings.terms(from: excludeTermsText) }
+
+    var hostDelay: TimeInterval {
+        TimeInterval(max(0, hostDelayMilliseconds)) / 1000
+    }
 
     static func terms(from text: String) -> [String] {
         text.split(whereSeparator: { ",\n;".contains($0) })

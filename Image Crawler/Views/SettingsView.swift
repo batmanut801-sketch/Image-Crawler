@@ -68,6 +68,17 @@ struct SettingsView: View {
                 Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain.")
             }
 
+            Section {
+                Toggle("Respect robots.txt", isOn: $settingsStore.settings.respectRobotsTxt)
+                Stepper(value: $settingsStore.settings.hostDelayMilliseconds, in: 0...5000, step: 100) {
+                    valueRow("Delay per host", value: settingsStore.settings.hostDelayMilliseconds == 0 ? "Off" : "\(settingsStore.settings.hostDelayMilliseconds) ms")
+                }
+            } header: {
+                Text("Politeness")
+            } footer: {
+                Text("Before the first request to a website its robots.txt is read, and pages and images it disallows are skipped. The delay waits this long between two requests to the same host.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)

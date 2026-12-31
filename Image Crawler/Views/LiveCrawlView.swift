@@ -59,6 +59,11 @@ struct LiveCrawlView: View {
                 statChip(title: "Images", value: "\(run.images.count)")
             }
 
+            HStack(spacing: 8) {
+                statusBadge(icon: run.settings.respectRobotsTxt ? "checkmark.shield" : "shield.slash", text: robotsText)
+                statusBadge(icon: "timer", text: delayText)
+            }
+
             if let lastError = run.lastError, run.isRunning {
                 Text(lastError)
                     .font(.caption2)
@@ -86,6 +91,31 @@ struct LiveCrawlView: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var robotsText: String {
+        guard run.settings.respectRobotsTxt else { return "robots.txt off" }
+        if run.blockedByRobots > 0 {
+            return "robots.txt · \(run.blockedByRobots) blocked"
+        }
+        return "robots.txt on"
+    }
+
+    private var delayText: String {
+        if run.settings.hostDelayMilliseconds > 0 {
+            return "\(run.settings.hostDelayMilliseconds) ms / host"
+        }
+        return "No delay"
+    }
+
+    private func statusBadge(icon: String, text: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color(.tertiarySystemFill), in: Capsule())
     }
 
     private var emptyState: some View {

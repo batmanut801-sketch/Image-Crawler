@@ -14,6 +14,7 @@ struct CrawlProgress: Sendable {
     var pagesQueued: Int
     var imagesQueued: Int
     var currentDepth: Int
+    var blockedByRobots: Int
 }
 
 struct CrawlSummary: Sendable {
@@ -68,12 +69,14 @@ enum CrawlEngine {
         let links: [URL]
         let images: [URL]
         let errorDescription: String?
+        var blocked: Bool = false
     }
 
     private struct ImageResult: Sendable {
         let url: String
         let record: ImageRecord?
         let errorDescription: String?
+        var blocked: Bool = false
     }
 
     private enum WorkResult: Sendable {
@@ -103,6 +106,8 @@ enum CrawlEngine {
         onEvent: @escaping @Sendable (CrawlEvent) async -> Void
     ) async {
         let limiter = AsyncLimiter(limit: max(1, min(settings.concurrency, 32)))
+        let robots = RobotsCache()
+        let pacer = HostPacer()
         let session = makeSession(timeout: settings.requestTimeout)
         defer { session.finishTasksAndInvalidate() }
 
@@ -116,13 +121,14 @@ enum CrawlEngine {
         var imagesQueued = 0
         var imagesSaved = 0
         var currentDepth = 0
+        var blockedByRobots = 0
         var lastError: String?
 
-        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0)))
+        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0)))
 
         await withTaskGroup(of: WorkResult.self) { group in
             group.addTask {
-                let result = await fetchPage(url: startURL, depth: 0, settings: settings, session: session, limiter: limiter, baseHost: baseHost, pathScope: pathScope)
+                let result = await fetchPage(url: startURL, depth: 0, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, baseHost: baseHost, pathScope: pathScope)
                 return .page(result)
             }
 
@@ -131,8 +137,11 @@ enum CrawlEngine {
                 case .page(let page):
                     pagesCrawled += 1
                     currentDepth = max(currentDepth, page.depth)
+                    if page.blocked {
+                        blockedByRobots += 1
+                    }
                     await database.recordPage(url: page.url.absoluteString, depth: page.depth, status: page.status, imagesFound: page.images.count)
-                    if let error = page.errorDescription {
+                    if let error = page.errorDescription, !page.blocked {
                         lastError = "\(page.url.absoluteString) — \(error)"
                     }
                     await onEvent(.page(url: page.url.absoluteString, depth: page.depth, error: page.errorDescription))
@@ -144,7 +153,7 @@ enum CrawlEngine {
                                 pagesQueued += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
-                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, baseHost: baseHost, pathScope: pathScope)
+                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, baseHost: baseHost, pathScope: pathScope)
                                     return .page(result)
                                 }
                             }
@@ -157,20 +166,23 @@ enum CrawlEngine {
                             imagesQueued += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, database: database)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database)
                                 return .image(result)
                             }
                         }
                     }
 
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots)))
 
                 case .image(let image):
+                    if image.blocked {
+                        blockedByRobots += 1
+                    }
                     if let record = image.record {
                         imagesSaved += 1
                         await onEvent(.image(record))
                     }
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots)))
                 }
             }
         }
@@ -188,10 +200,21 @@ enum CrawlEngine {
         settings: CrawlSettings,
         session: URLSession,
         limiter: AsyncLimiter,
+        robots: RobotsCache,
+        pacer: HostPacer,
         baseHost: String,
         pathScope: String
     ) async -> PageResult {
         await limiter.acquire()
+        let host = url.host ?? ""
+        await pacer.waitTurn(host: host, minimumInterval: settings.hostDelay)
+        if settings.respectRobotsTxt {
+            let allowed = await robots.isAllowed(url, session: session, userAgent: settings.userAgent)
+            if !allowed {
+                await limiter.release()
+                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "Blocked by robots.txt", blocked: true)
+            }
+        }
         let result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, baseHost: baseHost, pathScope: pathScope)
         await limiter.release()
         return result
@@ -249,9 +272,20 @@ enum CrawlEngine {
         settings: CrawlSettings,
         session: URLSession,
         limiter: AsyncLimiter,
+        robots: RobotsCache,
+        pacer: HostPacer,
         database: SessionDatabase
     ) async -> ImageResult {
         await limiter.acquire()
+        let host = url.host ?? ""
+        await pacer.waitTurn(host: host, minimumInterval: settings.hostDelay)
+        if settings.respectRobotsTxt {
+            let allowed = await robots.isAllowed(url, session: session, userAgent: settings.userAgent)
+            if !allowed {
+                await limiter.release()
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Blocked by robots.txt", blocked: true)
+            }
+        }
         let result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
         await limiter.release()
         return result

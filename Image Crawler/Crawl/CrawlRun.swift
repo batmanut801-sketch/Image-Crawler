@@ -35,6 +35,7 @@ final class CrawlRun: ObservableObject {
     @Published var pagesQueued = 1
     @Published var imagesQueued = 0
     @Published var currentDepth = 0
+    @Published var blockedByRobots = 0
     @Published var lastError: String?
     @Published var selectedImage: ImageRecord?
 
@@ -73,6 +74,7 @@ final class CrawlRun: ObservableObject {
             pagesQueued = progress.pagesQueued
             imagesQueued = progress.imagesQueued
             currentDepth = progress.currentDepth
+            blockedByRobots = progress.blockedByRobots
         case .page(_, _, let error):
             if let error {
                 lastError = error
