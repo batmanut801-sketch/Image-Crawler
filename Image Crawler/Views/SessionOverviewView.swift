@@ -21,6 +21,8 @@ struct SessionOverviewView: View {
     @State private var favouriteCount = 0
     @State private var deletedCount = 0
     @State private var deletedBytes = 0
+    @State private var confirmingRestoreAllDeleted = false
+    @State private var isRestoringAllDeleted = false
     @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
@@ -99,7 +101,48 @@ struct SessionOverviewView: View {
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
+        .confirmationDialog(
+            "Restore all deleted images?",
+            isPresented: $confirmingRestoreAllDeleted,
+            titleVisibility: .visible
+        ) {
+            Button("Restore all") {
+                restoreAllDeleted()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(restoreAllDeletedMessage)
+        }
         .task { await load() }
+    }
+
+    private var restoreAllDeletedMessage: String {
+        let count = deletedCount
+        return count == 1
+            ? "Restores 1 image back into this session's gallery."
+            : "Restores \(count) images back into this session's gallery."
+    }
+
+    private func restoreAllDeleted() {
+        guard !isRestoringAllDeleted else { return }
+        isRestoringAllDeleted = true
+        Task { @MainActor in
+            let deletedIDs = await database.deletedImages().map { $0.id }
+            for id in deletedIDs {
+                await database.restoreDeletedImage(id: id)
+            }
+            await load()
+            isRestoringAllDeleted = false
+            guard !deletedIDs.isEmpty else { return }
+            let message = "Restored \(deletedIDs.count) \(deletedIDs.count == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
     }
 
     private func exportSummary() {
@@ -272,6 +315,14 @@ struct SessionOverviewView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        confirmingRestoreAllDeleted = true
+                    } label: {
+                        Label("Restore all", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(isRestoringAllDeleted)
+                }
             }
             if let durationText {
                 Divider()
