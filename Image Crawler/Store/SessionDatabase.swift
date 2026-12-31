@@ -80,9 +80,11 @@ actor SessionDatabase {
                 depth INTEGER,
                 status INTEGER,
                 images_found INTEGER,
-                crawled_at REAL
+                crawled_at REAL,
+                title TEXT
             );
             """)
+        try addColumnIfNeeded(handle, table: "pages", column: "title", definition: "TEXT")
     }
 
     private static func addColumnIfNeeded(_ handle: OpaquePointer, table: String, column: String, definition: String) throws {
@@ -255,7 +257,7 @@ actor SessionDatabase {
         guard let handle else { return [] }
         var statement: OpaquePointer?
         let sql = """
-            SELECT p.url, p.depth, p.status, p.crawled_at,
+            SELECT p.url, p.depth, p.status, p.crawled_at, p.title,
                    (SELECT COUNT(*) FROM images i WHERE i.source_page = p.url) AS image_count
             FROM pages p
             ORDER BY p.depth ASC, p.crawled_at ASC;
@@ -268,16 +270,17 @@ actor SessionDatabase {
             let depth = Int(sqlite3_column_int64(statement, 1))
             let status = Int(sqlite3_column_int64(statement, 2))
             let crawledAt = sqlite3_column_double(statement, 3)
-            let imageCount = Int(sqlite3_column_int64(statement, 4))
-            result.append(PageRecord(url: url, depth: depth, status: status, imageCount: imageCount, crawledAt: crawledAt))
+            let title = SessionDatabase.columnText(statement, 4)
+            let imageCount = Int(sqlite3_column_int64(statement, 5))
+            result.append(PageRecord(url: url, depth: depth, status: status, imageCount: imageCount, crawledAt: crawledAt, title: title))
         }
         return result
     }
 
-    func recordPage(url: String, depth: Int, status: Int, imagesFound: Int) {
+    func recordPage(url: String, depth: Int, status: Int, imagesFound: Int, title: String? = nil) {
         guard let handle else { return }
         var statement: OpaquePointer?
-        let sql = "INSERT OR REPLACE INTO pages(url, depth, status, images_found, crawled_at) VALUES(?, ?, ?, ?, ?);"
+        let sql = "INSERT OR REPLACE INTO pages(url, depth, status, images_found, crawled_at, title) VALUES(?, ?, ?, ?, ?, ?);"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
@@ -285,6 +288,11 @@ actor SessionDatabase {
         sqlite3_bind_int64(statement, 3, Int64(status))
         sqlite3_bind_int64(statement, 4, Int64(imagesFound))
         sqlite3_bind_double(statement, 5, Date().timeIntervalSince1970)
+        if let title {
+            sqlite3_bind_text(statement, 6, title, -1, sqliteTransient)
+        } else {
+            sqlite3_bind_null(statement, 6)
+        }
         sqlite3_step(statement)
     }
 

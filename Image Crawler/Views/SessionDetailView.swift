@@ -484,12 +484,26 @@ struct PageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(page.url)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.leading)
+            if page.hasTitle, let title = page.title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(page.url)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+            } else {
+                Text(page.url)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+            }
             HStack(spacing: 6) {
                 badge(icon: "arrow.down.right", text: "Depth \(page.depth)", color: Color.secondary)
                 badge(icon: "number", text: page.status == 0 ? "No response" : "HTTP \(page.status)", color: statusColor)

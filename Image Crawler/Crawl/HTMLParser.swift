@@ -9,6 +9,7 @@
 import Foundation
 
 struct ParsedPage: Sendable {
+    var title: String?
     var links: [URL] = []
     var imageURLs: [URL] = []
 }
@@ -17,6 +18,7 @@ enum HTMLParser {
     private static let tagRegex = try! NSRegularExpression(pattern: #"<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>"#, options: [])
     private static let attrRegex = try! NSRegularExpression(pattern: #"([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#, options: [])
     private static let cssURLRegex = try! NSRegularExpression(pattern: #"url\(\s*['"]?([^'")\s]+)['"]?\s*\)"#, options: [.caseInsensitive])
+    private static let titleRegex = try! NSRegularExpression(pattern: #"<title[^>]*>([\s\S]*?)</title>"#, options: [.caseInsensitive])
 
     static func parse(html: String, baseURL: URL) -> ParsedPage {
         var page = ParsedPage()
@@ -38,6 +40,10 @@ enum HTMLParser {
         }
 
         let text = html as NSString
+        if let match = titleRegex.firstMatch(in: html, options: [], range: NSRange(location: 0, length: text.length)),
+           match.numberOfRanges >= 2 {
+            page.title = cleanTitle(text.substring(with: match.range(at: 1)))
+        }
         let matches = tagRegex.matches(in: html, options: [], range: NSRange(location: 0, length: text.length))
         for match in matches where match.numberOfRanges >= 3 {
             let tag = text.substring(with: match.range(at: 1)).lowercased()
@@ -128,6 +134,20 @@ enum HTMLParser {
         let text = css as NSString
         let matches = cssURLRegex.matches(in: css, options: [], range: NSRange(location: 0, length: text.length))
         return matches.map { text.substring(with: $0.range(at: 1)) }
+    }
+
+    private static func cleanTitle(_ raw: String) -> String? {
+        var value = decodeEntities(raw)
+        value = value.replacingOccurrences(of: "\n", with: " ")
+        value = value.replacingOccurrences(of: "\r", with: " ")
+        value = value.replacingOccurrences(of: "\t", with: " ")
+        value = value.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return nil }
+        if value.count > 300 {
+            value = String(value.prefix(300))
+        }
+        return value
     }
 
     private static func decodeEntities(_ value: String) -> String {

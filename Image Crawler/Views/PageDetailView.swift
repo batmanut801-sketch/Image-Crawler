@@ -72,12 +72,24 @@ struct PageDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(page.url)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(3)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.leading)
+            if page.hasTitle, let title = page.title {
+                Text(title)
+                    .font(.headline)
+                    .multilineTextAlignment(.leading)
+                Text(page.url)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+            } else {
+                Text(page.url)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
+            }
             HStack(spacing: 6) {
                 chip(icon: "arrow.down.right", text: "Depth \(page.depth)")
                 chip(icon: "number", text: page.status == 0 ? "No response" : "HTTP \(page.status)")

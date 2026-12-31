@@ -70,6 +70,7 @@ enum CrawlEngine {
         let images: [URL]
         let errorDescription: String?
         var blocked: Bool = false
+        var title: String? = nil
     }
 
     private struct ImageResult: Sendable {
@@ -140,7 +141,7 @@ enum CrawlEngine {
                     if page.blocked {
                         blockedByRobots += 1
                     }
-                    await database.recordPage(url: page.url.absoluteString, depth: page.depth, status: page.status, imagesFound: page.images.count)
+                    await database.recordPage(url: page.url.absoluteString, depth: page.depth, status: page.status, imagesFound: page.images.count, title: page.title)
                     if let error = page.errorDescription, !page.blocked {
                         lastError = "\(page.url.absoluteString) — \(error)"
                     }
@@ -255,7 +256,7 @@ enum CrawlEngine {
             let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
             let links = parsed.links.filter { acceptLink($0, settings: settings, baseHost: baseHost, pathScope: pathScope) }
             let images = parsed.imageURLs.filter { acceptImage($0, settings: settings, baseHost: baseHost) }
-            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil)
+            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: parsed.title)
         } catch {
             if Task.isCancelled {
                 return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)

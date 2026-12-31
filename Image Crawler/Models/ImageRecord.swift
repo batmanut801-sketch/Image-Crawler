@@ -22,8 +22,13 @@ struct PageRecord: Identifiable, Hashable {
     let status: Int
     let imageCount: Int
     let crawledAt: Double
+    let title: String?
 
     var id: String { url }
+
+    var hasTitle: Bool {
+        !(title ?? "").isEmpty
+    }
 
     var host: String {
         URL(string: url)?.host ?? url
