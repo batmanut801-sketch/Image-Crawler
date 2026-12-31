@@ -29,6 +29,7 @@ struct FavouritesView: View {
         case newest = "Newest first"
         case name = "Name A–Z"
         case mostStarred = "Most starred"
+        case mostStorage = "Most storage"
 
         var id: String { rawValue }
     }
@@ -595,6 +596,14 @@ struct FavouritesView: View {
             return matching.sorted { $0.summary.name.localizedCaseInsensitiveCompare($1.summary.name) == .orderedAscending }
         case .mostStarred:
             return matching.sorted { lhs, rhs in
+                if lhs.images.count != rhs.images.count { return lhs.images.count > rhs.images.count }
+                return lhs.summary.name.localizedCaseInsensitiveCompare(rhs.summary.name) == .orderedAscending
+            }
+        case .mostStorage:
+            return matching.sorted { lhs, rhs in
+                let leftStorage = lhs.images.reduce(0) { $0 + $1.byteSize }
+                let rightStorage = rhs.images.reduce(0) { $0 + $1.byteSize }
+                if leftStorage != rightStorage { return leftStorage > rightStorage }
                 if lhs.images.count != rhs.images.count { return lhs.images.count > rhs.images.count }
                 return lhs.summary.name.localizedCaseInsensitiveCompare(rhs.summary.name) == .orderedAscending
             }
