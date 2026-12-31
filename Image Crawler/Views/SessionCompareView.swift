@@ -69,6 +69,8 @@ struct SessionCompareView: View {
     @State private var secondPagesWithImages = 0
     @State private var firstDeleted = 0
     @State private var secondDeleted = 0
+    @State private var firstDeletedBytes = 0
+    @State private var secondDeletedBytes = 0
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
 
@@ -113,6 +115,9 @@ struct SessionCompareView: View {
                         }
                         metricCard("Recently deleted", first: firstDeleted, second: secondDeleted) {
                             "\($0)"
+                        }
+                        metricCard("Deleted storage", first: firstDeletedBytes, second: secondDeletedBytes) {
+                            byteText($0)
                         }
                     }
                     .padding(16)
@@ -222,13 +227,17 @@ struct SessionCompareView: View {
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: first.id).appendingPathComponent(SessionStore.databaseFileName)) {
             firstStats = await database.stats()
             firstPagesWithImages = await database.pages().filter { $0.imageCount > 0 }.count
-            firstDeleted = await database.deletedCount()
+            let firstDeletedImages = await database.deletedImages()
+            firstDeleted = firstDeletedImages.count
+            firstDeletedBytes = firstDeletedImages.reduce(0) { $0 + $1.byteSize }
             await database.close()
         }
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: second.id).appendingPathComponent(SessionStore.databaseFileName)) {
             secondStats = await database.stats()
             secondPagesWithImages = await database.pages().filter { $0.imageCount > 0 }.count
-            secondDeleted = await database.deletedCount()
+            let secondDeletedImages = await database.deletedImages()
+            secondDeleted = secondDeletedImages.count
+            secondDeletedBytes = secondDeletedImages.reduce(0) { $0 + $1.byteSize }
             await database.close()
         }
         isLoading = false
