@@ -101,6 +101,12 @@ struct SessionSettingsView: View {
                 TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settings.skipHostsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                let blockedCount = CrawlSettings.terms(from: settings.skipHostsText).count
+                if blockedCount > 0 {
+                    Text(blockedCount == 1 ? "1 host blocked" : "\(blockedCount) hosts blocked")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 TextField("Allowed image hosts, e.g. images.example.com", text: $settings.allowedImageHostsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
