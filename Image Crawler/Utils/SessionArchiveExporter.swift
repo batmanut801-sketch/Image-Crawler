@@ -34,8 +34,15 @@ enum ArchiveExportError: Error, LocalizedError {
 }
 
 enum SessionArchiveExporter {
-    static func export(sessionName: String, database: SessionDatabase) async throws -> URL {
-        let records = await database.exportRecords()
+    static func export(sessionName: String, database: SessionDatabase, imageIDs: [Int64]? = nil, archivePrefix: String = "crawl") async throws -> URL {
+        let allRecords = await database.exportRecords()
+        let records: [ImageExportRecord]
+        if let imageIDs {
+            let wanted = Set(imageIDs)
+            records = allRecords.filter { wanted.contains($0.id) }
+        } else {
+            records = allRecords
+        }
         guard !records.isEmpty else { throw ArchiveExportError.empty }
         let tagsByImage = await database.allImageTags()
 
@@ -94,7 +101,7 @@ enum SessionArchiveExporter {
             throw ArchiveExportError.failed("Could not write the manifest.")
         }
 
-        let archiveName = cleanedName.isEmpty ? "crawl-session.zip" : "crawl-\(cleanedName).zip"
+        let archiveName = cleanedName.isEmpty ? "\(archivePrefix)-session.zip" : "\(archivePrefix)-\(cleanedName).zip"
         let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(archiveName)
         let folderToZip = stagingDir
         try await Task.detached(priority: .userInitiated) {

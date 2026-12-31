@@ -1072,6 +1072,16 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Share")
 
                     Button {
+                        exportSelectedArchive()
+                    } label: {
+                        Image(systemName: "doc.zipper")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Export archive")
+
+                    Button {
                         startCompare()
                     } label: {
                         Image(systemName: "rectangle.split.2x1")
@@ -1591,6 +1601,24 @@ struct SessionDetailView: View {
         Task { @MainActor in
             do {
                 let archiveURL = try await SessionArchiveExporter.export(sessionName: name, database: database)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportSelectedArchive() {
+        guard let database, !selection.isEmpty, !isExportingArchive else { return }
+        let ids = orderedSelectionIDs
+        let name = currentName.isEmpty ? summary.name : currentName
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.export(sessionName: name, database: database, imageIDs: ids, archivePrefix: "selection")
                 isExportingArchive = false
                 sharePayload = SharePayload(urls: [archiveURL])
             } catch {
