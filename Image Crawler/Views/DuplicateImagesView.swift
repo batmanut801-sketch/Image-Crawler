@@ -52,6 +52,8 @@ struct DuplicateImagesView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var deleteTarget: DuplicateCopy?
+    @State private var keepLargestTarget: DuplicateGroup?
+    @State private var isPruning = false
     @State private var openSessionSummary: SessionSummary?
     @State private var workingCopyID: String?
 
@@ -60,6 +62,15 @@ struct DuplicateImagesView: View {
             get: { deleteTarget != nil },
             set: { isOn in
                 if !isOn { deleteTarget = nil }
+            }
+        )
+    }
+
+    private var keepDialogBinding: Binding<Bool> {
+        Binding(
+            get: { keepLargestTarget != nil },
+            set: { isOn in
+                if !isOn { keepLargestTarget = nil }
             }
         )
     }
@@ -244,6 +255,21 @@ struct DuplicateImagesView: View {
         } message: { copy in
             Text("It is removed from “\(copy.sessionName)” and kept in that session's Recently deleted list.")
         }
+        .confirmationDialog(
+            "Keep only the largest copy?",
+            isPresented: keepDialogBinding,
+            titleVisibility: .visible,
+            presenting: keepLargestTarget
+        ) { group in
+            let removedCount = max(group.copies.count - 1, 0)
+            Button("Remove \(removedCount) \(removedCount == 1 ? "copy" : "copies")", role: .destructive) {
+                keepLargest(group)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { group in
+            let removedCount = max(group.copies.count - 1, 0)
+            Text("\(removedCount) \(removedCount == 1 ? "copy is" : "copies are") removed from \(removedCount == 1 ? "its session" : "their sessions") and kept in each session's Recently deleted list.")
+        }
     }
 
     private var noMatchText: String {
@@ -358,8 +384,18 @@ struct DuplicateImagesView: View {
                     }
                 }
             }
-            HStack {
+            HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                if group.copies.count > 1 {
+                    Button {
+                        keepLargestTarget = group
+                    } label: {
+                        Label("Keep largest", systemImage: "scissors")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isPruning || workingCopyID != nil)
+                }
                 Button {
                     copyLinks(group)
                 } label: {
@@ -419,6 +455,30 @@ struct DuplicateImagesView: View {
             await load()
             workingCopyID = nil
             showNotice("Removed from \(copy.sessionName)")
+        }
+    }
+
+    private func keepLargest(_ group: DuplicateGroup) {
+        keepLargestTarget = nil
+        guard !isPruning, let keeper = group.copies.max(by: { $0.record.byteSize < $1.record.byteSize }) else { return }
+        let removed = group.copies.filter { $0.id != keeper.id }
+        guard !removed.isEmpty else { return }
+        isPruning = true
+        Task { @MainActor in
+            var idsBySession: [String: [Int64]] = [:]
+            for copy in removed {
+                idsBySession[copy.sessionID, default: []].append(copy.record.id)
+            }
+            for (sessionID, ids) in idsBySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                if let database = try? SessionDatabase(fileURL: databaseURL) {
+                    _ = await database.deleteImages(ids: ids)
+                    await database.close()
+                }
+            }
+            isPruning = false
+            await load()
+            showNotice(removed.count == 1 ? "Removed 1 copy" : "Removed \(removed.count) copies")
         }
     }
 
