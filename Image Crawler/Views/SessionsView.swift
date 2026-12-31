@@ -15,6 +15,8 @@ struct SessionsView: View {
         var id: String { rawValue }
     }
 
+    @EnvironmentObject private var settingsStore: SettingsStore
+
     @State private var sessions: [SessionSummary] = []
     @State private var sort: SessionSort = .newest
     @State private var isLoading = true
@@ -22,6 +24,8 @@ struct SessionsView: View {
     @State private var isEditingList = false
     @State private var selection = Set<String>()
     @State private var confirmingBulkDelete = false
+    @State private var activeRun: CrawlRun?
+    @State private var isPresentingRun = false
 
     private var allSelected: Bool {
         !sessions.isEmpty && selection.count == sessions.count
@@ -85,6 +89,11 @@ struct SessionsView: View {
                             SessionRow(summary: session)
                         }
                         .contextMenu {
+                            Button {
+                                Task { await continueSession(session) }
+                            } label: {
+                                Label("Continue", systemImage: "arrow.clockwise")
+                            }
                             Button {
                                 Task { await togglePinned(session) }
                             } label: {
@@ -166,6 +175,20 @@ struct SessionsView: View {
             Task { await reload() }
         }) {
             NewCrawlView()
+        }
+        .sheet(isPresented: $isPresentingRun, onDismiss: {
+            Task { await reload() }
+        }) {
+            if let activeRun {
+                NavigationStack {
+                    LiveCrawlView(run: activeRun, onDone: {
+                        isPresentingRun = false
+                    })
+                }
+                .onDisappear {
+                    activeRun.stop()
+                }
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if isEditingList {
@@ -255,6 +278,26 @@ struct SessionsView: View {
     private func reload() async {
         sessions = await SessionStore.list()
         isLoading = false
+    }
+
+    @MainActor
+    private func continueSession(_ session: SessionSummary) async {
+        guard !isPresentingRun, activeRun == nil else { return }
+        do {
+            let open = try await SessionStore.openExisting(id: session.id)
+            let urls = open.startURLs.filter { url in
+                let scheme = url.scheme?.lowercased()
+                return scheme == "http" || scheme == "https"
+            }
+            guard !urls.isEmpty else { return }
+            let settings = open.settings ?? settingsStore.settings
+            let run = CrawlRun(startURLs: urls, sessionName: open.name, settings: settings, database: open.database)
+            activeRun = run
+            isPresentingRun = true
+            run.start()
+        } catch {
+            return
+        }
     }
 
     @MainActor
