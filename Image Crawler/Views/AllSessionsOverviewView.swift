@@ -78,6 +78,8 @@ enum SessionRanking: String, CaseIterable, Identifiable {
 }
 
 struct AllSessionsOverviewView: View {
+    @EnvironmentObject private var settingsStore: SettingsStore
+
     @State private var overview: AllSessionsOverview?
     @State private var isLoading = true
     @State private var sort: SessionRanking = .images
@@ -88,6 +90,7 @@ struct AllSessionsOverviewView: View {
     @State private var compareHostBase: HostComparisonStats?
     @State private var pendingHostComparison: HostComparison?
     @State private var hostComparison: HostComparison?
+    @State private var copiedNotice: String?
 
     var body: some View {
         ZStack {
@@ -141,6 +144,17 @@ struct AllSessionsOverviewView: View {
             CompareHostPicker(base: base, hosts: hostComparisonStats(overview)) { other in
                 pendingHostComparison = HostComparison(first: base, second: other)
                 compareHostBase = nil
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .task { await load() }
@@ -527,6 +541,19 @@ struct AllSessionsOverviewView: View {
                                     Label("Compare with…", systemImage: "rectangle.split.2x1")
                                 }
                             }
+                            if isBlocked(entry.host) {
+                                Button {
+                                    unblockHost(entry.host)
+                                } label: {
+                                    Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                                }
+                            } else {
+                                Button {
+                                    blockHost(entry.host)
+                                } label: {
+                                    Label("Block host", systemImage: "hand.raised.fill")
+                                }
+                            }
                         }
                     }
                 }
@@ -535,6 +562,53 @@ struct AllSessionsOverviewView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(cardBackground)
+    }
+
+    private func isBlocked(_ host: String) -> Bool {
+        let name = host.lowercased()
+        for entry in settingsStore.settings.skipHosts {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !blocked.isEmpty && (name == blocked || name.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func unblockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        let remaining = CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { entry in
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            return !(blocked.isEmpty || name == blocked || name.hasSuffix("." + blocked))
+        }
+        settingsStore.settings.skipHostsText = remaining.joined(separator: ", ")
+        let message = "\(name) unblocked"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func blockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        var hosts = CrawlSettings.terms(from: settingsStore.settings.skipHostsText)
+        if !hosts.contains(name) {
+            hosts.append(name)
+            settingsStore.settings.skipHostsText = hosts.joined(separator: ", ")
+        }
+        let message = "\(name) blocked"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func hostStats(_ entry: SessionStats.HostCount, overview: AllSessionsOverview) -> HostComparisonStats {
