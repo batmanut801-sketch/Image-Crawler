@@ -365,6 +365,10 @@ actor SessionDatabase {
         scalar("SELECT COUNT(*) FROM images;")
     }
 
+    func totalBytes() -> Int {
+        scalar("SELECT COALESCE(SUM(byte_size), 0) FROM images;")
+    }
+
     func pageCount() -> Int {
         scalar("SELECT COUNT(*) FROM pages;")
     }

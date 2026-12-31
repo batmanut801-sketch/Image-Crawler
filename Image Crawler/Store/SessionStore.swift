@@ -91,6 +91,7 @@ enum SessionStore {
             let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
             let imageCount = await database.imageCount()
             let pageCount = await database.pageCount()
+            let storage = await database.totalBytes()
             let cover = await database.coverThumb()
             let pinned = (await database.meta("pinned")) == "1"
             await database.close()
@@ -102,7 +103,8 @@ enum SessionStore {
                 imageCount: imageCount,
                 pageCount: pageCount,
                 coverThumb: cover,
-                pinned: pinned
+                pinned: pinned,
+                storageBytes: storage
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }

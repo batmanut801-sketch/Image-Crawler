@@ -370,10 +370,13 @@ struct SessionRow: View {
                 HStack(spacing: 8) {
                     Label("\(summary.imageCount) images", systemImage: "photo")
                     Text("·")
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file))
+                    Text("·")
                     Text(summary.createdAt, style: .date)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
         }
         .padding(.vertical, 4)
