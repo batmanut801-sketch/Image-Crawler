@@ -597,6 +597,16 @@ struct FavouritesView: View {
                 .buttonStyle(.bordered)
                 .disabled(selection.isEmpty || isSavingSelection)
                 .accessibilityLabel("Save selected favourites to Photos")
+
+                Button {
+                    copySelectedLinks()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+                .accessibilityLabel("Copy links")
             }
         }
         .controlSize(.small)
@@ -622,6 +632,20 @@ struct FavouritesView: View {
             }
         }
         .padding(6)
+    }
+
+    private func copySelectedLinks() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        var urls: [String] = []
+        for group in groups {
+            for record in group.images where chosen.contains(SelectionKey(sessionID: group.summary.id, imageID: record.id)) {
+                urls.append(record.url)
+            }
+        }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        showNotice("Copied \(urls.count) \(urls.count == 1 ? "link" : "links")")
     }
 
     private func endOrStartSelecting() {
