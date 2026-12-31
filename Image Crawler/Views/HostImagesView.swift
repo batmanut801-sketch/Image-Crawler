@@ -13,6 +13,7 @@ struct HostSessionImages: Identifiable {
     let summary: SessionSummary
     let images: [ImageRecord]
     let tagsByImage: [Int64: [String]]
+    let formatsByImage: [Int64: String]
 
     var id: String { summary.id }
 }
@@ -24,6 +25,7 @@ struct HostImagesView: View {
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var selectedSessionID: String?
+    @State private var selectedFormat: String?
     @State private var viewerRequest: ViewerRequest?
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
@@ -44,13 +46,25 @@ struct HostImagesView: View {
     }
 
     private var totalImageCount: Int {
-        groups.reduce(0) { $0 + $1.images.count }
+        filteredGroups.reduce(0) { $0 + $1.images.count }
     }
 
     private var totalBytes: Int {
-        groups.reduce(0) { total, group in
+        filteredGroups.reduce(0) { total, group in
             total + group.images.reduce(0) { $0 + $1.byteSize }
         }
+    }
+
+    private var formatCounts: [(format: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for group in groups {
+            for record in group.images {
+                counts[group.formatsByImage[record.id] ?? "Other", default: 0] += 1
+            }
+        }
+        return counts
+            .map { (format: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.format < $1.format }
     }
 
     private var selectedSessionName: String? {
@@ -65,14 +79,23 @@ struct HostImagesView: View {
 
     private var filteredGroups: [HostSessionImages] {
         let scoped = sessionScopedGroups
-        guard !query.isEmpty else { return scoped }
+        guard !query.isEmpty || selectedFormat != nil else { return scoped }
         return scoped.compactMap { group in
             let matched = group.images.filter { record in
+                if let selectedFormat, (group.formatsByImage[record.id] ?? "Other") != selectedFormat {
+                    return false
+                }
+                guard !query.isEmpty else { return true }
                 if record.url.lowercased().contains(query) { return true }
                 return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
             }
             guard !matched.isEmpty else { return nil }
-            return HostSessionImages(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+            return HostSessionImages(
+                summary: group.summary,
+                images: matched,
+                tagsByImage: group.tagsByImage,
+                formatsByImage: group.formatsByImage
+            )
         }
     }
 
@@ -89,6 +112,7 @@ struct HostImagesView: View {
                     HStack(spacing: 8) {
                         searchField
                         sessionPicker
+                        formatPicker
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -276,9 +300,39 @@ struct HostImagesView: View {
         .accessibilityLabel("Filter by session")
     }
 
+    private var formatPicker: some View {
+        Menu {
+            Button("All formats") {
+                selectedFormat = nil
+            }
+            ForEach(formatCounts, id: \.format) { item in
+                Button("\(item.format) (\(item.count))") {
+                    selectedFormat = item.format
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.footnote)
+                Text(selectedFormat ?? "All formats")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("Filter by format")
+    }
+
     private var noMatchText: String {
         if !query.isEmpty {
             return "No image from “\(host)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”."
+        }
+        if let selectedFormat {
+            return "No \(selectedFormat) images from “\(host)” are shown."
         }
         return "No images from “\(host)” are shown in this session."
     }
@@ -296,8 +350,21 @@ struct HostImagesView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-            if selectedSessionID != nil {
+            if selectedFormat != nil {
                 if query.isEmpty {
+                    Button("Clear format filter") {
+                        selectedFormat = nil
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Clear format filter") {
+                        selectedFormat = nil
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            if selectedSessionID != nil {
+                if query.isEmpty && selectedFormat == nil {
                     Button("Show all sessions") {
                         selectedSessionID = nil
                     }
@@ -547,15 +614,21 @@ struct HostImagesView: View {
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let records = await database.records()
             let tagsByImage = await database.allImageTags()
+            let formatsByImage = await database.imageFormats()
             await database.close()
             let matching = records.filter { HostImagesView.normalizedHost(of: $0.url) == host }
             if !matching.isEmpty {
-                found.append(HostSessionImages(summary: summary, images: matching, tagsByImage: tagsByImage))
+                found.append(HostSessionImages(summary: summary, images: matching, tagsByImage: tagsByImage, formatsByImage: formatsByImage))
             }
         }
         groups = found
         if let selectedSessionID, !found.contains(where: { $0.summary.id == selectedSessionID }) {
             self.selectedSessionID = nil
+        }
+        if let selectedFormat, !found.contains(where: { group in
+            group.images.contains { (group.formatsByImage[$0.id] ?? "Other") == selectedFormat }
+        }) {
+            self.selectedFormat = nil
         }
         isLoading = false
     }
