@@ -116,14 +116,29 @@ struct SessionOverviewView: View {
     // MARK: - Cards
 
     private func summaryCard(_ stats: SessionStats) -> some View {
-        HStack(spacing: 0) {
-            statColumn(title: "Images", value: "\(stats.imageCount)")
-            columnDivider
-            statColumn(title: "Storage", value: byteText(stats.totalBytes))
-            columnDivider
-            statColumn(title: "Pages", value: "\(stats.pageCount)")
+        VStack(spacing: 14) {
+            HStack(spacing: 0) {
+                statColumn(title: "Images", value: "\(stats.imageCount)")
+                columnDivider
+                statColumn(title: "Storage", value: byteText(stats.totalBytes))
+                columnDivider
+                statColumn(title: "Pages", value: "\(stats.pageCount)")
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Image(systemName: "square.on.square")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Duplicates skipped")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(stats.duplicatesSkipped)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
         }
-        .padding(.vertical, 16)
+        .padding(16)
         .background(cardBackground)
     }
 

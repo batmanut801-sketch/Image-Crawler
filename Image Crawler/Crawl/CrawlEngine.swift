@@ -80,6 +80,7 @@ enum CrawlEngine {
         let record: ImageRecord?
         let errorDescription: String?
         var blocked: Bool = false
+        var duplicateSkipped: Bool = false
         var crawlDelay: TimeInterval? = nil
     }
 
@@ -131,6 +132,7 @@ enum CrawlEngine {
         var pagesCrawled = 0
         var imagesQueued = 0
         var imagesSaved = 0
+        var duplicatesSkipped = Int((await database.meta("duplicates_skipped")) ?? "") ?? 0
         var currentDepth = 0
         var blockedByRobots = 0
         var robotsDelaySeen: TimeInterval?
@@ -195,6 +197,9 @@ enum CrawlEngine {
                     if image.blocked {
                         blockedByRobots += 1
                     }
+                    if image.duplicateSkipped {
+                        duplicatesSkipped += 1
+                    }
                     if let delay = image.crawlDelay {
                         robotsDelaySeen = max(robotsDelaySeen ?? 0, delay)
                     }
@@ -209,6 +214,7 @@ enum CrawlEngine {
 
         await database.setMeta("finished_at", String(Date().timeIntervalSince1970))
         await database.setMeta("image_count", String(imagesSaved))
+        await database.setMeta("duplicates_skipped", String(duplicatesSkipped))
         await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled, lastError: lastError)))
     }
 
@@ -371,11 +377,18 @@ enum CrawlEngine {
             let headerMime = (http.mimeType ?? "").lowercased()
             let mime = headerMime.isEmpty ? (info.typeIdentifier ?? "image") : headerMime
             let hash = ImageDecoding.contentHash(of: data)
-            guard let imageID = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, hash: hash, skipDuplicates: settings.skipDuplicateImages, data: data, thumb: thumb) else {
+            let outcome = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, hash: hash, skipDuplicates: settings.skipDuplicateImages, data: data, thumb: thumb)
+            switch outcome {
+            case .inserted(let imageID):
+                let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)
+                return ImageResult(url: url.absoluteString, record: record, errorDescription: nil)
+            case .duplicateHash:
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil, duplicateSkipped: true)
+            case .duplicateURL:
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            case .failed:
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
             }
-            let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)
-            return ImageResult(url: url.absoluteString, record: record, errorDescription: nil)
         } catch {
             if Task.isCancelled {
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)

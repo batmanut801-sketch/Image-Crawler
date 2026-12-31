@@ -23,6 +23,13 @@ enum DatabaseError: Error, LocalizedError {
     }
 }
 
+enum ImageInsertOutcome: Sendable {
+    case inserted(Int64)
+    case duplicateHash
+    case duplicateURL
+    case failed
+}
+
 actor SessionDatabase {
     private nonisolated(unsafe) var handle: OpaquePointer?
     let fileURL: URL
@@ -139,16 +146,15 @@ actor SessionDatabase {
 
     // MARK: - Images
 
-    /// Stores an image and returns its new id, or nil when the URL was already
-    /// saved or, with duplicate skipping on, the same content hash exists.
-    func insertImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, hash: String?, skipDuplicates: Bool, data: Data, thumb: Data) -> Int64? {
-        guard let handle else { return nil }
+    /// Stores an image, telling apart the ways it can be skipped.
+    func insertImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, hash: String?, skipDuplicates: Bool, data: Data, thumb: Data) -> ImageInsertOutcome {
+        guard let handle else { return .failed }
         if skipDuplicates, let hash, hashExists(hash) {
-            return nil
+            return .duplicateHash
         }
         var statement: OpaquePointer?
         let sql = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, thumb, hash, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);"
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return .failed }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
         sqlite3_bind_text(statement, 2, sourcePage, -1, sqliteTransient)
@@ -165,20 +171,20 @@ actor SessionDatabase {
             sqlite3_bind_null(statement, 8)
         }
         sqlite3_bind_double(statement, 9, Date().timeIntervalSince1970)
-        guard sqlite3_step(statement) == SQLITE_DONE else { return nil }
-        guard sqlite3_changes(handle) > 0 else { return nil }
+        guard sqlite3_step(statement) == SQLITE_DONE else { return .failed }
+        guard sqlite3_changes(handle) > 0 else { return .duplicateURL }
         let imageID = sqlite3_last_insert_rowid(handle)
 
         var blobStatement: OpaquePointer?
         guard sqlite3_prepare_v2(handle, "INSERT OR REPLACE INTO image_data(image_id, data) VALUES(?, ?);", -1, &blobStatement, nil) == SQLITE_OK,
-              let blobStatement else { return imageID }
+              let blobStatement else { return .inserted(imageID) }
         defer { sqlite3_finalize(blobStatement) }
         sqlite3_bind_int64(blobStatement, 1, imageID)
         data.withUnsafeBytes { buffer in
             _ = sqlite3_bind_blob(blobStatement, 2, buffer.baseAddress, Int32(data.count), sqliteTransient)
         }
         sqlite3_step(blobStatement)
-        return imageID
+        return .inserted(imageID)
     }
 
     func records() -> [ImageRecord] {
@@ -403,6 +409,7 @@ actor SessionDatabase {
         let imageCount = scalar("SELECT COUNT(*) FROM images;")
         let totalBytes = scalar("SELECT COALESCE(SUM(byte_size), 0) FROM images;")
         let pageCount = scalar("SELECT COUNT(*) FROM pages;")
+        let duplicatesSkipped = Int(meta("duplicates_skipped") ?? "") ?? 0
 
         var status2xx = 0
         var status3xx = 0
@@ -471,6 +478,7 @@ actor SessionDatabase {
             imageCount: imageCount,
             totalBytes: totalBytes,
             pageCount: pageCount,
+            duplicatesSkipped: duplicatesSkipped,
             status2xx: status2xx,
             status3xx: status3xx,
             status4xx: status4xx,

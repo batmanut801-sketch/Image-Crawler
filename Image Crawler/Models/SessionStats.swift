@@ -24,6 +24,7 @@ struct SessionStats: Sendable {
     var imageCount: Int
     var totalBytes: Int
     var pageCount: Int
+    var duplicatesSkipped: Int
     var status2xx: Int
     var status3xx: Int
     var status4xx: Int
@@ -36,6 +37,7 @@ struct SessionStats: Sendable {
         imageCount: 0,
         totalBytes: 0,
         pageCount: 0,
+        duplicatesSkipped: 0,
         status2xx: 0,
         status3xx: 0,
         status4xx: 0,
