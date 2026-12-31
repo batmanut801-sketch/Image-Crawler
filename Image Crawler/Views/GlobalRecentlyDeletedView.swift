@@ -38,7 +38,16 @@ struct GlobalRecentlyDeletedView: View {
     private var filteredGroups: [GlobalDeletedGroup] {
         let needle = trimmedFilter
         guard !needle.isEmpty else { return groups }
-        return groups.filter { $0.sessionName.localizedCaseInsensitiveContains(needle) }
+        return groups.compactMap { group in
+            if group.sessionName.localizedCaseInsensitiveContains(needle) {
+                return group
+            }
+            let matching = group.records.filter { record in
+                record.url.localizedCaseInsensitiveContains(needle) || record.sourcePage.localizedCaseInsensitiveContains(needle)
+            }
+            guard !matching.isEmpty else { return nil }
+            return GlobalDeletedGroup(sessionID: group.sessionID, sessionName: group.sessionName, records: matching)
+        }
     }
 
     private var restoreDialogBinding: Binding<Bool> {
@@ -64,7 +73,7 @@ struct GlobalRecentlyDeletedView: View {
                         .padding(.vertical, 8)
                     if filteredGroups.isEmpty {
                         VStack(spacing: 12) {
-                            Text("No session name matches “\(trimmedFilter)”.")
+                            Text("No session or deleted image matches “\(trimmedFilter)”.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
@@ -137,7 +146,7 @@ struct GlobalRecentlyDeletedView: View {
             Image(systemName: "magnifyingglass")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            TextField("Filter sessions by name", text: $nameFilter)
+            TextField("Search sessions or deleted images", text: $nameFilter)
                 .font(.subheadline)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
