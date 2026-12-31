@@ -507,7 +507,11 @@ struct AllSessionsOverviewView: View {
                                     host: summary.name,
                                     count: barValue(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0, deleted: overview.deletedCounts[summary.id] ?? 0),
                                     maxCount: max(maxValue, 1),
-                                    valueText: valueText(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0)
+                                    valueText: valueText(
+                                        for: summary,
+                                        starred: overview.favouriteCounts[summary.id] ?? 0,
+                                        deleted: overview.deletedCounts[summary.id] ?? 0
+                                    )
                                 )
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
@@ -574,7 +578,7 @@ struct AllSessionsOverviewView: View {
         }
     }
 
-    private func valueText(for summary: SessionSummary, starred: Int) -> String {
+    private func valueText(for summary: SessionSummary, starred: Int, deleted: Int) -> String {
         let base: String
         switch sort {
         case .storage:
@@ -582,7 +586,11 @@ struct AllSessionsOverviewView: View {
         case .images, .favourites, .deleted, .name:
             base = "\(summary.imageCount)"
         }
-        return "\(base) · ★ \(starred)"
+        var text = "\(base) · ★ \(starred)"
+        if deleted > 0 {
+            text += " · \(deleted) deleted"
+        }
+        return text
     }
 
     private func weekCard(_ overview: AllSessionsOverview) -> some View {
