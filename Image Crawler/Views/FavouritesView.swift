@@ -65,6 +65,7 @@ struct FavouritesView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
+    @State private var copiedNotice: String?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -128,6 +129,17 @@ struct FavouritesView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle("Favourites")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
@@ -412,6 +424,13 @@ struct FavouritesView: View {
                         GalleryThumb(record: record)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            Task { await unfavourite(record, in: group) }
+                        } label: {
+                            Label("Unfavourite", systemImage: "star.slash")
+                        }
+                    }
                 }
             }
         }
@@ -424,6 +443,32 @@ struct FavouritesView: View {
         let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
         viewerRequest = ViewerRequest(records: group.images, initialID: record.id, database: database)
+    }
+
+    private func unfavourite(_ record: ImageRecord, in group: FavouriteGroup) async {
+        let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        await database.setFavourite(ids: [record.id], value: false)
+        await database.close()
+
+        groups = groups.compactMap { existing in
+            guard existing.id == group.id else { return existing }
+            let remaining = existing.images.filter { $0.id != record.id }
+            guard !remaining.isEmpty else { return nil }
+            return FavouriteGroup(summary: existing.summary, images: remaining, tagsByImage: existing.tagsByImage)
+        }
+        showNotice("Removed from favourites")
+        await load()
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func load() async {
