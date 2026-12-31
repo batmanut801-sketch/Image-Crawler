@@ -20,10 +20,12 @@ enum AntiBot {
         "cf_chl_opt",
         "cf-chl-",
         "__cf_chl",
-        "challenge-platform",
         "attention required! | cloudflare",
         "enable javascript and cookies to continue",
         "verify you are human",
+        "verifying your connection",
+        "verifying connection",
+        "aws-waf-token",
         "ddos-guard",
         "px-captcha",
         "captcha-delivery.com",
@@ -160,7 +162,8 @@ private enum AntiBotCookie {
             "checking your browser",
             "verify you are human",
             "enable javascript and cookies to continue",
-            "attention required"
+            "attention required",
+            "verifying your connection"
         ]
         for marker in markers where lowered.contains(marker) {
             return true
