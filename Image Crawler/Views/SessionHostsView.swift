@@ -24,6 +24,16 @@ struct SessionHostsView: View {
     @State private var isLoading = true
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredHosts: [HostCount] {
+        guard !query.isEmpty else { return hosts }
+        return hosts.filter { $0.host.lowercased().contains(query) }
+    }
 
     var body: some View {
         ZStack {
@@ -33,12 +43,21 @@ struct SessionHostsView: View {
             } else if hosts.isEmpty {
                 emptyState
             } else {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        summaryCard
-                        hostsCard
+                VStack(spacing: 0) {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            summaryCard
+                            if filteredHosts.isEmpty {
+                                noMatchCard
+                            } else {
+                                hostsCard
+                            }
+                        }
+                        .padding(16)
                     }
-                    .padding(16)
                 }
             }
         }
@@ -121,12 +140,55 @@ struct SessionHostsView: View {
             .frame(width: 1, height: 36)
     }
 
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Filter hosts", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No host matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
     private var hostsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Image hosts")
                 .font(.headline)
-            let maxCount = hosts.map { $0.count }.max() ?? 1
-            ForEach(hosts) { item in
+            let shown = filteredHosts
+            let maxCount = shown.map { $0.count }.max() ?? 1
+            ForEach(shown) { item in
                 HostBarRow(
                     host: item.host,
                     count: item.count,
