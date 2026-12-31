@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionNoteEntry: Identifiable {
     let summary: SessionSummary
@@ -19,6 +20,7 @@ struct SessionNotesView: View {
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -70,6 +72,17 @@ struct SessionNotesView: View {
                         }
                     }
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Session notes")
@@ -185,6 +198,29 @@ struct SessionNotesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                copyNote(entry)
+            } label: {
+                Label("Copy note", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    private func copyNote(_ entry: SessionNoteEntry) {
+        guard !entry.note.isEmpty else { return }
+        UIPasteboard.general.string = entry.note
+        showNotice("Note copied")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func load() async {
