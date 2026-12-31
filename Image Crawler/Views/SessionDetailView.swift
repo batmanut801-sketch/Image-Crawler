@@ -440,6 +440,9 @@ struct SessionDetailView: View {
             if let title = titles[record.sourcePage], title.contains(query) {
                 return true
             }
+            if (tagsByImage[record.id] ?? []).contains(where: { $0.contains(query) }) {
+                return true
+            }
             return false
         }
     }
