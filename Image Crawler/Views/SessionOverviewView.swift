@@ -15,6 +15,7 @@ struct SessionOverviewView: View {
     @State private var stats: SessionStats?
     @State private var topPages: [PageRecord] = []
     @State private var largestImage: ImageRecord?
+    @State private var favouriteCount = 0
     @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
@@ -218,6 +219,19 @@ struct SessionOverviewView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text(byteText(stats.totalBytes / stats.imageCount))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "star")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Favourites")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(favouriteCount)")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
@@ -481,6 +495,7 @@ struct SessionOverviewView: View {
         note = (await database.meta("note")) ?? ""
         let records = await database.records()
         largestImage = records.max { $0.byteSize < $1.byteSize }
+        favouriteCount = await database.favouriteCount()
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
