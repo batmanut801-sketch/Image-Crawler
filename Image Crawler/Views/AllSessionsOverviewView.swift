@@ -59,6 +59,7 @@ struct AllSessionsOverviewView: View {
     @State private var overview: AllSessionsOverview?
     @State private var isLoading = true
     @State private var sort: SessionRanking = .images
+    @State private var shareFile: SharePayload?
 
     var body: some View {
         ZStack {
@@ -84,7 +85,59 @@ struct AllSessionsOverviewView: View {
         }
         .navigationTitle("All sessions")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let overview, overview.sessionCount > 0 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareOverview(overview)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share overview")
+                }
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func shareOverview(_ overview: AllSessionsOverview) {
+        var lines: [String] = [
+            "Image Crawler — all sessions overview",
+            "",
+            "Sessions\t\(overview.sessionCount)",
+            "Images\t\(overview.totalImages)",
+            "Storage\t\(byteText(overview.totalBytes))",
+            "Duplicates skipped\t\(overview.duplicatesSkipped)",
+            "",
+            "Sessions ranked by \(sort.rawValue.lowercased())"
+        ]
+        let ranked = sort.sorted(overview.rankedSessions)
+        if ranked.isEmpty {
+            lines.append("No sessions saved yet.")
+        } else {
+            for (index, summary) in ranked.enumerated() {
+                lines.append("\(index + 1). \(summary.name)\t\(summary.imageCount) images\t\(byteText(summary.storageBytes))")
+            }
+        }
+        lines.append("")
+        lines.append("Top image hosts")
+        if overview.topHosts.isEmpty {
+            lines.append("No images downloaded yet.")
+        } else {
+            for entry in overview.topHosts {
+                lines.append("\(entry.host)\t\(entry.imageCount) images")
+            }
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("all-sessions-overview.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
     }
 
     private func summaryCard(_ overview: AllSessionsOverview) -> some View {
