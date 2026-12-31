@@ -26,6 +26,17 @@ struct SessionsView: View {
     @State private var confirmingBulkDelete = false
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredSessions: [SessionSummary] {
+        let ordered = sortedSessions
+        guard !query.isEmpty else { return ordered }
+        return ordered.filter { $0.name.lowercased().contains(query) }
+    }
 
     private var allSelected: Bool {
         !sessions.isEmpty && selection.count == sessions.count
@@ -68,8 +79,21 @@ struct SessionsView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            } else if filteredSessions.isEmpty {
+                ContentUnavailableView {
+                    Label("No matches", systemImage: "magnifyingglass")
+                } description: {
+                    Text("No crawl name matches “\(query)”.")
+                } actions: {
+                    Button("Clear search") {
+                        searchText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             } else {
-                ForEach(sortedSessions) { session in
+                ForEach(filteredSessions) { session in
                     if isEditingList {
                         Button {
                             toggleSelection(session.id)
@@ -107,6 +131,7 @@ struct SessionsView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Crawls")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 NavigationLink {
@@ -307,7 +332,7 @@ struct SessionsView: View {
     }
 
     private func deleteSessions(at offsets: IndexSet) {
-        let ordered = sortedSessions
+        let ordered = filteredSessions
         let ids = offsets.map { ordered[$0].id }
         for id in ids {
             SessionStore.delete(id: id)
