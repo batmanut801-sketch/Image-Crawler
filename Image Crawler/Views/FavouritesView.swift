@@ -113,6 +113,8 @@ struct FavouritesView: View {
     @State private var copiedNotice: String?
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
+    @State private var showingSelectionTagPrompt = false
+    @State private var selectionTagText = ""
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -304,6 +306,18 @@ struct FavouritesView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Labels are stored with the image in its session. Leave empty to remove tags.")
+        }
+        .alert(
+            selection.count == 1 ? "Tag selected image" : "Tag \(selection.count) selected images",
+            isPresented: $showingSelectionTagPrompt
+        ) {
+            TextField("Comma separated labels", text: $selectionTagText)
+            Button("Save") {
+                applyTagsToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are added to each chosen image in its own session, keeping the tags it already has.")
         }
         .confirmationDialog(
             selection.count == 1 ? "Unfavourite 1 image?" : "Unfavourite \(selection.count) images?",
@@ -841,6 +855,17 @@ struct FavouritesView: View {
                 .accessibilityLabel("Save selected favourites to Photos")
 
                 Button {
+                    selectionTagText = ""
+                    showingSelectionTagPrompt = true
+                } label: {
+                    Image(systemName: "tag")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+                .accessibilityLabel("Tag selected favourites")
+
+                Button {
                     copySelectedLinks()
                 } label: {
                     Image(systemName: "doc.on.doc")
@@ -1003,6 +1028,31 @@ struct FavouritesView: View {
             await database.close()
             tagText = existing.joined(separator: ", ")
             tagTarget = TagTarget(record: record, group: group)
+        }
+    }
+
+    private func applyTagsToSelection() {
+        let chosen = selection
+        let tags = CrawlSettings.terms(from: selectionTagText)
+        guard !chosen.isEmpty, !tags.isEmpty else { return }
+        let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+        Task { @MainActor in
+            for (sessionID, keys) in bySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                let existing = await database.allImageTags()
+                var idsByExisting: [[String]: [Int64]] = [:]
+                for key in keys {
+                    let current = existing[key.imageID] ?? []
+                    idsByExisting[current, default: []].append(key.imageID)
+                }
+                for (current, ids) in idsByExisting {
+                    await database.setTags(ids: ids, tags: current + tags)
+                }
+                await database.close()
+            }
+            showNotice(chosen.count == 1 ? "Tagged 1 image" : "Tagged \(chosen.count) images")
+            await load()
         }
     }
 
