@@ -151,6 +151,18 @@ struct BlockedHostsView: View {
                     }
                     .accessibilityLabel("Share blocked hosts")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyList()
+                        } label: {
+                            Label("Copy list", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Blocked hosts actions")
+                }
             }
         }
         .sheet(item: $sharePayload) { payload in
@@ -200,20 +212,36 @@ struct BlockedHostsView: View {
         usage = [:]
     }
 
-    private func shareHosts() {
-        let hosts = blockedHosts
-        guard !hosts.isEmpty else { return }
-        let lines = hosts.map { host -> String in
+    private var blockedHostLines: [String] {
+        blockedHosts.map { host -> String in
             guard let entry = usage[host], entry.images > 0 else { return host }
             return "\(host)\t\(usageText(for: host))"
         }
-        let text = lines.joined(separator: "\n")
+    }
+
+    private func shareHosts() {
+        guard !blockedHosts.isEmpty else { return }
+        let text = blockedHostLines.joined(separator: "\n")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-hosts.txt")
         do {
             try text.write(to: fileURL, atomically: true, encoding: .utf8)
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copyList() {
+        let hosts = blockedHosts
+        guard !hosts.isEmpty else { return }
+        UIPasteboard.general.string = blockedHostLines.joined(separator: "\n")
+        let message = hosts.count == 1 ? "Copied 1 host" : "Copied \(hosts.count) hosts"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
