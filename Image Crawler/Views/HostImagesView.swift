@@ -459,6 +459,13 @@ struct HostImagesView: View {
                         GalleryThumb(record: record)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button {
+                            copyLink(of: record)
+                        } label: {
+                            Label("Copy link", systemImage: "doc.on.doc")
+                        }
+                    }
                 }
             }
         }
@@ -626,6 +633,19 @@ struct HostImagesView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copyLink(of record: ImageRecord) {
+        guard !record.url.isEmpty else { return }
+        UIPasteboard.general.string = record.url
+        let message = "Link copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
