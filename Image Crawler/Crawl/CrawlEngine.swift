@@ -119,6 +119,7 @@ enum CrawlEngine {
         let pacer = HostPacer()
         let session = makeSession(timeout: settings.requestTimeout)
         defer { session.finishTasksAndInvalidate() }
+        await AntiBot.prepare()
 
         var seenStartKeys = Set<String>()
         var starts: [(url: URL, depth: Int)] = []
@@ -318,42 +319,54 @@ enum CrawlEngine {
         if Task.isCancelled {
             return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
         }
-        var request = URLRequest(url: url)
-        request.setValue(settings.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = settings.requestTimeout
+        var attempt = 0
+        while true {
+            var request = URLRequest(url: url)
+            request.setValue(settings.userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+            request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+            request.timeoutInterval = settings.requestTimeout
 
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "No response")
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                return PageResult(url: url, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "HTTP \(http.statusCode)")
-            }
-            let finalURL = http.url ?? url
-            let mime = (http.mimeType ?? "").lowercased()
-            if !mime.isEmpty && !mime.contains("html") && !mime.contains("xml") {
-                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: nil)
-            }
-            guard data.count <= 8_000_000 else {
-                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
-            }
-            let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
-            var working = parsed
-            if settings.fillAgeGate, let gate = AgeGate.dobForm(in: parsed.forms, pageText: HTMLParser.decodeText(data)) {
-                if let solved = await AgeGate.submit(gate, pageURL: finalURL, settings: settings, session: session) {
-                    working = solved.page
+            do {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "No response")
                 }
+                let mime = (http.mimeType ?? "").lowercased()
+                if attempt < 2, !Task.isCancelled, AntiBot.isChallenge(status: http.statusCode, data: data, mime: mime) {
+                    let solved = await AntiBot.solve(url: http.url ?? url, settings: settings)
+                    attempt += 1
+                    if !solved {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    }
+                    continue
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    return PageResult(url: url, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "HTTP \(http.statusCode)")
+                }
+                let finalURL = http.url ?? url
+                if !mime.isEmpty && !mime.contains("html") && !mime.contains("xml") {
+                    return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: nil)
+                }
+                guard data.count <= 8_000_000 else {
+                    return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
+                }
+                let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
+                var working = parsed
+                if settings.fillAgeGate, let gate = AgeGate.dobForm(in: parsed.forms, pageText: HTMLParser.decodeText(data)) {
+                    if let solved = await AgeGate.submit(gate, pageURL: finalURL, settings: settings, session: session) {
+                        working = solved.page
+                    }
+                }
+                let links = working.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
+                let images = working.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
+                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: working.title ?? parsed.title)
+            } catch {
+                if Task.isCancelled {
+                    return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+                }
+                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: error.localizedDescription)
             }
-            let links = working.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
-            let images = working.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
-            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: working.title ?? parsed.title)
-        } catch {
-            if Task.isCancelled {
-                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
-            }
-            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: error.localizedDescription)
         }
     }
 
@@ -595,6 +608,7 @@ enum CrawlEngine {
         configuration.httpMaximumConnectionsPerHost = 8
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
+        configuration.httpCookieStorage = .shared
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.waitsForConnectivity = false
