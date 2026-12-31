@@ -42,6 +42,13 @@ struct SessionDetailView: View {
         var id: String { rawValue }
     }
 
+    private struct PageHostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
     enum ThumbnailSize: String, CaseIterable, Identifiable {
         case small = "Small"
         case medium = "Medium"
@@ -104,6 +111,7 @@ struct SessionDetailView: View {
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
+    @State private var pageHostFilter: String?
     @State private var pageSort: PageSort = .depth
     @State private var pendingPageDeletion: PageRecord?
     @State private var confirmingPageDelete = false
@@ -423,7 +431,7 @@ struct SessionDetailView: View {
                                 if filteredPages.isEmpty {
                                     ContentUnavailableView.search(text: searchText)
                                 } else {
-                                    ContentUnavailableView("No pages match the filters", systemImage: "line.3.horizontal.decrease.circle", description: Text("Try another HTTP result or a greater max depth."))
+                                    ContentUnavailableView("No pages match the filters", systemImage: "line.3.horizontal.decrease.circle", description: Text("Try another HTTP result, host or a greater max depth."))
                                 }
                             } else {
                                 pagesTab
@@ -669,6 +677,9 @@ struct SessionDetailView: View {
         let items = filteredPages.filter { page in
             if !matchesPageResult(page) { return false }
             if maxPageDepth > 0 && page.depth > maxPageDepth { return false }
+            if let pageHostFilter {
+                guard SessionDetailView.host(of: page.url) == pageHostFilter else { return false }
+            }
             return true
         }
         switch pageSort {
@@ -696,6 +707,22 @@ struct SessionDetailView: View {
         }
     }
 
+    private var pageHostCounts: [PageHostCount] {
+        var counts: [String: Int] = [:]
+        for page in pages {
+            guard let host = SessionDetailView.host(of: page.url) else { continue }
+            counts[host, default: 0] += 1
+        }
+        return counts
+            .map { PageHostCount(host: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
+    }
+
+    private static func host(of urlString: String) -> String? {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host
+    }
+
     private var pagesSummary: String {
         var parts: [String] = [pageSort.rawValue]
         if pageResultFilter != .all {
@@ -703,6 +730,9 @@ struct SessionDetailView: View {
         }
         if maxPageDepth > 0 {
             parts.append("≤ depth \(maxPageDepth)")
+        }
+        if let pageHostFilter {
+            parts.append(pageHostFilter)
         }
         return parts.joined(separator: " · ")
     }
@@ -731,6 +761,16 @@ struct SessionDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Filter and sort pages")
+                if pageHostFilter != nil {
+                    Button {
+                        pageHostFilter = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear host filter")
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -777,6 +817,20 @@ struct SessionDetailView: View {
 
             Stepper(value: $maxPageDepth, in: 0...20, step: 1) {
                 valueRow("Max depth", value: maxPageDepth == 0 ? "Off" : "\(maxPageDepth)")
+            }
+
+            if !pageHostCounts.isEmpty {
+                HStack {
+                    Text("Host")
+                    Spacer()
+                    Picker("Host", selection: $pageHostFilter) {
+                        Text("All hosts").tag(String?.none)
+                        ForEach(pageHostCounts) { item in
+                            Text("\(item.host) (\(item.count))").tag(String?.some(item.host))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
             }
         }
         .padding(14)
