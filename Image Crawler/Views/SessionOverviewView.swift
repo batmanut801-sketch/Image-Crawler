@@ -12,6 +12,7 @@ struct SessionOverviewView: View {
     @State private var stats: SessionStats?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
+    @State private var note = ""
 
     var body: some View {
         ZStack {
@@ -21,6 +22,9 @@ struct SessionOverviewView: View {
             } else if let stats {
                 ScrollView {
                     VStack(spacing: 16) {
+                        if !note.isEmpty {
+                            noteCard
+                        }
                         summaryCard(stats)
                         statusCard(stats)
                         depthCard(stats)
@@ -258,8 +262,24 @@ struct SessionOverviewView: View {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
+    private var noteCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Note", systemImage: "note.text")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(note)
+                .font(.subheadline)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
     private func load() async {
         stats = await database.stats()
+        note = (await database.meta("note")) ?? ""
         isLoading = false
     }
 }

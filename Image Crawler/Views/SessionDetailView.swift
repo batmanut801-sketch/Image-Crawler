@@ -112,6 +112,9 @@ struct SessionDetailView: View {
     @State private var showingRename = false
     @State private var renameText = ""
     @State private var currentName = ""
+    @State private var showingNotePrompt = false
+    @State private var noteText = ""
+    @State private var sessionNote = ""
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
@@ -169,6 +172,12 @@ struct SessionDetailView: View {
                             toggleLock()
                         } label: {
                             Label(isLocked ? "Unlock session" : "Lock session", systemImage: isLocked ? "lock.open" : "lock")
+                        }
+                        Button {
+                            noteText = sessionNote
+                            showingNotePrompt = true
+                        } label: {
+                            Label("Note", systemImage: "note.text")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -287,6 +296,15 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Labels are stored with each chosen image in this session. Leave empty to remove tags.")
+        }
+        .alert("Session note", isPresented: $showingNotePrompt) {
+            TextField("Short note", text: $noteText)
+            Button("Save") {
+                saveNote()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The note is shown at the top of the session overview. Leave empty to remove it.")
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
@@ -1168,6 +1186,15 @@ struct SessionDetailView: View {
         }
     }
 
+    private func saveNote() {
+        guard let database else { return }
+        let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor in
+            await database.setMeta("note", trimmed)
+            sessionNote = trimmed
+        }
+    }
+
     private func renameSession() {
         let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !newName.isEmpty, let database else { return }
@@ -1372,6 +1399,7 @@ struct SessionDetailView: View {
             pages = await session.database.pages()
             tagsByImage = await session.database.allImageTags()
             availableTags = await session.database.allTags()
+            sessionNote = (await session.database.meta("note")) ?? ""
             isLocked = session.locked
         } catch {
             loadError = error.localizedDescription
