@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import CryptoKit
 import ImageIO
 import UIKit
 
@@ -17,6 +18,11 @@ struct ImageInfo {
 }
 
 enum ImageDecoding {
+    /// SHA-256 of the image bytes, used to recognise the same picture saved twice.
+    static func contentHash(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
     static func inspect(data: Data) -> ImageInfo? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         guard CGImageSourceGetCount(source) > 0 else { return nil }

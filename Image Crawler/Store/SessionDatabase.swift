@@ -67,10 +67,13 @@ actor SessionDatabase {
                 width INTEGER,
                 height INTEGER,
                 thumb BLOB,
+                hash TEXT,
                 created_at REAL
             );
             """)
         try run(handle, "CREATE TABLE IF NOT EXISTS image_data(image_id INTEGER PRIMARY KEY, data BLOB NOT NULL);")
+        try addColumnIfNeeded(handle, table: "images", column: "hash", definition: "TEXT")
+        try run(handle, "CREATE INDEX IF NOT EXISTS idx_images_hash ON images(hash);")
         try run(handle, """
             CREATE TABLE IF NOT EXISTS pages(
                 url TEXT PRIMARY KEY,
@@ -80,6 +83,18 @@ actor SessionDatabase {
                 crawled_at REAL
             );
             """)
+    }
+
+    private static func addColumnIfNeeded(_ handle: OpaquePointer, table: String, column: String, definition: String) throws {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "PRAGMA table_info(\(table));", -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if columnText(statement, 1) == column {
+                return
+            }
+        }
+        try run(handle, "ALTER TABLE \(table) ADD COLUMN \(column) \(definition);")
     }
 
     private static func run(_ handle: OpaquePointer, _ sql: String) throws {
@@ -120,11 +135,15 @@ actor SessionDatabase {
 
     // MARK: - Images
 
-    /// Stores an image and returns its new id, or nil when the URL was already saved.
-    func insertImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, data: Data, thumb: Data) -> Int64? {
+    /// Stores an image and returns its new id, or nil when the URL was already
+    /// saved or, with duplicate skipping on, the same content hash exists.
+    func insertImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, hash: String?, skipDuplicates: Bool, data: Data, thumb: Data) -> Int64? {
         guard let handle else { return nil }
+        if skipDuplicates, let hash, hashExists(hash) {
+            return nil
+        }
         var statement: OpaquePointer?
-        let sql = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, thumb, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?);"
+        let sql = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, thumb, hash, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
@@ -136,7 +155,12 @@ actor SessionDatabase {
         thumb.withUnsafeBytes { buffer in
             _ = sqlite3_bind_blob(statement, 7, buffer.baseAddress, Int32(thumb.count), sqliteTransient)
         }
-        sqlite3_bind_double(statement, 8, Date().timeIntervalSince1970)
+        if let hash {
+            sqlite3_bind_text(statement, 8, hash, -1, sqliteTransient)
+        } else {
+            sqlite3_bind_null(statement, 8)
+        }
+        sqlite3_bind_double(statement, 9, Date().timeIntervalSince1970)
         guard sqlite3_step(statement) == SQLITE_DONE else { return nil }
         guard sqlite3_changes(handle) > 0 else { return nil }
         let imageID = sqlite3_last_insert_rowid(handle)
@@ -271,6 +295,15 @@ actor SessionDatabase {
             sqlite3_close(handle)
             self.handle = nil
         }
+    }
+
+    private func hashExists(_ hash: String) -> Bool {
+        guard let handle else { return false }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT 1 FROM images WHERE hash = ? LIMIT 1;", -1, &statement, nil) == SQLITE_OK, let statement else { return false }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, hash, -1, sqliteTransient)
+        return sqlite3_step(statement) == SQLITE_ROW
     }
 
     // MARK: - Helpers

@@ -329,7 +329,8 @@ enum CrawlEngine {
             let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
             let headerMime = (http.mimeType ?? "").lowercased()
             let mime = headerMime.isEmpty ? (info.typeIdentifier ?? "image") : headerMime
-            guard let imageID = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, data: data, thumb: thumb) else {
+            let hash = ImageDecoding.contentHash(of: data)
+            guard let imageID = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, hash: hash, skipDuplicates: settings.skipDuplicateImages, data: data, thumb: thumb) else {
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
             }
             let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)

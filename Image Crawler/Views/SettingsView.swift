@@ -56,6 +56,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Images from other hosts", isOn: $settingsStore.settings.allowCrossHostImages)
+                Toggle("Skip duplicate images", isOn: $settingsStore.settings.skipDuplicateImages)
                 Stepper(value: $settingsStore.settings.minImageBytes, in: 0...5_000_000, step: 1024) {
                     valueRow("Min image size", value: "\(settingsStore.settings.minImageBytes / 1024) KB")
                 }
@@ -65,7 +66,7 @@ struct SettingsView: View {
             } header: {
                 Text("Images")
             } footer: {
-                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain.")
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again.")
             }
 
             Section {

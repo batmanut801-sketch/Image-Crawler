@@ -19,6 +19,7 @@ struct CrawlSettings: Codable, Equatable {
     var allowCrossHostImages: Bool = true
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
+    var skipDuplicateImages: Bool = true
     var respectRobotsTxt: Bool = true
     var hostDelayMilliseconds: Int = 0
     var userAgent: String = CrawlSettings.defaultUserAgent
@@ -42,6 +43,7 @@ struct CrawlSettings: Codable, Equatable {
         allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages
         minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
+        skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
         respectRobotsTxt = try container.decodeIfPresent(Bool.self, forKey: .respectRobotsTxt) ?? defaults.respectRobotsTxt
         hostDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .hostDelayMilliseconds) ?? defaults.hostDelayMilliseconds
         userAgent = try container.decodeIfPresent(String.self, forKey: .userAgent) ?? defaults.userAgent
