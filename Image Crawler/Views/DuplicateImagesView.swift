@@ -25,6 +25,11 @@ struct DuplicateGroup: Identifiable {
     var width: Int { copies.first?.record.width ?? 0 }
     var height: Int { copies.first?.record.height ?? 0 }
     var largestByteSize: Int { copies.map { $0.record.byteSize }.max() ?? 0 }
+    var duplicatedByteSize: Int {
+        guard copies.count > 1 else { return 0 }
+        let total = copies.reduce(0) { $0 + $1.record.byteSize }
+        return max(0, total - largestByteSize)
+    }
     var newestCreatedAt: Double { copies.map { $0.record.createdAt }.max() ?? 0 }
 }
 
@@ -183,6 +188,12 @@ struct DuplicateImagesView: View {
         }
     }
 
+    private func duplicatedBytesText(_ bytes: Int) -> String {
+        if bytes <= 0 { return "No duplicated storage" }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(size) duplicated"
+    }
+
     private func groupCard(_ group: DuplicateGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
@@ -190,10 +201,16 @@ struct DuplicateImagesView: View {
                     .font(.headline)
                     .monospacedDigit()
                 Spacer(minLength: 8)
-                Text("\(group.width) × \(group.height) px")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(group.width) × \(group.height) px")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Text(duplicatedBytesText(group.duplicatedByteSize))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
             LazyVGrid(columns: tileColumns, spacing: 10, alignment: .leading) {
                 ForEach(group.copies) { copy in
