@@ -28,6 +28,11 @@ struct CrawlLaterView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var showClearConfirmation = false
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 
     private var displayedAddresses: [String] {
         let ordered: [String]
@@ -44,6 +49,13 @@ struct CrawlLaterView: View {
             ordered = store.addresses
         }
         return ordered.filter { store.isPinned($0) } + ordered.filter { !store.isPinned($0) }
+    }
+
+    private var filteredAddresses: [String] {
+        guard !query.isEmpty else { return displayedAddresses }
+        return displayedAddresses.filter { address in
+            address.lowercased().contains(query) || host(of: address).lowercased().contains(query)
+        }
     }
 
     var body: some View {
@@ -68,41 +80,50 @@ struct CrawlLaterView: View {
                 if store.addresses.isEmpty {
                     emptyState
                 } else {
-                    List {
-                        ForEach(displayedAddresses, id: \.self) { address in
-                            row(address)
-                                .listRowBackground(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color(.secondarySystemGroupedBackground))
-                                )
-                                .listRowSeparator(.hidden)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        store.remove(address)
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    if filteredAddresses.isEmpty {
+                        noMatchCard
+                            .padding(.horizontal, 16)
+                        Spacer(minLength: 0)
+                    } else {
+                        List {
+                            ForEach(filteredAddresses, id: \.self) { address in
+                                row(address)
+                                    .listRowBackground(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .fill(Color(.secondarySystemGroupedBackground))
+                                    )
+                                    .listRowSeparator(.hidden)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            store.remove(address)
+                                        } label: {
+                                            Label("Remove", systemImage: "trash")
+                                        }
                                     }
-                                }
-                                .contextMenu {
-                                    Button {
-                                        copyAddress(address)
-                                    } label: {
-                                        Label("Copy address", systemImage: "doc.on.doc")
+                                    .contextMenu {
+                                        Button {
+                                            copyAddress(address)
+                                        } label: {
+                                            Label("Copy address", systemImage: "doc.on.doc")
+                                        }
+                                        Button {
+                                            store.setPinned(address, pinned: !store.isPinned(address))
+                                        } label: {
+                                            Label(
+                                                store.isPinned(address) ? "Unpin address" : "Pin address",
+                                                systemImage: store.isPinned(address) ? "pin.slash" : "pin"
+                                            )
+                                        }
                                     }
-                                    Button {
-                                        store.setPinned(address, pinned: !store.isPinned(address))
-                                    } label: {
-                                        Label(
-                                            store.isPinned(address) ? "Unpin address" : "Pin address",
-                                            systemImage: store.isPinned(address) ? "pin.slash" : "pin"
-                                        )
-                                    }
-                                }
+                            }
                         }
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .listRowSpacing(10)
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .listRowSpacing(10)
                     Button(role: .destructive) {
                         showClearConfirmation = true
                     } label: {
@@ -203,6 +224,51 @@ struct CrawlLaterView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search addresses", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No address matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
     }
 
     private var inputField: some View {
