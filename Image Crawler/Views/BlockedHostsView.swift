@@ -7,11 +7,13 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct BlockedHostsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var inputText = ""
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
 
     private var blockedHosts: [String] {
         var seen: Set<String> = []
@@ -43,12 +45,30 @@ struct BlockedHostsView: View {
                                         Label("Unblock", systemImage: "hand.raised.slash")
                                     }
                                 }
+                                .contextMenu {
+                                    Button {
+                                        copyHost(host)
+                                    } label: {
+                                        Label("Copy host", systemImage: "doc.on.doc")
+                                    }
+                                }
                         }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .listRowSpacing(10)
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Blocked hosts")
@@ -158,6 +178,18 @@ struct BlockedHostsView: View {
             settingsStore.settings.skipHostsText = hosts.joined(separator: ", ")
         }
         inputText = ""
+    }
+
+    private func copyHost(_ host: String) {
+        UIPasteboard.general.string = host
+        let message = "Host copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func unblock(_ host: String) {
