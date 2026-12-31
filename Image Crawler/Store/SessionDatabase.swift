@@ -174,6 +174,28 @@ actor SessionDatabase {
         return result
     }
 
+    func images(sourcePage: String) -> [ImageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images WHERE source_page = ? ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, sourcePage, -1, sqliteTransient)
+        var result: [ImageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let source = SessionDatabase.columnText(statement, 2) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 3))
+            let width = Int(sqlite3_column_int64(statement, 4))
+            let height = Int(sqlite3_column_int64(statement, 5))
+            let thumb = SessionDatabase.columnBlob(statement, 6)
+            let createdAt = sqlite3_column_double(statement, 7)
+            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+        }
+        return result
+    }
+
     func imageData(id: Int64) -> Data? {
         guard let handle else { return nil }
         var statement: OpaquePointer?
@@ -204,6 +226,29 @@ actor SessionDatabase {
     }
 
     // MARK: - Pages
+
+    func pages() -> [PageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT p.url, p.depth, p.status, p.crawled_at,
+                   (SELECT COUNT(*) FROM images i WHERE i.source_page = p.url) AS image_count
+            FROM pages p
+            ORDER BY p.depth ASC, p.crawled_at ASC;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [PageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let url = SessionDatabase.columnText(statement, 0) ?? ""
+            let depth = Int(sqlite3_column_int64(statement, 1))
+            let status = Int(sqlite3_column_int64(statement, 2))
+            let crawledAt = sqlite3_column_double(statement, 3)
+            let imageCount = Int(sqlite3_column_int64(statement, 4))
+            result.append(PageRecord(url: url, depth: depth, status: status, imageCount: imageCount, crawledAt: crawledAt))
+        }
+        return result
+    }
 
     func recordPage(url: String, depth: Int, status: Int, imagesFound: Int) {
         guard let handle else { return }

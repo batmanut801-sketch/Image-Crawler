@@ -16,6 +16,20 @@ struct ImageRecord: Identifiable, Hashable {
     let createdAt: Double
 }
 
+struct PageRecord: Identifiable, Hashable {
+    let url: String
+    let depth: Int
+    let status: Int
+    let imageCount: Int
+    let crawledAt: Double
+
+    var id: String { url }
+
+    var host: String {
+        URL(string: url)?.host ?? url
+    }
+}
+
 struct SessionSummary: Identifiable, Hashable {
     let id: String
     let name: String
