@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct AllSessionsOverview {
     let sessionCount: Int
@@ -558,6 +559,11 @@ struct AllSessionsOverviewView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
                         .contextMenu {
+                            Button {
+                                copyHost(entry.host)
+                            } label: {
+                                Label("Copy host", systemImage: "doc.on.doc")
+                            }
                             if overview.hostCounts.count > 1 {
                                 Button {
                                     compareHostBase = hostStats(entry, overview: overview)
@@ -597,6 +603,19 @@ struct AllSessionsOverviewView: View {
             }
         }
         return false
+    }
+
+    private func copyHost(_ host: String) {
+        guard !host.isEmpty else { return }
+        UIPasteboard.general.string = host
+        let message = "Host copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func unblockHost(_ host: String) {
