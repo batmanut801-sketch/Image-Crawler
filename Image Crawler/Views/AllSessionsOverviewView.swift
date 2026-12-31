@@ -317,18 +317,27 @@ struct AllSessionsOverviewView: View {
                 }
             }
             if overview.totalDeleted > 0 {
-                HStack(spacing: 8) {
-                    Image(systemName: "trash")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text("Recently deleted")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    Text("\(overview.totalDeleted)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
+                NavigationLink {
+                    GlobalRecentlyDeletedView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "trash")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Recently deleted")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("\(overview.totalDeleted)")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
