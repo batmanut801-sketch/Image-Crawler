@@ -42,6 +42,9 @@ struct AllTagsView: View {
     @State private var sort: AllTagsSort = .mostImages
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var renamingTag: String?
+    @State private var renameText = ""
+    @State private var isRenaming = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -132,6 +135,11 @@ struct AllTagsView: View {
                                     tagCard(group)
                                         .contextMenu {
                                             Button {
+                                                startRename(group.tag)
+                                            } label: {
+                                                Label("Rename tag", systemImage: "pencil")
+                                            }
+                                            Button {
                                                 copyTag(group.tag)
                                             } label: {
                                                 Label("Copy tag", systemImage: "doc.on.doc")
@@ -187,6 +195,19 @@ struct AllTagsView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .alert("Rename tag", isPresented: renameAlertBinding, presenting: renamingTag) { tag in
+            TextField("New label", text: $renameText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Save") {
+                commitRename(tag)
+            }
+            Button("Cancel", role: .cancel) {
+                renamingTag = nil
+            }
+        } message: { tag in
+            Text("The new label is applied to every image carrying “\(tag)” in every session.")
         }
         .task { await load() }
     }
@@ -327,6 +348,32 @@ struct AllTagsView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private var renameAlertBinding: Binding<Bool> {
+        Binding(get: { renamingTag != nil }, set: { if !$0 { renamingTag = nil } })
+    }
+
+    private func startRename(_ tag: String) {
+        renameText = tag
+        renamingTag = tag
+    }
+
+    private func commitRename(_ tag: String) {
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        renamingTag = nil
+        guard !newName.isEmpty, newName != tag, !isRenaming else { return }
+        isRenaming = true
+        Task { @MainActor in
+            for summary in sessions {
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                _ = await database.renameTag(tag, to: newName)
+                await database.close()
+            }
+            isRenaming = false
+            await load()
+        }
     }
 
     private func copyTag(_ tag: String) {
