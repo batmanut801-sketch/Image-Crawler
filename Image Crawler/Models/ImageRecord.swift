@@ -14,6 +14,7 @@ struct ImageRecord: Identifiable, Hashable {
     let byteSize: Int
     let thumbData: Data
     let createdAt: Double
+    var favourite: Bool = false
 }
 
 struct PageRecord: Identifiable, Hashable {

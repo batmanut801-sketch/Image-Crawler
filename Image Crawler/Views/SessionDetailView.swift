@@ -63,6 +63,7 @@ struct SessionDetailView: View {
     @State private var minWidth = 0
     @State private var minHeight = 0
     @State private var minSizeKB = 0
+    @State private var favouritesOnly = false
     @State private var gallerySort: GallerySort = .newest
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
@@ -149,7 +150,9 @@ struct SessionDetailView: View {
                 PageDetailView(page: page, database: database)
             }
         }
-        .sheet(item: $selected) { record in
+        .sheet(item: $selected, onDismiss: {
+            Task { await reloadRecords() }
+        }) { record in
             if let database {
                 ImageViewer(records: records, initialID: record.id, database: database)
             }
@@ -290,6 +293,7 @@ struct SessionDetailView: View {
 
     private var displayedRecords: [ImageRecord] {
         let items = filteredRecords.filter { record in
+            if favouritesOnly && !record.favourite { return false }
             if minWidth > 0 && record.width < minWidth { return false }
             if minHeight > 0 && record.height < minHeight { return false }
             if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
@@ -311,6 +315,9 @@ struct SessionDetailView: View {
 
     private var gallerySummary: String {
         var parts: [String] = [gallerySort.rawValue]
+        if favouritesOnly {
+            parts.append("Favourites")
+        }
         if minWidth > 0 || minHeight > 0 {
             parts.append("≥ \(minWidth)×\(minHeight)")
         }
@@ -376,6 +383,8 @@ struct SessionDetailView: View {
                 }
                 .pickerStyle(.menu)
             }
+
+            Toggle("Favourites only", isOn: $favouritesOnly)
 
             Stepper(value: $minWidth, in: 0...8000, step: 100) {
                 valueRow("Min width", value: minWidth == 0 ? "Off" : "\(minWidth) px")
@@ -573,7 +582,7 @@ struct SessionDetailView: View {
     }
 
     private var selectionBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if let notice {
                 Text(notice)
                     .font(.footnote)
@@ -598,16 +607,27 @@ struct SessionDetailView: View {
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+            }
 
-                Spacer(minLength: 4)
+            if isWorking {
+                ProgressView()
+            } else {
+                HStack(spacing: 10) {
+                    Button {
+                        starSelected()
+                    } label: {
+                        Image(systemName: allSelectedStarred ? "star.fill" : "star")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel(allSelectedStarred ? "Remove star from selected images" : "Star selected images")
 
-                if isWorking {
-                    ProgressView()
-                } else {
                     Button {
                         saveSelected()
                     } label: {
                         Image(systemName: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .disabled(selection.isEmpty)
@@ -617,6 +637,7 @@ struct SessionDetailView: View {
                         shareSelected()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty)
@@ -626,6 +647,7 @@ struct SessionDetailView: View {
                         confirmingDelete = true
                     } label: {
                         Image(systemName: "trash")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .disabled(selection.isEmpty)
@@ -659,6 +681,34 @@ struct SessionDetailView: View {
 
     private var allSelected: Bool {
         !records.isEmpty && selection.count == records.count
+    }
+
+    private var allSelectedStarred: Bool {
+        !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
+    }
+
+    private func starSelected() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = Array(selection)
+        let newValue = !allSelectedStarred
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            await database.setFavourite(ids: ids, value: newValue)
+            records = await database.records()
+            isWorking = false
+            if newValue {
+                notice = "Starred \(ids.count) \(ids.count == 1 ? "image" : "images")"
+            } else {
+                notice = "Removed star from \(ids.count) \(ids.count == 1 ? "image" : "images")"
+            }
+        }
+    }
+
+    private func reloadRecords() async {
+        guard let database else { return }
+        records = await database.records()
+        pages = await database.pages()
     }
 
     private var canContinue: Bool {

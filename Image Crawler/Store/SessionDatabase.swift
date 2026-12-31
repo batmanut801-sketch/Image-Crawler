@@ -68,11 +68,13 @@ actor SessionDatabase {
                 height INTEGER,
                 thumb BLOB,
                 hash TEXT,
+                favourite INTEGER NOT NULL DEFAULT 0,
                 created_at REAL
             );
             """)
         try run(handle, "CREATE TABLE IF NOT EXISTS image_data(image_id INTEGER PRIMARY KEY, data BLOB NOT NULL);")
         try addColumnIfNeeded(handle, table: "images", column: "hash", definition: "TEXT")
+        try addColumnIfNeeded(handle, table: "images", column: "favourite", definition: "INTEGER NOT NULL DEFAULT 0")
         try run(handle, "CREATE INDEX IF NOT EXISTS idx_images_hash ON images(hash);")
         try run(handle, """
             CREATE TABLE IF NOT EXISTS pages(
@@ -182,7 +184,7 @@ actor SessionDatabase {
     func records() -> [ImageRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images ORDER BY id ASC;"
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images ORDER BY id ASC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         var result: [ImageRecord] = []
@@ -195,7 +197,8 @@ actor SessionDatabase {
             let height = Int(sqlite3_column_int64(statement, 5))
             let thumb = SessionDatabase.columnBlob(statement, 6)
             let createdAt = sqlite3_column_double(statement, 7)
-            result.append(ImageRecord(id: id, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            result.append(ImageRecord(id: id, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite))
         }
         return result
     }
@@ -204,7 +207,7 @@ actor SessionDatabase {
         guard let handle else { return [] }
         let pattern = "%\(SessionDatabase.likeEscaped(query))%"
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images WHERE url LIKE ? ESCAPE '\\' OR IFNULL(source_page, '') LIKE ? ESCAPE '\\' ORDER BY id ASC;"
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE url LIKE ? ESCAPE '\\' OR IFNULL(source_page, '') LIKE ? ESCAPE '\\' ORDER BY id ASC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, pattern, -1, sqliteTransient)
@@ -219,9 +222,24 @@ actor SessionDatabase {
             let height = Int(sqlite3_column_int64(statement, 5))
             let thumb = SessionDatabase.columnBlob(statement, 6)
             let createdAt = sqlite3_column_double(statement, 7)
-            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite))
         }
         return result
+    }
+
+    func setFavourite(ids: [Int64], value: Bool) {
+        guard let handle, !ids.isEmpty else { return }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        var statement: OpaquePointer?
+        let sql = "UPDATE images SET favourite = ? WHERE id IN (\(placeholders));"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, value ? 1 : 0)
+        for (index, id) in ids.enumerated() {
+            sqlite3_bind_int64(statement, Int32(index + 2), id)
+        }
+        sqlite3_step(statement)
     }
 
     func searchPages(query: String) -> [PageRecord] {
@@ -262,7 +280,7 @@ actor SessionDatabase {
     func images(sourcePage: String) -> [ImageRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images WHERE source_page = ? ORDER BY id ASC;"
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE source_page = ? ORDER BY id ASC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, sourcePage, -1, sqliteTransient)
@@ -276,7 +294,8 @@ actor SessionDatabase {
             let height = Int(sqlite3_column_int64(statement, 5))
             let thumb = SessionDatabase.columnBlob(statement, 6)
             let createdAt = sqlite3_column_double(statement, 7)
-            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite))
         }
         return result
     }

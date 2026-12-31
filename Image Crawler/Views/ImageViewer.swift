@@ -22,6 +22,7 @@ struct ImageViewer: View {
     @State private var failed = Set<Int64>()
     @State private var zoomedID: Int64?
     @State private var savedNotice = false
+    @State private var starred: Set<Int64>
     @State private var browserTarget: BrowserTarget?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
@@ -29,6 +30,7 @@ struct ImageViewer: View {
         self.initialID = initialID
         self.database = database
         _currentID = State(initialValue: initialID)
+        _starred = State(initialValue: Set(records.filter { $0.favourite }.map { $0.id }))
     }
 
     var body: some View {
@@ -114,6 +116,16 @@ struct ImageViewer: View {
                     .padding(.horizontal, 20)
 
                 HStack(spacing: 12) {
+                    Button {
+                        toggleStar(for: record)
+                    } label: {
+                        Label(starred.contains(record.id) ? "Remove star" : "Star image", systemImage: starred.contains(record.id) ? "star.fill" : "star")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityLabel(starred.contains(record.id) ? "Remove star" : "Star image")
+
                     Button {
                         saveToPhotos()
                     } label: {
@@ -211,6 +223,18 @@ struct ImageViewer: View {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-\(id).\(ImageViewer.fileExtension(for: data))")
         if (try? data.write(to: fileURL)) != nil {
             shareFiles[id] = fileURL
+        }
+    }
+
+    private func toggleStar(for record: ImageRecord) {
+        let newValue = !starred.contains(record.id)
+        if newValue {
+            starred.insert(record.id)
+        } else {
+            starred.remove(record.id)
+        }
+        Task {
+            await database.setFavourite(ids: [record.id], value: newValue)
         }
     }
 
