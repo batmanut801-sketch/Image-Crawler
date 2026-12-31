@@ -22,6 +22,7 @@ struct AllSessionsOverview {
     let blockedHostCount: Int
     let totalDeleted: Int
     let totalDeletedBytes: Int
+    let totalDeletedSessions: Int
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
@@ -325,9 +326,14 @@ struct AllSessionsOverviewView: View {
                         Image(systemName: "trash")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
-                        Text("Recently deleted")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Recently deleted")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Text(deletedSessionsText(overview.totalDeletedSessions))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer(minLength: 8)
                         Text("\(overview.totalDeleted) · \(byteText(overview.totalDeletedBytes))")
                             .font(.subheadline.weight(.semibold))
@@ -348,6 +354,10 @@ struct AllSessionsOverviewView: View {
     private func extraCopiesText(_ extraCopies: Int) -> String {
         if extraCopies == 0 { return "No extra copies" }
         return extraCopies == 1 ? "1 extra copy" : "\(extraCopies) extra copies"
+    }
+
+    private func deletedSessionsText(_ sessions: Int) -> String {
+        return sessions == 1 ? "In 1 session" : "In \(sessions) sessions"
     }
 
     private func sessionsCard(_ overview: AllSessionsOverview) -> some View {
@@ -828,6 +838,7 @@ struct AllSessionsOverviewView: View {
         var tags = Set<String>()
         var totalDeleted = 0
         var totalDeletedBytes = 0
+        var deletedSessions = 0
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -845,6 +856,9 @@ struct AllSessionsOverviewView: View {
             tags.formUnion(sessionTags)
             totalDeleted += sessionDeleted
             totalDeletedBytes += sessionDeletedBytes
+            if sessionDeleted > 0 {
+                deletedSessions += 1
+            }
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
@@ -905,6 +919,7 @@ struct AllSessionsOverviewView: View {
             blockedHostCount: blockedHostCount,
             totalDeleted: totalDeleted,
             totalDeletedBytes: totalDeletedBytes,
+            totalDeletedSessions: deletedSessions,
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
