@@ -111,6 +111,7 @@ struct SessionDetailView: View {
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
+    @State private var pagesWithImagesOnly = false
     @State private var pageHostFilter: String?
     @State private var pageSort: PageSort = .depth
     @State private var pendingPageDeletion: PageRecord?
@@ -677,6 +678,7 @@ struct SessionDetailView: View {
         let items = filteredPages.filter { page in
             if !matchesPageResult(page) { return false }
             if maxPageDepth > 0 && page.depth > maxPageDepth { return false }
+            if pagesWithImagesOnly && page.imageCount == 0 { return false }
             if let pageHostFilter {
                 guard SessionDetailView.host(of: page.url) == pageHostFilter else { return false }
             }
@@ -730,6 +732,9 @@ struct SessionDetailView: View {
         }
         if maxPageDepth > 0 {
             parts.append("≤ depth \(maxPageDepth)")
+        }
+        if pagesWithImagesOnly {
+            parts.append("With images")
         }
         if let pageHostFilter {
             parts.append(pageHostFilter)
@@ -818,6 +823,8 @@ struct SessionDetailView: View {
             Stepper(value: $maxPageDepth, in: 0...20, step: 1) {
                 valueRow("Max depth", value: maxPageDepth == 0 ? "Off" : "\(maxPageDepth)")
             }
+
+            Toggle("With images only", isOn: $pagesWithImagesOnly)
 
             if !pageHostCounts.isEmpty {
                 HStack {
