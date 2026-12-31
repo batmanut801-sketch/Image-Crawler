@@ -90,6 +90,7 @@ enum SessionStore {
             let imageCount = await database.imageCount()
             let pageCount = await database.pageCount()
             let cover = await database.coverThumb()
+            let pinned = (await database.meta("pinned")) == "1"
             await database.close()
             summaries.append(SessionSummary(
                 id: entry.lastPathComponent,
@@ -98,10 +99,18 @@ enum SessionStore {
                 createdAt: createdSeconds > 0 ? Date(timeIntervalSince1970: createdSeconds) : Date(),
                 imageCount: imageCount,
                 pageCount: pageCount,
-                coverThumb: cover
+                coverThumb: cover,
+                pinned: pinned
             ))
         }
         return summaries.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    static func setPinned(id: String, pinned: Bool) async {
+        let databaseURL = directory(for: id).appendingPathComponent(databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        await database.setMeta("pinned", pinned ? "1" : "0")
+        await database.close()
     }
 
     static func delete(id: String) {

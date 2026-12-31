@@ -21,16 +21,18 @@ struct SessionsView: View {
     @State private var showingNewCrawl = false
 
     private var sortedSessions: [SessionSummary] {
+        let ordered: [SessionSummary]
         switch sort {
         case .newest:
-            return sessions.sorted { $0.createdAt > $1.createdAt }
+            ordered = sessions.sorted { $0.createdAt > $1.createdAt }
         case .oldest:
-            return sessions.sorted { $0.createdAt < $1.createdAt }
+            ordered = sessions.sorted { $0.createdAt < $1.createdAt }
         case .name:
-            return sessions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            ordered = sessions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .mostImages:
-            return sessions.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
+            ordered = sessions.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         }
+        return ordered.filter { $0.pinned } + ordered.filter { !$0.pinned }
     }
 
     var body: some View {
@@ -59,6 +61,13 @@ struct SessionsView: View {
                 ForEach(sortedSessions) { session in
                     NavigationLink(value: session) {
                         SessionRow(summary: session)
+                    }
+                    .contextMenu {
+                        Button {
+                            Task { await togglePinned(session) }
+                        } label: {
+                            Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+                        }
                     }
                 }
                 .onDelete(perform: deleteSessions)
@@ -120,6 +129,12 @@ struct SessionsView: View {
         isLoading = false
     }
 
+    @MainActor
+    private func togglePinned(_ session: SessionSummary) async {
+        await SessionStore.setPinned(id: session.id, pinned: !session.pinned)
+        await reload()
+    }
+
     private func deleteSessions(at offsets: IndexSet) {
         let ordered = sortedSessions
         let ids = offsets.map { ordered[$0].id }
@@ -138,9 +153,17 @@ struct SessionRow: View {
         HStack(spacing: 12) {
             cover
             VStack(alignment: .leading, spacing: 4) {
-                Text(summary.name)
-                    .font(.headline)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if summary.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel("Pinned")
+                    }
+                    Text(summary.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                }
                 Text(summary.host)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

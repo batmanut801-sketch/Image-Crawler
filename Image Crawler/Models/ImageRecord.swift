@@ -51,6 +51,7 @@ struct SessionSummary: Identifiable, Hashable {
     let imageCount: Int
     let pageCount: Int
     let coverThumb: Data?
+    var pinned: Bool = false
 
     var host: String {
         URL(string: startURL)?.host ?? startURL
