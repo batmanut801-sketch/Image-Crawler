@@ -64,6 +64,13 @@ struct SessionDetailView: View {
         var id: String { format }
     }
 
+    private struct SelectionTagCount: Identifiable {
+        let tag: String
+        let count: Int
+
+        var id: String { tag }
+    }
+
     enum ThumbnailSize: String, CaseIterable, Identifiable {
         case small = "Small"
         case medium = "Medium"
@@ -127,6 +134,7 @@ struct SessionDetailView: View {
     @State private var availableTags: [String] = []
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
+    @State private var pendingTagRemoval: String?
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
@@ -427,6 +435,21 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Labels are stored with each chosen image in this session. Leave empty to remove tags.")
+        }
+        .alert(
+            removeTagAlertTitle,
+            isPresented: pendingTagRemovalBinding,
+            presenting: pendingTagRemoval
+        ) { tag in
+            Button("Remove", role: .destructive) {
+                removeTagFromSelection(tag)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingTagRemoval = nil
+            }
+        } message: { tag in
+            let count = selectedTagCounts.first { $0.tag == tag }?.count ?? 0
+            Text("“\(tag)” is removed from \(count) \(count == 1 ? "image" : "images") in this session.")
         }
         .alert("Session note", isPresented: $showingNotePrompt) {
             TextField("Short note", text: $noteText)
@@ -1277,6 +1300,20 @@ struct SessionDetailView: View {
                     .disabled(selection.isEmpty)
                     .accessibilityLabel("Tag selected images")
 
+                    Menu {
+                        ForEach(selectedTagCounts) { item in
+                            Button("\(item.tag) (\(item.count))") {
+                                pendingTagRemoval = item.tag
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "tag.slash")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty || selectedTagCounts.isEmpty)
+                    .accessibilityLabel("Remove tag from selected images")
+
                     Button(role: .destructive) {
                         confirmingDelete = true
                     } label: {
@@ -1340,6 +1377,27 @@ struct SessionDetailView: View {
 
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
+    }
+
+    private var selectedTagCounts: [SelectionTagCount] {
+        var counts: [String: Int] = [:]
+        for id in selection {
+            for tag in tagsByImage[id] ?? [] {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
+            .map { SelectionTagCount(tag: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+    }
+
+    private var removeTagAlertTitle: String {
+        guard let pendingTagRemoval else { return "Remove tag?" }
+        return "Remove “\(pendingTagRemoval)”?"
+    }
+
+    private var pendingTagRemovalBinding: Binding<Bool> {
+        Binding(get: { pendingTagRemoval != nil }, set: { if !$0 { pendingTagRemoval = nil } })
     }
 
     private func startCompare() {
@@ -1722,6 +1780,20 @@ struct SessionDetailView: View {
             } else {
                 sharePayload = SharePayload(urls: urls)
             }
+        }
+    }
+
+    private func removeTagFromSelection(_ tag: String) {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = Array(selection)
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            let removed = await database.removeTag(tag, from: ids)
+            await reloadTags()
+            isWorking = false
+            pendingTagRemoval = nil
+            notice = "Removed “\(tag)” from \(removed) \(removed == 1 ? "image" : "images")"
         }
     }
 

@@ -861,6 +861,22 @@ actor SessionDatabase {
         return Int(sqlite3_changes(handle))
     }
 
+    /// Removes one tag from the given images, returning how many images lost it.
+    func removeTag(_ tag: String, from ids: [Int64]) -> Int {
+        guard let handle, !ids.isEmpty else { return 0 }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM image_tags WHERE tag = ? AND image_id IN (\(placeholders));", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, tag, -1, sqliteTransient)
+        for (index, id) in ids.enumerated() {
+            sqlite3_bind_int64(statement, Int32(index + 2), id)
+        }
+        sqlite3_step(statement)
+        return Int(sqlite3_changes(handle))
+    }
+
     /// Removes the given images, both their metadata rows and their stored bytes,
     /// keeping a copy of each (metadata, bytes and tags) for restoring later.
     func deleteImages(ids: [Int64]) -> Int {
