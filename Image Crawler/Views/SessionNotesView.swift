@@ -18,6 +18,7 @@ struct SessionNotesView: View {
     @State private var entries: [SessionNoteEntry] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var sharePayload: SharePayload?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -73,7 +74,42 @@ struct SessionNotesView: View {
         }
         .navigationTitle("Session notes")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareNotes()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share notes")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func shareNotes() {
+        guard !entries.isEmpty else { return }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        var lines: [String] = ["Image Crawler — session notes", ""]
+        for entry in entries {
+            lines.append("\(entry.summary.name) — \(formatter.string(from: entry.summary.createdAt))")
+            lines.append(entry.note)
+            lines.append("")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-notes.txt")
+        do {
+            try lines.joined(separator: "\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var searchField: some View {
