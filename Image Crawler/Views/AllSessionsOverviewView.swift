@@ -85,6 +85,7 @@ struct AllSessionsOverviewView: View {
     @State private var sort: SessionRanking = .images
     @State private var nameFilter = ""
     @State private var hostFilter = ""
+    @State private var blockedOnlyHosts = false
     @State private var hostSort: HostsSort = .mostImages
     @State private var shareFile: SharePayload?
     @State private var compareHostBase: HostComparisonStats?
@@ -501,14 +502,16 @@ struct AllSessionsOverviewView: View {
                     .foregroundStyle(.secondary)
             } else {
                 hostFilterField
-                let matching = topHosts(overview).filter { matchesHostFilter($0) }
+                blockedHostsToggle
+                let matching = topHosts(overview).filter { matchesHostFilter($0) && (!blockedOnlyHosts || isBlocked($0.host)) }
                 if matching.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("No host matches “\(trimmedHostFilter)”.")
+                        Text(hostNoMatchText)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Button("Clear") {
                             hostFilter = ""
+                            blockedOnlyHosts = false
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -661,6 +664,22 @@ struct AllSessionsOverviewView: View {
         let needle = trimmedHostFilter
         guard !needle.isEmpty else { return true }
         return entry.host.localizedCaseInsensitiveContains(needle)
+    }
+
+    private var blockedHostsToggle: some View {
+        Toggle(isOn: $blockedOnlyHosts) {
+            Label("Blocked only", systemImage: "shield")
+                .font(.subheadline)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+    }
+
+    private var hostNoMatchText: String {
+        if !trimmedHostFilter.isEmpty {
+            return "No host matches “\(trimmedHostFilter)”."
+        }
+        return "No blocked host in the top hosts."
     }
 
     private var hostFilterField: some View {
