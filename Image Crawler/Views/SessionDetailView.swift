@@ -57,6 +57,12 @@ struct SessionDetailView: View {
         }
     }
 
+    private enum TagFilterOption: Hashable {
+        case all
+        case anyTag
+        case tag(String)
+    }
+
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
 
@@ -84,6 +90,11 @@ struct SessionDetailView: View {
     @State private var favouritesOnly = false
     @State private var thumbnailSize: ThumbnailSize = .medium
     @State private var gallerySort: GallerySort = .newest
+    @State private var tagFilter: TagFilterOption = .all
+    @State private var tagsByImage: [Int64: [String]] = [:]
+    @State private var availableTags: [String] = []
+    @State private var showingSelectionTagPrompt = false
+    @State private var selectionTagText = ""
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
@@ -258,6 +269,15 @@ struct SessionDetailView: View {
         } message: {
             Text("The new name is saved with this session.")
         }
+        .alert(selection.count == 1 ? "Tag image" : "Tag \(selection.count) images", isPresented: $showingSelectionTagPrompt) {
+            TextField("Comma separated labels", text: $selectionTagText)
+            Button("Save") {
+                applyTagsToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are stored with each chosen image in this session. Leave empty to remove tags.")
+        }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
         }) {
@@ -384,6 +404,14 @@ struct SessionDetailView: View {
     private var displayedRecords: [ImageRecord] {
         let items = filteredRecords.filter { record in
             if favouritesOnly && !record.favourite { return false }
+            switch tagFilter {
+            case .all:
+                break
+            case .anyTag:
+                if (tagsByImage[record.id] ?? []).isEmpty { return false }
+            case .tag(let tag):
+                if !(tagsByImage[record.id] ?? []).contains(tag) { return false }
+            }
             if minWidth > 0 && record.width < minWidth { return false }
             if minHeight > 0 && record.height < minHeight { return false }
             if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
@@ -408,6 +436,14 @@ struct SessionDetailView: View {
         if favouritesOnly {
             parts.append("Favourites")
         }
+        switch tagFilter {
+        case .all:
+            break
+        case .anyTag:
+            parts.append("Any tag")
+        case .tag(let tag):
+            parts.append("#\(tag)")
+        }
         if minWidth > 0 || minHeight > 0 {
             parts.append("≥ \(minWidth)×\(minHeight)")
         }
@@ -415,6 +451,18 @@ struct SessionDetailView: View {
             parts.append("≥ \(minSizeKB) KB")
         }
         return parts.joined(separator: " · ")
+    }
+
+    private var tagFilterOptions: [TagFilterOption] {
+        [.all, .anyTag] + availableTags.map { TagFilterOption.tag($0) }
+    }
+
+    private func tagFilterLabel(for option: TagFilterOption) -> String {
+        switch option {
+        case .all: return "All images"
+        case .anyTag: return "Any tag"
+        case .tag(let tag): return tag
+        }
     }
 
     @ViewBuilder
@@ -475,6 +523,17 @@ struct SessionDetailView: View {
             }
 
             Toggle("Favourites only", isOn: $favouritesOnly)
+
+            HStack {
+                Text("Tag")
+                Spacer()
+                Picker("Tag", selection: $tagFilter) {
+                    ForEach(tagFilterOptions, id: \.self) { option in
+                        Text(tagFilterLabel(for: option)).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
 
             HStack {
                 Text("Thumbnails")
@@ -775,6 +834,17 @@ struct SessionDetailView: View {
                     .disabled(selection.count != 2)
                     .accessibilityLabel("Compare selected images")
 
+                    Button {
+                        selectionTagText = ""
+                        showingSelectionTagPrompt = true
+                    } label: {
+                        Image(systemName: "tag")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Tag selected images")
+
                     Button(role: .destructive) {
                         confirmingDelete = true
                     } label: {
@@ -787,6 +857,7 @@ struct SessionDetailView: View {
                 }
             }
         }
+        .controlSize(.small)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
@@ -869,6 +940,34 @@ struct SessionDetailView: View {
         guard let database else { return }
         records = await database.records()
         pages = await database.pages()
+        await reloadTags()
+    }
+
+    private func reloadTags() async {
+        guard let database else { return }
+        tagsByImage = await database.allImageTags()
+        availableTags = await database.allTags()
+        if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
+            tagFilter = .all
+        }
+    }
+
+    private func applyTagsToSelection() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = Array(selection)
+        let tags = CrawlSettings.terms(from: selectionTagText)
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            await database.setTags(ids: ids, tags: tags)
+            await reloadTags()
+            isWorking = false
+            if tags.isEmpty {
+                notice = "Removed tags from \(ids.count) \(ids.count == 1 ? "image" : "images")"
+            } else {
+                notice = "Tagged \(ids.count) \(ids.count == 1 ? "image" : "images")"
+            }
+        }
     }
 
     private var canContinue: Bool {
@@ -1118,6 +1217,8 @@ struct SessionDetailView: View {
             currentName = session.name
             records = await session.database.records()
             pages = await session.database.pages()
+            tagsByImage = await session.database.allImageTags()
+            availableTags = await session.database.allTags()
         } catch {
             loadError = error.localizedDescription
         }

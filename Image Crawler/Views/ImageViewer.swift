@@ -24,6 +24,8 @@ struct ImageViewer: View {
     @State private var savedNotice = false
     @State private var starred: Set<Int64>
     @State private var showingInfo = false
+    @State private var showingTagPrompt = false
+    @State private var tagText = ""
     @State private var browserTarget: BrowserTarget?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
@@ -57,8 +59,20 @@ struct ImageViewer: View {
         .overlay(alignment: .topTrailing) {
             closeButton
         }
+        .overlay(alignment: .topLeading) {
+            tagButton
+        }
         .overlay(alignment: .bottom) {
             bottomBar
+        }
+        .alert("Tag image", isPresented: $showingTagPrompt) {
+            TextField("Comma separated labels", text: $tagText)
+            Button("Save") {
+                applyTags()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are stored with the image in this session. Leave empty to remove tags.")
         }
         .onChange(of: currentID) { _, _ in
             savedNotice = false
@@ -71,6 +85,37 @@ struct ImageViewer: View {
             if let record = currentRecord {
                 ImageInfoSheet(record: record)
             }
+        }
+    }
+
+    private var tagButton: some View {
+        Button {
+            openTagPrompt()
+        } label: {
+            Image(systemName: "tag")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .padding(10)
+                .background(Color.black.opacity(0.45), in: Circle())
+        }
+        .padding(16)
+        .accessibilityLabel("Tag image")
+    }
+
+    private func openTagPrompt() {
+        guard let record = currentRecord else { return }
+        Task { @MainActor in
+            let existing = await database.tags(for: record.id)
+            tagText = existing.joined(separator: ", ")
+            showingTagPrompt = true
+        }
+    }
+
+    private func applyTags() {
+        guard let record = currentRecord else { return }
+        let tags = CrawlSettings.terms(from: tagText)
+        Task {
+            await database.setTags(ids: [record.id], tags: tags)
         }
     }
 

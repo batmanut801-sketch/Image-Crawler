@@ -82,6 +82,8 @@ actor SessionDatabase {
         try run(handle, "CREATE TABLE IF NOT EXISTS image_data(image_id INTEGER PRIMARY KEY, data BLOB NOT NULL);")
         try addColumnIfNeeded(handle, table: "images", column: "hash", definition: "TEXT")
         try addColumnIfNeeded(handle, table: "images", column: "favourite", definition: "INTEGER NOT NULL DEFAULT 0")
+        try run(handle, "CREATE TABLE IF NOT EXISTS image_tags(image_id INTEGER NOT NULL, tag TEXT NOT NULL, PRIMARY KEY(image_id, tag));")
+        try run(handle, "CREATE INDEX IF NOT EXISTS idx_image_tags_tag ON image_tags(tag);")
         try run(handle, "CREATE INDEX IF NOT EXISTS idx_images_hash ON images(hash);")
         try run(handle, """
             CREATE TABLE IF NOT EXISTS pages(
@@ -539,6 +541,87 @@ actor SessionDatabase {
         }
     }
 
+    /// Replaces the tags of every given image with the provided labels.
+    func setTags(ids: [Int64], tags: [String]) {
+        guard let handle, !ids.isEmpty else { return }
+        let normalized = Array(Set(tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })).sorted()
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+
+        var deleteStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM image_tags WHERE image_id IN (\(placeholders));", -1, &deleteStatement, nil) == SQLITE_OK,
+           let statement = deleteStatement {
+            defer { sqlite3_finalize(statement) }
+            for (index, id) in ids.enumerated() {
+                sqlite3_bind_int64(statement, Int32(index + 1), id)
+            }
+            sqlite3_step(statement)
+        }
+
+        guard !normalized.isEmpty else { return }
+        var insertStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "INSERT OR IGNORE INTO image_tags(image_id, tag) VALUES(?, ?);", -1, &insertStatement, nil) == SQLITE_OK,
+           let statement = insertStatement {
+            defer { sqlite3_finalize(statement) }
+            for id in ids {
+                for tag in normalized {
+                    sqlite3_reset(statement)
+                    sqlite3_clear_bindings(statement)
+                    sqlite3_bind_int64(statement, 1, id)
+                    sqlite3_bind_text(statement, 2, tag, -1, sqliteTransient)
+                    sqlite3_step(statement)
+                }
+            }
+        }
+    }
+
+    func tags(for imageID: Int64) -> [String] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT tag FROM image_tags WHERE image_id = ? ORDER BY tag ASC;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, imageID)
+        var result: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let tag = SessionDatabase.columnText(statement, 0) {
+                result.append(tag)
+            }
+        }
+        return result
+    }
+
+    /// Every image's tags keyed by image id.
+    func allImageTags() -> [Int64: [String]] {
+        guard let handle else { return [:] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT image_id, tag FROM image_tags ORDER BY image_id ASC, tag ASC;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var result: [Int64: [String]] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let imageID = sqlite3_column_int64(statement, 0)
+            if let tag = SessionDatabase.columnText(statement, 1) {
+                result[imageID, default: []].append(tag)
+            }
+        }
+        return result
+    }
+
+    func allTags() -> [String] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT DISTINCT tag FROM image_tags ORDER BY tag ASC;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [String] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let tag = SessionDatabase.columnText(statement, 0) {
+                result.append(tag)
+            }
+        }
+        return result
+    }
+
     /// Removes the given images, both their metadata rows and their stored bytes.
     func deleteImages(ids: [Int64]) -> Int {
         guard let handle, !ids.isEmpty else { return 0 }
@@ -560,6 +643,16 @@ actor SessionDatabase {
         var dataStatement: OpaquePointer?
         if sqlite3_prepare_v2(handle, "DELETE FROM image_data WHERE image_id IN (\(placeholders));", -1, &dataStatement, nil) == SQLITE_OK,
            let statement = dataStatement {
+            defer { sqlite3_finalize(statement) }
+            for (index, id) in ids.enumerated() {
+                sqlite3_bind_int64(statement, Int32(index + 1), id)
+            }
+            sqlite3_step(statement)
+        }
+
+        var tagsStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM image_tags WHERE image_id IN (\(placeholders));", -1, &tagsStatement, nil) == SQLITE_OK,
+           let statement = tagsStatement {
             defer { sqlite3_finalize(statement) }
             for (index, id) in ids.enumerated() {
                 sqlite3_bind_int64(statement, Int32(index + 1), id)
