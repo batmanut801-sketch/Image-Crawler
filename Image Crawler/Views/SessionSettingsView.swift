@@ -43,6 +43,9 @@ struct SessionSettingsView: View {
                 Stepper(value: $settings.maxPages, in: 1...5000, step: 10) {
                     valueRow("Max pages", value: "\(settings.maxPages)")
                 }
+                Stepper(value: $settings.maxPagesPerHost, in: 0...200, step: 5) {
+                    valueRow("Pages per host", value: settings.maxPagesPerHost == 0 ? "Off" : "\(settings.maxPagesPerHost)")
+                }
                 Stepper(value: $settings.maxImages, in: 1...5000, step: 10) {
                     valueRow("Max images", value: "\(settings.maxImages)")
                 }
@@ -58,7 +61,7 @@ struct SessionSettingsView: View {
             } header: {
                 Text("Crawler limits")
             } footer: {
-                Text("Parallel connections is how many pages and images are fetched at the same time. A time limit stops the crawl once that many minutes have passed; everything found so far stays in the session.")
+                Text("Parallel connections is how many pages and images are fetched at the same time. Pages per host caps how many pages are crawled from any single host. A time limit stops the crawl once that many minutes have passed; everything found so far stays in the session.")
             }
 
             Section {

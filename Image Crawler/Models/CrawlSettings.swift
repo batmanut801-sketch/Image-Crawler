@@ -9,6 +9,7 @@ import Combine
 struct CrawlSettings: Codable, Equatable {
     var maxDepth: Int = 2
     var maxPages: Int = 120
+    var maxPagesPerHost: Int = 0
     var maxImages: Int = 400
     var concurrency: Int = 6
     var requestTimeout: Double = 15
@@ -40,6 +41,7 @@ struct CrawlSettings: Codable, Equatable {
         let defaults = CrawlSettings()
         maxDepth = try container.decodeIfPresent(Int.self, forKey: .maxDepth) ?? defaults.maxDepth
         maxPages = try container.decodeIfPresent(Int.self, forKey: .maxPages) ?? defaults.maxPages
+        maxPagesPerHost = try container.decodeIfPresent(Int.self, forKey: .maxPagesPerHost) ?? defaults.maxPagesPerHost
         maxImages = try container.decodeIfPresent(Int.self, forKey: .maxImages) ?? defaults.maxImages
         concurrency = try container.decodeIfPresent(Int.self, forKey: .concurrency) ?? defaults.concurrency
         requestTimeout = try container.decodeIfPresent(Double.self, forKey: .requestTimeout) ?? defaults.requestTimeout

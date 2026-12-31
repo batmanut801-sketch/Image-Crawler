@@ -137,6 +137,10 @@ enum CrawlEngine {
         var seenPages = Set(startURLList.map { pageKey(for: $0, settings: settings) })
         var seenImages = Set<String>()
         var pagesQueued = starts.count
+        var pagesQueuedByHost: [String: Int] = [:]
+        for start in starts {
+            pagesQueuedByHost[normalizedHost(of: start.url), default: 0] += 1
+        }
         var pagesCrawled = 0
         var imagesQueued = 0
         var imagesSaved = 0
@@ -186,8 +190,13 @@ enum CrawlEngine {
                     if page.depth < settings.maxDepth && !stoppedByTimeLimit {
                         for link in page.links {
                             if Task.isCancelled || stoppedByTimeLimit || pagesQueued >= settings.maxPages { break }
+                            let host = normalizedHost(of: link)
+                            if settings.maxPagesPerHost > 0, pagesQueuedByHost[host, default: 0] >= settings.maxPagesPerHost {
+                                continue
+                            }
                             if seenPages.insert(pageKey(for: link, settings: settings)).inserted {
                                 pagesQueued += 1
+                                pagesQueuedByHost[host, default: 0] += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
                                     let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline)
