@@ -396,6 +396,21 @@ struct SessionOverviewView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
+                    .contextMenu {
+                        if blocked {
+                            Button {
+                                unblockHost(entry.host)
+                            } label: {
+                                Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                            }
+                        } else {
+                            Button {
+                                blockHost(entry.host)
+                            } label: {
+                                Label("Block host", systemImage: "hand.raised.fill")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -410,6 +425,38 @@ struct SessionOverviewView: View {
             }
         }
         return false
+    }
+
+    private func unblockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        let remaining = CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { entry in
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            return !(blocked.isEmpty || name == blocked || name.hasSuffix("." + blocked))
+        }
+        settingsStore.settings.skipHostsText = remaining.joined(separator: ", ")
+        showNotice("\(name) unblocked")
+    }
+
+    private func blockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        var hosts = CrawlSettings.terms(from: settingsStore.settings.skipHostsText)
+        if !hosts.contains(name) {
+            hosts.append(name)
+            settingsStore.settings.skipHostsText = hosts.joined(separator: ", ")
+        }
+        showNotice("\(name) blocked")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private var topPagesCard: some View {
