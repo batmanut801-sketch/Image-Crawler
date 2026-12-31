@@ -17,6 +17,9 @@ struct AllSessionsOverview {
     let crossSessionExtraCopies: Int
     let crossSessionDuplicatedBytes: Int
     let notedSessionCount: Int
+    let weekSessionCount: Int
+    let weekImageCount: Int
+    let weekNewestName: String?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
@@ -79,6 +82,7 @@ struct AllSessionsOverviewView: View {
                         summaryCard(overview)
                         sessionsCard(overview)
                         hostsCard(overview)
+                        weekCard(overview)
                     }
                     .padding(16)
                 }
@@ -356,6 +360,47 @@ struct AllSessionsOverviewView: View {
         return "\(base) · ★ \(starred)"
     }
 
+    private func weekCard(_ overview: AllSessionsOverview) -> some View {
+        card(title: "Last 7 days") {
+            if overview.weekSessionCount == 0 {
+                Text("No crawls started in the last seven days.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(overview.weekSessionCount == 1 ? "Session started" : "Sessions started")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(overview.weekSessionCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                HStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(overview.weekImageCount == 1 ? "Image added" : "Images added")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(overview.weekImageCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+                if let newest = overview.weekNewestName {
+                    Text("Newest: \(newest)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+
     private func hostsCard(_ overview: AllSessionsOverview) -> some View {
         card(title: "Top image hosts") {
             if overview.topHosts.isEmpty {
@@ -463,6 +508,11 @@ struct AllSessionsOverviewView: View {
             return partial + max(0, total - kept)
         }
 
+        let weekCutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
+        let weekSessions = summaries.filter { $0.createdAt >= weekCutoff }
+        let weekImages = weekSessions.reduce(0) { $0 + $1.imageCount }
+        let weekNewest = weekSessions.max { $0.createdAt < $1.createdAt }?.name
+
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         let topHosts = hosts
             .map { SessionStats.HostCount(host: $0.key, imageCount: $0.value) }
@@ -479,6 +529,9 @@ struct AllSessionsOverviewView: View {
             crossSessionExtraCopies: extraCopies,
             crossSessionDuplicatedBytes: duplicatedBytes,
             notedSessionCount: notedSessions,
+            weekSessionCount: weekSessions.count,
+            weekImageCount: weekImages,
+            weekNewestName: weekNewest,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             topHosts: Array(topHosts)
