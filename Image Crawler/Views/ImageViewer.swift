@@ -22,6 +22,7 @@ struct ImageViewer: View {
     @State private var failed = Set<Int64>()
     @State private var zoomedID: Int64?
     @State private var savedNotice = false
+    @State private var browserTarget: BrowserTarget?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
         self.records = records
@@ -58,6 +59,10 @@ struct ImageViewer: View {
         }
         .onChange(of: currentID) { _, _ in
             savedNotice = false
+        }
+        .sheet(item: $browserTarget) { target in
+            SafariView(url: target.url)
+                .ignoresSafeArea()
         }
     }
 
@@ -127,6 +132,18 @@ struct ImageViewer: View {
                         .buttonStyle(.bordered)
                         .tint(.white)
                     }
+
+                    if let pageURL = sourcePageURL(for: record) {
+                        Button {
+                            browserTarget = BrowserTarget(url: pageURL)
+                        } label: {
+                            Label("Open source page", systemImage: "globe")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                        .accessibilityLabel("Open source page")
+                    }
                 }
                 .padding(.horizontal, 16)
 
@@ -165,6 +182,19 @@ struct ImageViewer: View {
                 }
             }
         )
+    }
+
+    private func sourcePageURL(for record: ImageRecord) -> URL? {
+        let trimmed = record.sourcePage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 
     private func loadImage(for id: Int64) async {
