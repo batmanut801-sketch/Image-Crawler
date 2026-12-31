@@ -48,6 +48,7 @@ struct DuplicateImagesView: View {
     @State private var searchText = ""
     @State private var sort: DuplicateSort = .mostCopies
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
     @State private var deleteTarget: DuplicateCopy?
     @State private var workingCopyID: String?
 
@@ -167,7 +168,20 @@ struct DuplicateImagesView: View {
                     }
                     .accessibilityLabel("Sort duplicates")
                 }
+                if !filteredGroups.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            shareDuplicates()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share duplicates")
+                    }
+                }
             }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .task { await load() }
         .sheet(item: $viewerRequest) { request in
@@ -192,6 +206,31 @@ struct DuplicateImagesView: View {
         if bytes <= 0 { return "No duplicated storage" }
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
         return "\(size) duplicated"
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private func shareDuplicates() {
+        let shown = filteredGroups
+        guard !shown.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — duplicate images", ""]
+        for (index, group) in shown.enumerated() {
+            let copiesLabel = group.copies.count == 1 ? "1 copy" : "\(group.copies.count) copies"
+            lines.append("Group \(index + 1) — \(copiesLabel) · \(group.width) × \(group.height) px · \(byteText(group.duplicatedByteSize)) duplicated")
+            for copy in group.copies {
+                lines.append("  \(copy.sessionName) · \(copy.record.width) × \(copy.record.height) · \(byteText(copy.record.byteSize)) · \(copy.record.url)")
+            }
+            lines.append("")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("duplicate-images.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func groupCard(_ group: DuplicateGroup) -> some View {
