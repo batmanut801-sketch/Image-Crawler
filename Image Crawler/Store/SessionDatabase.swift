@@ -637,6 +637,26 @@ actor SessionDatabase {
         return counts
     }
 
+    /// Every image host in the session with how many bytes its images take up.
+    func hostStorageBytes() -> [String: Int] {
+        guard let handle else { return [:] }
+        var totals: [String: Int] = [:]
+        var statement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT url, byte_size FROM images;", -1, &statement, nil) == SQLITE_OK,
+           let statement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let urlString = SessionDatabase.columnText(statement, 0),
+                      let host = URL(string: urlString)?.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let normalized = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                let bytes = Int(sqlite3_column_int64(statement, 1))
+                totals[normalized, default: 0] += max(0, bytes)
+            }
+        }
+        return totals
+    }
+
     // MARK: - Lifecycle
 
     /// The thumbnails of the most recently saved images, newest first.

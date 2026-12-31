@@ -12,6 +12,7 @@ struct SessionHostsView: View {
     private struct HostCount: Identifiable {
         let host: String
         let count: Int
+        var bytes: Int = 0
 
         var id: String { host }
     }
@@ -193,7 +194,7 @@ struct SessionHostsView: View {
                     host: item.host,
                     count: item.count,
                     maxCount: maxCount,
-                    valueText: "\(item.count) · \(percentText(item.count))"
+                    valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))"
                 )
                 .contentShape(Rectangle())
                 .contextMenu {
@@ -230,6 +231,10 @@ struct SessionHostsView: View {
         return "\(percent)%"
     }
 
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, bytes)), countStyle: .file)
+    }
+
     private func copyHost(_ host: String) {
         guard !host.isEmpty else { return }
         UIPasteboard.general.string = host
@@ -245,8 +250,9 @@ struct SessionHostsView: View {
 
     private func load() async {
         let counts = await database.hostCounts()
+        let storage = await database.hostStorageBytes()
         hosts = counts
-            .map { HostCount(host: $0.key, count: $0.value) }
+            .map { HostCount(host: $0.key, count: $0.value, bytes: storage[$0.key] ?? 0) }
             .sorted { lhs, rhs in
                 if lhs.count != rhs.count { return lhs.count > rhs.count }
                 return lhs.host.localizedCaseInsensitiveCompare(rhs.host) == .orderedAscending
