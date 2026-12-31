@@ -23,6 +23,7 @@ struct HostImagesView: View {
     @State private var groups: [HostSessionImages] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var selectedSessionID: String?
     @State private var viewerRequest: ViewerRequest?
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
@@ -49,9 +50,20 @@ struct HostImagesView: View {
         }
     }
 
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return groups.first { $0.summary.id == selectedSessionID }?.summary.name
+    }
+
+    private var sessionScopedGroups: [HostSessionImages] {
+        guard let selectedSessionID else { return groups }
+        return groups.filter { $0.summary.id == selectedSessionID }
+    }
+
     private var filteredGroups: [HostSessionImages] {
-        guard !query.isEmpty else { return groups }
-        return groups.compactMap { group in
+        let scoped = sessionScopedGroups
+        guard !query.isEmpty else { return scoped }
+        return scoped.compactMap { group in
             let matched = group.images.filter { record in
                 if record.url.lowercased().contains(query) { return true }
                 return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
@@ -71,9 +83,12 @@ struct HostImagesView: View {
             } else {
                 VStack(spacing: 0) {
                     summaryLine
-                    searchField
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                    HStack(spacing: 8) {
+                        searchField
+                        sessionPicker
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     if filteredGroups.isEmpty {
                         noMatchNote
                     } else {
@@ -181,17 +196,66 @@ struct HostImagesView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private var sessionPicker: some View {
+        Menu {
+            Button("All sessions") {
+                selectedSessionID = nil
+            }
+            ForEach(groups) { group in
+                Button(group.summary.name) {
+                    selectedSessionID = group.summary.id
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.footnote)
+                Text(selectedSessionName ?? "All sessions")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("Filter by session")
+    }
+
+    private var noMatchText: String {
+        if !query.isEmpty {
+            return "No image from “\(host)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”."
+        }
+        return "No images from “\(host)” are shown in this session."
+    }
+
     private var noMatchNote: some View {
         VStack(spacing: 12) {
-            Text("No image from “\(host)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+            Text(noMatchText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
-            Button("Clear search") {
-                searchText = ""
+            if !query.isEmpty {
+                Button("Clear search") {
+                    searchText = ""
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
+            if selectedSessionID != nil {
+                if query.isEmpty {
+                    Button("Show all sessions") {
+                        selectedSessionID = nil
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Show all sessions") {
+                        selectedSessionID = nil
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
         }
         .padding(.top, 32)
         .frame(maxWidth: .infinity, alignment: .top)
@@ -395,6 +459,9 @@ struct HostImagesView: View {
             }
         }
         groups = found
+        if let selectedSessionID, !found.contains(where: { $0.summary.id == selectedSessionID }) {
+            self.selectedSessionID = nil
+        }
         isLoading = false
     }
 }
