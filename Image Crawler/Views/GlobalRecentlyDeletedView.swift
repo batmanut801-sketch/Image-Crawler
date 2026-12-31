@@ -28,6 +28,16 @@ struct GlobalRecentlyDeletedView: View {
     @State private var isLoading = true
     @State private var workingKey: String?
     @State private var confirmingClear = false
+    @State private var restoreTarget: GlobalDeletedGroup?
+
+    private var restoreDialogBinding: Binding<Bool> {
+        Binding(
+            get: { restoreTarget != nil },
+            set: { isOn in
+                if !isOn { restoreTarget = nil }
+            }
+        )
+    }
 
     var body: some View {
         ZStack {
@@ -71,6 +81,22 @@ struct GlobalRecentlyDeletedView: View {
         } message: {
             Text("Every deleted image from every session will be removed for good.")
         }
+        .confirmationDialog(
+            "Restore all deleted images?",
+            isPresented: restoreDialogBinding,
+            titleVisibility: .visible,
+            presenting: restoreTarget
+        ) { group in
+            Button("Restore all") {
+                restoreAll(group)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { group in
+            let count = group.records.count
+            Text(count == 1
+                 ? "Restores 1 image back into “\(group.sessionName)”."
+                 : "Restores \(count) images back into “\(group.sessionName)”.")
+        }
         .task { await load() }
     }
 
@@ -91,15 +117,23 @@ struct GlobalRecentlyDeletedView: View {
 
     private func sessionCard(_ group: GlobalDeletedGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(group.sessionName)
-                    .font(.headline)
-                    .lineLimit(1)
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(group.sessionName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(group.records.count == 1 ? "1 deleted" : "\(group.records.count) deleted")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
                 Spacer(minLength: 8)
-                Text(group.records.count == 1 ? "1 deleted" : "\(group.records.count) deleted")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                Button("Restore all") {
+                    restoreTarget = group
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(workingKey != nil)
             }
             ForEach(group.records) { record in
                 if record.id != group.records.first?.id {
@@ -182,6 +216,21 @@ struct GlobalRecentlyDeletedView: View {
         Task { @MainActor in
             if let db = database(for: row.sessionID) {
                 await db.restoreDeletedImage(id: row.record.id)
+                await db.close()
+            }
+            await load()
+            workingKey = nil
+        }
+    }
+
+    private func restoreAll(_ group: GlobalDeletedGroup) {
+        guard workingKey == nil else { return }
+        workingKey = "restore-all-\(group.sessionID)"
+        Task { @MainActor in
+            if let db = database(for: group.sessionID) {
+                for record in group.records {
+                    await db.restoreDeletedImage(id: record.id)
+                }
                 await db.close()
             }
             await load()
