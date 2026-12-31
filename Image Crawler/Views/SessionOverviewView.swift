@@ -12,6 +12,7 @@ struct SessionOverviewView: View {
     @Environment(\.appAccentColor) private var accent
 
     @State private var stats: SessionStats?
+    @State private var topPages: [PageRecord] = []
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var note = ""
@@ -31,6 +32,7 @@ struct SessionOverviewView: View {
                         statusCard(stats)
                         depthCard(stats)
                         hostsCard(stats)
+                        topPagesCard
                         formatCard(stats)
                     }
                     .padding(16)
@@ -245,6 +247,21 @@ struct SessionOverviewView: View {
         }
     }
 
+    private var topPagesCard: some View {
+        card(title: "Pages with the most images") {
+            if topPages.isEmpty {
+                Text("No pages with images yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                let maxCount = topPages.map { $0.imageCount }.max() ?? 1
+                ForEach(topPages) { page in
+                    HostBarRow(host: page.hasTitle ? page.displayTitle : page.url, count: page.imageCount, maxCount: maxCount)
+                }
+            }
+        }
+    }
+
     private func formatCard(_ stats: SessionStats) -> some View {
         card(title: "Image formats") {
             if stats.formatCounts.isEmpty {
@@ -297,6 +314,16 @@ struct SessionOverviewView: View {
 
     private func load() async {
         stats = await database.stats()
+        let pages = await database.pages()
+        topPages = Array(
+            pages
+                .filter { $0.imageCount > 0 }
+                .sorted { lhs, rhs in
+                    if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                    return lhs.crawledAt < rhs.crawledAt
+                }
+                .prefix(5)
+        )
         note = (await database.meta("note")) ?? ""
         isLoading = false
     }
