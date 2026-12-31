@@ -19,6 +19,13 @@ struct SessionsView: View {
     @State private var sort: SessionSort = .newest
     @State private var isLoading = true
     @State private var showingNewCrawl = false
+    @State private var isEditingList = false
+    @State private var selection = Set<String>()
+    @State private var confirmingBulkDelete = false
+
+    private var allSelected: Bool {
+        !sessions.isEmpty && selection.count == sessions.count
+    }
 
     private var sortedSessions: [SessionSummary] {
         let ordered: [SessionSummary]
@@ -59,18 +66,34 @@ struct SessionsView: View {
                 .listRowSeparator(.hidden)
             } else {
                 ForEach(sortedSessions) { session in
-                    NavigationLink(value: session) {
-                        SessionRow(summary: session)
-                    }
-                    .contextMenu {
+                    if isEditingList {
                         Button {
-                            Task { await togglePinned(session) }
+                            toggleSelection(session.id)
                         } label: {
-                            Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+                            HStack(spacing: 12) {
+                                SessionRow(summary: session)
+                                Spacer(minLength: 0)
+                                Image(systemName: selection.contains(session.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(selection.contains(session.id) ? Color.accentColor : Color.secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        NavigationLink(value: session) {
+                            SessionRow(summary: session)
+                        }
+                        .contextMenu {
+                            Button {
+                                Task { await togglePinned(session) }
+                            } label: {
+                                Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+                            }
                         }
                     }
                 }
-                .onDelete(perform: deleteSessions)
+                .onDelete(perform: isEditingList ? nil : deleteSessions)
             }
         }
         .listStyle(.insetGrouped)
@@ -93,26 +116,39 @@ struct SessionsView: View {
                 .accessibilityLabel("Favourites")
             }
             if !sessions.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $sort) {
-                            ForEach(SessionSort.allCases) { option in
-                                Text(option.rawValue).tag(option)
-                            }
+                if isEditingList {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") {
+                            exitEditing()
                         }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
                     }
-                    .accessibilityLabel("Sort crawls")
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Edit") {
+                            isEditingList = true
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Sort", selection: $sort) {
+                                ForEach(SessionSort.allCases) { option in
+                                    Text(option.rawValue).tag(option)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                        }
+                        .accessibilityLabel("Sort crawls")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingNewCrawl = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("New crawl")
+                    }
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showingNewCrawl = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("New crawl")
             }
         }
         .navigationDestination(for: SessionSummary.self) { summary in
@@ -123,11 +159,87 @@ struct SessionsView: View {
         }) {
             NewCrawlView()
         }
+        .safeAreaInset(edge: .bottom) {
+            if isEditingList {
+                editBar
+            }
+        }
+        .confirmationDialog(
+            selection.count == 1 ? "Delete 1 session?" : "Delete \(selection.count) sessions?",
+            isPresented: $confirmingBulkDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                deleteSelectedSessions()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their folders and databases will be removed permanently.")
+        }
         .onAppear {
             Task { await reload() }
         }
         .refreshable {
             await reload()
+        }
+    }
+
+    private var editBar: some View {
+        HStack(spacing: 12) {
+            Button(allSelected ? "Clear" : "Select All") {
+                if allSelected {
+                    selection.removeAll()
+                } else {
+                    selection = Set(sessions.map { $0.id })
+                }
+            }
+            .buttonStyle(.bordered)
+
+            Spacer(minLength: 4)
+
+            Text("\(selection.count) selected")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+
+            Spacer(minLength: 4)
+
+            Button(role: .destructive) {
+                confirmingBulkDelete = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            .disabled(selection.isEmpty)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
+        }
+    }
+
+    private func exitEditing() {
+        isEditingList = false
+        selection.removeAll()
+    }
+
+    private func deleteSelectedSessions() {
+        let ids = selection
+        for id in ids {
+            SessionStore.delete(id: id)
+        }
+        sessions.removeAll { ids.contains($0.id) }
+        selection.removeAll()
+        if sessions.isEmpty {
+            isEditingList = false
         }
     }
 
