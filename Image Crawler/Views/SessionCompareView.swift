@@ -68,6 +68,7 @@ struct SessionCompareView: View {
     @State private var firstPagesWithImages = 0
     @State private var secondPagesWithImages = 0
     @State private var isLoading = true
+    @State private var shareFile: SharePayload?
 
     var body: some View {
         ZStack {
@@ -117,7 +118,52 @@ struct SessionCompareView: View {
         }
         .navigationTitle("Compare sessions")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if firstStats != nil && secondStats != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareComparison()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share comparison")
+                }
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func shareComparison() {
+        guard let firstStats, let secondStats else { return }
+        let lines: [String] = [
+            "Image Crawler — session comparison",
+            "",
+            "Metric\t\(first.name)\t\(second.name)",
+            "Images\t\(firstStats.imageCount)\t\(secondStats.imageCount)",
+            "Storage\t\(byteText(firstStats.totalBytes))\t\(byteText(secondStats.totalBytes))",
+            "Pages\t\(firstStats.pageCount)\t\(secondStats.pageCount)",
+            "2xx success\t\(firstStats.status2xx)\t\(secondStats.status2xx)",
+            "3xx redirect\t\(firstStats.status3xx)\t\(secondStats.status3xx)",
+            "4xx client error\t\(firstStats.status4xx)\t\(secondStats.status4xx)",
+            "5xx server error\t\(firstStats.status5xx)\t\(secondStats.status5xx)",
+            "No response\t\(firstStats.statusNone)\t\(secondStats.statusNone)",
+            "Pages with images\t\(firstPagesWithImages)\t\(secondPagesWithImages)",
+            "Duplicates skipped\t\(firstStats.duplicatesSkipped)\t\(secondStats.duplicatesSkipped)"
+        ]
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-comparison.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
     private var headerRow: some View {
