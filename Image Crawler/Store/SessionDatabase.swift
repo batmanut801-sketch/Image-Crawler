@@ -30,6 +30,12 @@ enum ImageInsertOutcome: Sendable {
     case failed
 }
 
+/// An image record together with its content hash.
+struct HashedImage {
+    let hash: String
+    let record: ImageRecord
+}
+
 actor SessionDatabase {
     private nonisolated(unsafe) var handle: OpaquePointer?
     let fileURL: URL
@@ -252,6 +258,32 @@ actor SessionDatabase {
             let createdAt = sqlite3_column_double(statement, 7)
             let favourite = sqlite3_column_int64(statement, 8) != 0
             result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite))
+        }
+        return result
+    }
+
+    /// Every image that carries a content hash, paired with that hash.
+    func hashedImages() -> [HashedImage] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite, hash FROM images WHERE hash IS NOT NULL AND hash <> '' ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [HashedImage] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let sourcePage = SessionDatabase.columnText(statement, 2) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 3))
+            let width = Int(sqlite3_column_int64(statement, 4))
+            let height = Int(sqlite3_column_int64(statement, 5))
+            let thumb = SessionDatabase.columnBlob(statement, 6)
+            let createdAt = sqlite3_column_double(statement, 7)
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            let hash = SessionDatabase.columnText(statement, 9) ?? ""
+            guard !hash.isEmpty else { continue }
+            let record = ImageRecord(id: id, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite)
+            result.append(HashedImage(hash: hash, record: record))
         }
         return result
     }

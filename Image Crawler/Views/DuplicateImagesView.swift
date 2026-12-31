@@ -1,0 +1,163 @@
+//
+//  DuplicateImagesView.swift
+//  Image Crawler
+//
+//  Images with the same content hash found in more than one saved session.
+//
+
+import SwiftUI
+import UIKit
+
+struct DuplicateCopy: Identifiable {
+    let sessionID: String
+    let sessionName: String
+    let record: ImageRecord
+
+    var id: String { "\(sessionID)-\(record.id)" }
+}
+
+struct DuplicateGroup: Identifiable {
+    let hash: String
+    let copies: [DuplicateCopy]
+
+    var id: String { hash }
+
+    var width: Int { copies.first?.record.width ?? 0 }
+    var height: Int { copies.first?.record.height ?? 0 }
+}
+
+struct DuplicateImagesView: View {
+    @State private var groups: [DuplicateGroup] = []
+    @State private var isLoading = true
+    @State private var viewerRequest: ViewerRequest?
+
+    private let tileColumns = [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)]
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if groups.isEmpty {
+                ContentUnavailableView {
+                    Label("No duplicates", systemImage: "square.on.square")
+                } description: {
+                    Text("When the same image is saved in more than one session, it shows up here.")
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(groups) { group in
+                            groupCard(group)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+        }
+        .navigationTitle("Duplicate images")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .sheet(item: $viewerRequest) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+    }
+
+    private func groupCard(_ group: DuplicateGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.copies.count == 1 ? "1 copy" : "\(group.copies.count) copies")
+                    .font(.headline)
+                    .monospacedDigit()
+                Spacer(minLength: 8)
+                Text("\(group.width) × \(group.height) px")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            LazyVGrid(columns: tileColumns, spacing: 10, alignment: .leading) {
+                ForEach(group.copies) { copy in
+                    Button {
+                        open(copy, in: group)
+                    } label: {
+                        tile(copy)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func tile(_ copy: DuplicateCopy) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(.tertiarySystemFill))
+                if let image = UIImage(data: copy.record.thumbData) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "photo")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 96, height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text(copy.sessionName)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("\(copy.record.width) × \(copy.record.height) · \(ByteCountFormatter.string(fromByteCount: Int64(copy.record.byteSize), countStyle: .file))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(width: 96, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func open(_ copy: DuplicateCopy, in group: DuplicateGroup) {
+        let databaseURL = SessionStore.directory(for: copy.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        let records = group.copies
+            .filter { $0.sessionID == copy.sessionID }
+            .map { $0.record }
+        viewerRequest = ViewerRequest(records: records.isEmpty ? [copy.record] : records, initialID: copy.record.id, database: database)
+    }
+
+    private func load() async {
+        let summaries = await SessionStore.list()
+        var byHash: [String: [DuplicateCopy]] = [:]
+        for summary in summaries {
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let hashed = await database.hashedImages()
+            await database.close()
+            for item in hashed {
+                byHash[item.hash, default: []].append(
+                    DuplicateCopy(sessionID: summary.id, sessionName: summary.name, record: item.record)
+                )
+            }
+        }
+        let found = byHash.compactMap { hash, copies -> DuplicateGroup? in
+            let sessionIDs = Set(copies.map { $0.sessionID })
+            guard sessionIDs.count > 1 else { return nil }
+            return DuplicateGroup(hash: hash, copies: copies)
+        }
+        groups = found.sorted { lhs, rhs in
+            if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
+            if lhs.width != rhs.width { return lhs.width > rhs.width }
+            return lhs.hash < rhs.hash
+        }
+        isLoading = false
+    }
+}

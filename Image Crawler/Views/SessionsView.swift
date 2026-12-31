@@ -179,6 +179,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Recently deleted")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    DuplicateImagesView()
+                } label: {
+                    Image(systemName: "square.on.square")
+                }
+                .accessibilityLabel("Duplicate images")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {
