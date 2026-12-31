@@ -163,6 +163,21 @@ struct SessionOverviewView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
+            if stats.imageCount > 0 {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "ruler")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Average image size")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text(byteText(stats.totalBytes / stats.imageCount))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+            }
             if let durationText {
                 Divider()
                 HStack(spacing: 8) {
