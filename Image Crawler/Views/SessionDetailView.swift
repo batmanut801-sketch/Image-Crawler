@@ -162,6 +162,16 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Continue crawl")
                 }
             }
+            if mode == .pages && !displayedPages.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        sharePagesList()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share pages list")
+                }
+            }
             if mode == .images && !records.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isSelecting ? "Done" : "Select") {
@@ -977,6 +987,31 @@ struct SessionDetailView: View {
             }
             isWorking = false
             notice = removed > 0 ? "Deleted \(removed) \(removed == 1 ? "image" : "images")" : "Nothing was deleted."
+        }
+    }
+
+    private func sharePagesList() {
+        let list = displayedPages
+        guard !list.isEmpty else { return }
+        var lines: [String] = []
+        for page in list {
+            let label = page.hasTitle ? page.displayTitle : page.url
+            let status = page.status == 0 ? "no response" : "HTTP \(page.status)"
+            let images = "\(page.imageCount) \(page.imageCount == 1 ? "image" : "images")"
+            lines.append("\(label) · depth \(page.depth) · \(status) · \(images)")
+        }
+        let text = lines.joined(separator: "\n")
+        let cleanedName = (currentName.isEmpty ? summary.name : currentName)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+        let fileName = cleanedName.isEmpty ? "crawl-pages.txt" : "crawl-pages-\(cleanedName).txt"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
