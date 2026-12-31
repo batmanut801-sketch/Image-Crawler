@@ -1,0 +1,222 @@
+//
+//  HostImagesView.swift
+//  Image Crawler
+//
+//  Every image that came from one host, grouped by the session it lives in.
+//
+
+import SwiftUI
+
+struct HostSessionImages: Identifiable {
+    let summary: SessionSummary
+    let images: [ImageRecord]
+    let tagsByImage: [Int64: [String]]
+
+    var id: String { summary.id }
+}
+
+struct HostImagesView: View {
+    let host: String
+
+    @State private var groups: [HostSessionImages] = []
+    @State private var isLoading = true
+    @State private var searchText = ""
+    @State private var viewerRequest: ViewerRequest?
+
+    private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var totalImageCount: Int {
+        groups.reduce(0) { $0 + $1.images.count }
+    }
+
+    private var totalBytes: Int {
+        groups.reduce(0) { total, group in
+            total + group.images.reduce(0) { $0 + $1.byteSize }
+        }
+    }
+
+    private var filteredGroups: [HostSessionImages] {
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let matched = group.images.filter { record in
+                if record.url.lowercased().contains(query) { return true }
+                return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
+            }
+            guard !matched.isEmpty else { return nil }
+            return HostSessionImages(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if groups.isEmpty {
+                emptyState
+            } else {
+                VStack(spacing: 0) {
+                    summaryLine
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredGroups.isEmpty {
+                        noMatchNote
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(filteredGroups) { group in
+                                    sessionCard(group)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(host)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .sheet(item: $viewerRequest, onDismiss: {
+            Task { await load() }
+        }) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+    }
+
+    private var summaryLine: some View {
+        let count = totalImageCount
+        let sessionCount = groups.count
+        let sizeText = ByteCountFormatter.string(fromByteCount: Int64(totalBytes), countStyle: .file)
+        return HStack(spacing: 6) {
+            Image(systemName: "globe")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("\(count) \(count == 1 ? "image" : "images") · \(sessionCount) \(sessionCount == 1 ? "session" : "sessions") · \(sizeText)")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search by address or tag", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchNote: some View {
+        VStack(spacing: 12) {
+            Text("No image from “\(host)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.top, 32)
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No images", systemImage: "globe")
+        } description: {
+            Text("No image came from \(host) right now.")
+        }
+    }
+
+    private func sessionCard(_ group: HostSessionImages) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.summary.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(group.images.count) \(group.images.count == 1 ? "image" : "images")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            LazyVGrid(columns: thumbColumns, spacing: 4) {
+                ForEach(group.images) { record in
+                    Button {
+                        open(record, in: group)
+                    } label: {
+                        GalleryThumb(record: record)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private func open(_ record: ImageRecord, in group: HostSessionImages) {
+        let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        viewerRequest = ViewerRequest(records: group.images, initialID: record.id, database: database)
+    }
+
+    private static func normalizedHost(of urlString: String) -> String? {
+        guard let raw = URL(string: urlString)?.host?.lowercased(), !raw.isEmpty else { return nil }
+        return raw.hasPrefix("www.") ? String(raw.dropFirst(4)) : raw
+    }
+
+    @MainActor
+    private func load() async {
+        let summaries = await SessionStore.list()
+        var found: [HostSessionImages] = []
+        for summary in summaries {
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let records = await database.records()
+            let tagsByImage = await database.allImageTags()
+            await database.close()
+            let matching = records.filter { HostImagesView.normalizedHost(of: $0.url) == host }
+            if !matching.isEmpty {
+                found.append(HostSessionImages(summary: summary, images: matching, tagsByImage: tagsByImage))
+            }
+        }
+        groups = found
+        isLoading = false
+    }
+}
