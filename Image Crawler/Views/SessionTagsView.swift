@@ -34,6 +34,7 @@ struct SessionTagsView: View {
     @State private var renameText = ""
     @State private var tagToDelete: SessionTagCount?
     @State private var sharePayload: SharePayload?
+    @State private var searchText = ""
 
     var body: some View {
         ZStack {
@@ -42,9 +43,20 @@ struct SessionTagsView: View {
                 ProgressView()
             } else if tags.isEmpty {
                 emptyState
+            } else if visibleTags.isEmpty {
+                ContentUnavailableView {
+                    Label("No matches", systemImage: "tag")
+                } description: {
+                    Text("No tag matches “\(query)”.")
+                } actions: {
+                    Button("Clear search") {
+                        searchText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             } else {
                 List {
-                    ForEach(sortedTags) { item in
+                    ForEach(visibleTags) { item in
                         row(item)
                     }
                 }
@@ -54,6 +66,7 @@ struct SessionTagsView: View {
         }
         .navigationTitle("Tags")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tags")
         .toolbar {
             if !tags.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -105,6 +118,15 @@ struct SessionTagsView: View {
         } message: { item in
             Text("“\(item.tag)” is removed from \(item.count) \(item.count == 1 ? "image" : "images").")
         }
+    }
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var visibleTags: [SessionTagCount] {
+        guard !query.isEmpty else { return sortedTags }
+        return sortedTags.filter { $0.tag.lowercased().contains(query) }
     }
 
     private var sortedTags: [SessionTagCount] {
