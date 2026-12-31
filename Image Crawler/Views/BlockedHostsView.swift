@@ -18,6 +18,7 @@ struct BlockedHostsView: View {
     @State private var usage: [String: BlockedHostUsage] = [:]
     @State private var showClearConfirmation = false
     @State private var sort: BlockedHostsSort = .newest
+    @State private var withImagesOnly = false
 
     private struct BlockedHostUsage {
         var images = 0
@@ -40,8 +41,15 @@ struct BlockedHostsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var filteredHosts: [String] {
-        let searched = query.isEmpty ? blockedHosts : blockedHosts.filter { $0.lowercased().contains(query) }
+        var searched = query.isEmpty ? blockedHosts : blockedHosts.filter { $0.lowercased().contains(query) }
+        if withImagesOnly {
+            searched = searched.filter { (usage[$0]?.images ?? 0) > 0 }
+        }
         switch sort {
         case .newest:
             return searched
@@ -66,6 +74,9 @@ struct BlockedHostsView: View {
                     emptyState
                 } else {
                     searchField
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    savedImagesToggle
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
                     if filteredHosts.isEmpty {
@@ -185,6 +196,7 @@ struct BlockedHostsView: View {
     private func clearAllHosts() {
         settingsStore.settings.skipHostsText = ""
         searchText = ""
+        withImagesOnly = false
         usage = [:]
     }
 
@@ -257,13 +269,34 @@ struct BlockedHostsView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private var savedImagesToggle: some View {
+        Toggle(isOn: $withImagesOnly) {
+            Text("With saved images")
+                .font(.subheadline)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+    }
+
+    private var noMatchMessage: String {
+        if !trimmedSearch.isEmpty {
+            return "No blocked host matches “\(trimmedSearch)”."
+        }
+        return "No blocked host has saved images yet."
+    }
+
+    private var noMatchButtonTitle: String {
+        withImagesOnly && trimmedSearch.isEmpty ? "Clear filter" : "Clear search"
+    }
+
     private var noMatchCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("No blocked host matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+            Text(noMatchMessage)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Button("Clear search") {
+            Button(noMatchButtonTitle) {
                 searchText = ""
+                withImagesOnly = false
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
