@@ -120,6 +120,164 @@ struct FavouritesView: View {
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
     var body: some View {
+        navigationContent
+            .task { await load() }
+            .sheet(item: $viewerRequest, onDismiss: {
+                Task { await load() }
+            }) { request in
+                ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+            }
+            .navigationDestination(item: $openSessionSummary) { summary in
+                SessionDetailView(summary: summary)
+            }
+    }
+
+    private var navigationContent: some View {
+        dialogContent
+            .navigationTitle("Favourites")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
+            .toolbar {
+                if !groups.isEmpty && !isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Sort", selection: $sort) {
+                                ForEach(FavouritesSort.allCases) { option in
+                                    Text(option.rawValue).tag(option)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                        }
+                        .accessibilityLabel("Sort favourites")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            shareFavourites()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share favourites")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            exportFavouritesArchive()
+                        } label: {
+                            Image(systemName: "doc.zipper")
+                        }
+                        .disabled(isExportingArchive)
+                        .accessibilityLabel("Export archive")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if isSavingToAlbum {
+                            ProgressView()
+                        } else {
+                            Button("Save to album") {
+                                saveToAlbum()
+                            }
+                        }
+                    }
+                }
+                if !groups.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(isSelecting ? "Done" : "Select") {
+                            endOrStartSelecting()
+                        }
+                    }
+                }
+            }
+    }
+
+    private var dialogContent: some View {
+        listContent
+            .sheet(item: $sharePayload) { payload in
+                ActivityView(items: payload.urls)
+            }
+            .alert("Save to album", isPresented: $showingAlbumAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(albumMessage)
+            }
+            .alert("Save to Photos", isPresented: $showingPhotosAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(photosMessage)
+            }
+            .alert("Export archive", isPresented: Binding(
+                get: { archiveError != nil },
+                set: { isOn in
+                    if !isOn { archiveError = nil }
+                }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(archiveError ?? "")
+            }
+            .alert("Tag image", isPresented: Binding(
+                get: { tagTarget != nil },
+                set: { isOn in
+                    if !isOn { tagTarget = nil }
+                }
+            )) {
+                TextField("Comma separated labels", text: $tagText)
+                Button("Save") {
+                    saveTags()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Labels are stored with the image in its session. Leave empty to remove tags.")
+            }
+            .alert(
+                selection.count == 1 ? "Tag selected image" : "Tag \(selection.count) selected images",
+                isPresented: $showingSelectionTagPrompt
+            ) {
+                TextField("Comma separated labels", text: $selectionTagText)
+                Button("Save") {
+                    applyTagsToSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Labels are added to each chosen image in its own session, keeping the tags it already has.")
+            }
+            .confirmationDialog(
+                selection.count == 1 ? "Unfavourite 1 image?" : "Unfavourite \(selection.count) images?",
+                isPresented: $confirmingUnfavourite,
+                titleVisibility: .visible
+            ) {
+                Button("Unfavourite", role: .destructive) {
+                    performUnfavourite()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Their star will be removed in their own sessions.")
+            }
+            .confirmationDialog(
+                selection.count == 1 ? "Clear tags from 1 image?" : "Clear tags from \(selection.count) images?",
+                isPresented: $confirmingClearSelectionTags,
+                titleVisibility: .visible
+            ) {
+                Button("Clear tags", role: .destructive) {
+                    clearTagsFromSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(selection.count == 1 ? "1 image will lose all its tags." : "\(selection.count) images will lose all their tags.")
+            }
+    }
+
+    private var listContent: some View {
+        mainContent
+            .overlay(alignment: .bottom) {
+                copiedNoticeOverlay
+            }
+            .safeAreaInset(edge: .bottom) {
+                if isSelecting && !groups.isEmpty {
+                    selectionBar
+                }
+            }
+    }
+
+    private var mainContent: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             if isLoading {
@@ -148,62 +306,90 @@ struct FavouritesView: View {
                     }
                     orientationFilterBar
                     if displayedGroups.isEmpty {
-                        ContentUnavailableView {
-                            Label("No matches", systemImage: "star")
-                        } description: {
-                            Text(emptyResultsMessage)
-                        } actions: {
-                            if activeSessionID != nil && query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all {
-                                Button("Show all sessions") {
-                                    selectedSessionID = nil
-                                }
-                                .buttonStyle(.borderedProminent)
-                            } else {
-                                Button("Clear filters") {
-                                    searchText = ""
-                                    selectedTag = nil
-                                    untaggedOnly = false
-                                    selectedHost = nil
-                                    selectedFormat = nil
-                                    minSizeKB = 0
-                                    selectedOrientation = .all
-                                }
-                                .buttonStyle(.borderedProminent)
-                                if activeSessionID != nil {
-                                    Button("Show all sessions") {
-                                        selectedSessionID = nil
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
+                        emptyResults
                     } else {
-                        ScrollView {
-                            LazyVStack(spacing: 12) {
-                                ForEach(displayedGroups) { group in
-                                    sessionCard(group)
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                        }
+                        groupsList
                     }
                 }
             }
             if isExportingArchive {
-                Color.black.opacity(0.25).ignoresSafeArea()
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.large)
-                    Text("Packing archive…")
-                        .font(.subheadline.weight(.medium))
-                }
-                .padding(24)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                packingOverlay
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
-        .overlay(alignment: .bottom) {
+    }
+
+    private var isShowingOnlySessionWithoutFilters: Bool {
+        activeSessionID != nil
+            && query.isEmpty
+            && selectedTag == nil
+            && !untaggedOnly
+            && selectedHost == nil
+            && selectedFormat == nil
+            && minSizeKB == 0
+            && selectedOrientation == .all
+    }
+
+    private var emptyResults: some View {
+        ContentUnavailableView {
+            Label("No matches", systemImage: "star")
+        } description: {
+            Text(emptyResultsMessage)
+        } actions: {
+            if isShowingOnlySessionWithoutFilters {
+                Button("Show all sessions") {
+                    selectedSessionID = nil
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button("Clear filters") {
+                    searchText = ""
+                    selectedTag = nil
+                    untaggedOnly = false
+                    selectedHost = nil
+                    selectedFormat = nil
+                    minSizeKB = 0
+                    selectedOrientation = .all
+                }
+                .buttonStyle(.borderedProminent)
+                if activeSessionID != nil {
+                    Button("Show all sessions") {
+                        selectedSessionID = nil
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    private var groupsList: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(displayedGroups) { group in
+                    sessionCard(group)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.25).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Packing archive…")
+                    .font(.subheadline.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var copiedNoticeOverlay: some View {
+        Group {
             if let copiedNotice {
                 Text(copiedNotice)
                     .font(.footnote.weight(.medium))
@@ -214,145 +400,6 @@ struct FavouritesView: View {
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if isSelecting && !groups.isEmpty {
-                selectionBar
-            }
-        }
-        .navigationTitle("Favourites")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
-        .toolbar {
-            if !groups.isEmpty && !isSelecting {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort", selection: $sort) {
-                            ForEach(FavouritesSort.allCases) { option in
-                                Text(option.rawValue).tag(option)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "arrow.up.arrow.down")
-                    }
-                    .accessibilityLabel("Sort favourites")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        shareFavourites()
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
-                    .accessibilityLabel("Share favourites")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        exportFavouritesArchive()
-                    } label: {
-                        Image(systemName: "doc.zipper")
-                    }
-                    .disabled(isExportingArchive)
-                    .accessibilityLabel("Export archive")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if isSavingToAlbum {
-                        ProgressView()
-                    } else {
-                        Button("Save to album") {
-                            saveToAlbum()
-                        }
-                    }
-                }
-            }
-            if !groups.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(isSelecting ? "Done" : "Select") {
-                        endOrStartSelecting()
-                    }
-                }
-            }
-        }
-        .sheet(item: $sharePayload) { payload in
-            ActivityView(items: payload.urls)
-        }
-        .alert("Save to album", isPresented: $showingAlbumAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(albumMessage)
-        }
-        .alert("Save to Photos", isPresented: $showingPhotosAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(photosMessage)
-        }
-        .alert("Export archive", isPresented: Binding(
-            get: { archiveError != nil },
-            set: { isOn in
-                if !isOn { archiveError = nil }
-            }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(archiveError ?? "")
-        }
-        .alert("Tag image", isPresented: Binding(
-            get: { tagTarget != nil },
-            set: { isOn in
-                if !isOn { tagTarget = nil }
-            }
-        )) {
-            TextField("Comma separated labels", text: $tagText)
-            Button("Save") {
-                saveTags()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are stored with the image in its session. Leave empty to remove tags.")
-        }
-        .alert(
-            selection.count == 1 ? "Tag selected image" : "Tag \(selection.count) selected images",
-            isPresented: $showingSelectionTagPrompt
-        ) {
-            TextField("Comma separated labels", text: $selectionTagText)
-            Button("Save") {
-                applyTagsToSelection()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are added to each chosen image in its own session, keeping the tags it already has.")
-        }
-        .confirmationDialog(
-            selection.count == 1 ? "Unfavourite 1 image?" : "Unfavourite \(selection.count) images?",
-            isPresented: $confirmingUnfavourite,
-            titleVisibility: .visible
-        ) {
-            Button("Unfavourite", role: .destructive) {
-                performUnfavourite()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Their star will be removed in their own sessions.")
-        }
-        .confirmationDialog(
-            selection.count == 1 ? "Clear tags from 1 image?" : "Clear tags from \(selection.count) images?",
-            isPresented: $confirmingClearSelectionTags,
-            titleVisibility: .visible
-        ) {
-            Button("Clear tags", role: .destructive) {
-                clearTagsFromSelection()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(selection.count == 1 ? "1 image will lose all its tags." : "\(selection.count) images will lose all their tags.")
-        }
-        .task { await load() }
-        .sheet(item: $viewerRequest, onDismiss: {
-            Task { await load() }
-        }) { request in
-            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
-        }
-        .navigationDestination(item: $openSessionSummary) { summary in
-            SessionDetailView(summary: summary)
         }
     }
 
