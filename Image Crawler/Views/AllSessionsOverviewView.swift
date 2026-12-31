@@ -24,6 +24,7 @@ struct AllSessionsOverview {
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
+    let hostStorageBytes: [String: Int]
 }
 
 enum SessionRanking: String, CaseIterable, Identifiable {
@@ -463,7 +464,12 @@ struct AllSessionsOverviewView: View {
                             HostImagesView(host: entry.host)
                         } label: {
                             HStack(spacing: 8) {
-                                HostBarRow(host: entry.host, count: entry.imageCount, maxCount: max(maxCount, 1))
+                                HostBarRow(
+                                    host: entry.host,
+                                    count: entry.imageCount,
+                                    maxCount: max(maxCount, 1),
+                                    valueText: "\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images") · \(byteText(overview.hostStorageBytes[entry.host] ?? 0))"
+                                )
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -559,6 +565,7 @@ struct AllSessionsOverviewView: View {
         var totalBytes = 0
         var duplicates = 0
         var hosts: [String: Int] = [:]
+        var hostBytes: [String: Int] = [:]
         var favourites: [String: Int] = [:]
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
@@ -573,6 +580,7 @@ struct AllSessionsOverviewView: View {
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let stats = await database.stats()
             let sessionHosts = await database.hostCounts()
+            let sessionHostBytes = await database.hostStorageBytes()
             let sessionFavourites = await database.favouriteCount()
             let hashed = await database.hashedImages()
             let sessionTags = await database.allTags()
@@ -595,6 +603,9 @@ struct AllSessionsOverviewView: View {
             }
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
+            }
+            for (host, bytes) in sessionHostBytes {
+                hostBytes[host, default: 0] += bytes
             }
         }
 
@@ -635,7 +646,8 @@ struct AllSessionsOverviewView: View {
             weekNewestName: weekNewest,
             rankedSessions: ranked,
             favouriteCounts: favourites,
-            topHosts: Array(topHosts)
+            topHosts: Array(topHosts),
+            hostStorageBytes: hostBytes
         )
         isLoading = false
     }
