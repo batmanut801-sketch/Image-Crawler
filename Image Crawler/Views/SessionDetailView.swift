@@ -561,6 +561,20 @@ struct SessionDetailView: View {
         return parts.joined(separator: " · ")
     }
 
+    private var hasGalleryFiltersToClear: Bool {
+        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+    }
+
+    private func clearGalleryFilters() {
+        gallerySort = .newest
+        favouritesOnly = false
+        tagFilter = .all
+        imageHostFilter = nil
+        minWidth = 0
+        minHeight = 0
+        minSizeKB = 0
+    }
+
     private var imageHostCounts: [ImageHostCount] {
         var counts: [String: Int] = [:]
         for record in records {
@@ -632,6 +646,11 @@ struct SessionDetailView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Clear filters") {
+                    clearGalleryFilters()
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(!hasGalleryFiltersToClear)
                 Button("Done") {
                     withAnimation(.snappy) {
                         isAdjustingGallery = false
