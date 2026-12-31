@@ -13,6 +13,26 @@ import WidgetKit
 struct WidgetSnapshotData: Codable {
     let sessionName: String
     let imageCount: Int
+    let favouriteCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case sessionName
+        case imageCount
+        case favouriteCount
+    }
+
+    init(sessionName: String, imageCount: Int, favouriteCount: Int) {
+        self.sessionName = sessionName
+        self.imageCount = imageCount
+        self.favouriteCount = favouriteCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sessionName = try container.decode(String.self, forKey: .sessionName)
+        imageCount = try container.decode(Int.self, forKey: .imageCount)
+        favouriteCount = try container.decodeIfPresent(Int.self, forKey: .favouriteCount) ?? 0
+    }
 }
 
 enum WidgetSnapshot {
@@ -24,11 +44,11 @@ enum WidgetSnapshot {
         "widget-thumb-\(index).jpg"
     }
 
-    static func update(sessionName: String, imageCount: Int, thumbnails: [Data]) {
+    static func update(sessionName: String, imageCount: Int, favouriteCount: Int, thumbnails: [Data]) {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
             return
         }
-        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount)) {
+        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount, favouriteCount: favouriteCount)) {
             try? data.write(to: container.appendingPathComponent(snapshotFileName), options: .atomic)
         }
         for index in 0..<thumbnailCount {

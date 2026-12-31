@@ -13,6 +13,20 @@ import UIKit
 private struct WidgetSnapshotData: Codable {
     let sessionName: String
     let imageCount: Int
+    let favouriteCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case sessionName
+        case imageCount
+        case favouriteCount
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sessionName = try container.decode(String.self, forKey: .sessionName)
+        imageCount = try container.decode(Int.self, forKey: .imageCount)
+        favouriteCount = try container.decodeIfPresent(Int.self, forKey: .favouriteCount) ?? 0
+    }
 }
 
 private enum WidgetShared {
@@ -29,12 +43,13 @@ struct CrawlWidgetEntry: TimelineEntry {
     let date: Date
     let sessionName: String?
     let imageCount: Int
+    let favouriteCount: Int
     let images: [UIImage]
 }
 
 struct CrawlWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> CrawlWidgetEntry {
-        CrawlWidgetEntry(date: Date(), sessionName: "Image Crawler", imageCount: 0, images: [])
+        CrawlWidgetEntry(date: Date(), sessionName: "Image Crawler", imageCount: 0, favouriteCount: 0, images: [])
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CrawlWidgetEntry) -> Void) {
@@ -50,12 +65,12 @@ struct CrawlWidgetProvider: TimelineProvider {
     private func loadEntry() -> CrawlWidgetEntry {
         let now = Date()
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetShared.groupIdentifier) else {
-            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, images: [])
+            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, images: [])
         }
         let snapshotURL = container.appendingPathComponent(WidgetShared.snapshotFileName)
         guard let data = try? Data(contentsOf: snapshotURL),
               let snapshot = try? JSONDecoder().decode(WidgetSnapshotData.self, from: data) else {
-            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, images: [])
+            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, images: [])
         }
         var images: [UIImage] = []
         for index in 0..<WidgetShared.thumbnailCount {
@@ -64,7 +79,7 @@ struct CrawlWidgetProvider: TimelineProvider {
                 images.append(image)
             }
         }
-        return CrawlWidgetEntry(date: now, sessionName: snapshot.sessionName, imageCount: snapshot.imageCount, images: images)
+        return CrawlWidgetEntry(date: now, sessionName: snapshot.sessionName, imageCount: snapshot.imageCount, favouriteCount: snapshot.favouriteCount, images: images)
     }
 }
 
@@ -95,10 +110,18 @@ struct CrawlWidgetEntryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 if let name = entry.sessionName {
-                    Text(name)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(name)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if entry.favouriteCount > 0 {
+                            Spacer(minLength: 0)
+                            Label("\(entry.favouriteCount)", systemImage: "star.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             } else {
                 Spacer(minLength: 0)
@@ -145,9 +168,14 @@ struct CrawlWidgetEntryView: View {
                             .font(.caption.weight(.semibold))
                             .lineLimit(1)
                     }
-                    Text("\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images")")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text("\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images")")
+                        if entry.favouriteCount > 0 {
+                            Label("\(entry.favouriteCount)", systemImage: "star.fill")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
             }
         }

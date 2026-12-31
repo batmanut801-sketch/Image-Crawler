@@ -120,7 +120,7 @@ enum SessionStore {
             let thumbs = await database.latestThumbnails(limit: WidgetSnapshot.thumbnailCount)
             await database.close()
             if !thumbs.isEmpty {
-                WidgetSnapshot.update(sessionName: widgetSession.name, imageCount: widgetSession.imageCount, thumbnails: thumbs)
+                WidgetSnapshot.update(sessionName: widgetSession.name, imageCount: widgetSession.imageCount, favouriteCount: widgetSession.favouriteCount, thumbnails: thumbs)
             }
         }
         return sorted
