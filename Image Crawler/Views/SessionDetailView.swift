@@ -90,6 +90,7 @@ struct SessionDetailView: View {
     private enum TagFilterOption: Hashable {
         case all
         case anyTag
+        case untagged
         case tag(String)
     }
 
@@ -603,6 +604,8 @@ struct SessionDetailView: View {
                 break
             case .anyTag:
                 if (tagsByImage[record.id] ?? []).isEmpty { return false }
+            case .untagged:
+                if !(tagsByImage[record.id] ?? []).isEmpty { return false }
             case .tag(let tag):
                 if !(tagsByImage[record.id] ?? []).contains(tag) { return false }
             }
@@ -641,6 +644,8 @@ struct SessionDetailView: View {
             break
         case .anyTag:
             parts.append("Any tag")
+        case .untagged:
+            parts.append("Untagged")
         case .tag(let tag):
             parts.append("#\(tag)")
         }
@@ -723,6 +728,7 @@ struct SessionDetailView: View {
         switch tagFilter {
         case .all: return "All images"
         case .anyTag: return "Any tag"
+        case .untagged: return "Untagged"
         case .tag(let tag): return "#\(tag)"
         }
     }
@@ -820,6 +826,9 @@ struct SessionDetailView: View {
                     }
                     Button("Any tag") {
                         tagFilter = .anyTag
+                    }
+                    Button("Untagged") {
+                        tagFilter = .untagged
                     }
                     ForEach(availableTags, id: \.self) { tag in
                         Button("\(tag) (\(tagCounts[tag] ?? 0))") {
