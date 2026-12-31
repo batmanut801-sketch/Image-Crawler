@@ -118,6 +118,19 @@ struct CrawlLaterView: View {
                                                 systemImage: store.isPinned(address) ? "pin.slash" : "pin"
                                             )
                                         }
+                                        if isBlocked(address) {
+                                            Button {
+                                                unblockHost(host(of: address))
+                                            } label: {
+                                                Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                                            }
+                                        } else {
+                                            Button {
+                                                blockHost(host(of: address))
+                                            } label: {
+                                                Label("Block host", systemImage: "hand.raised.fill")
+                                            }
+                                        }
                                     }
                             }
                         }
@@ -377,8 +390,33 @@ struct CrawlLaterView: View {
     private func copyAddress(_ address: String) {
         guard !address.isEmpty else { return }
         UIPasteboard.general.string = address
-        copiedNotice = "Address copied"
-        let message = "Address copied"
+        showNotice("Address copied")
+    }
+
+    private func blockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        var hosts = CrawlSettings.terms(from: settingsStore.settings.skipHostsText)
+        if !hosts.contains(name) {
+            hosts.append(name)
+            settingsStore.settings.skipHostsText = hosts.joined(separator: ", ")
+        }
+        showNotice("\(name) blocked")
+    }
+
+    private func unblockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        let remaining = CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { entry in
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            return !(blocked.isEmpty || name == blocked || name.hasSuffix("." + blocked))
+        }
+        settingsStore.settings.skipHostsText = remaining.joined(separator: ", ")
+        showNotice("\(name) unblocked")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if copiedNotice == message {
