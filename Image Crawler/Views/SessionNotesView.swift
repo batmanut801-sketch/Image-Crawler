@@ -31,6 +31,7 @@ struct SessionNotesView: View {
     @State private var sort: SessionNotesSort = .newest
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var noteToRemove: SessionNoteEntry?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -134,6 +135,16 @@ struct SessionNotesView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .alert("Remove note?", isPresented: removeNoteBinding, presenting: noteToRemove) { entry in
+            Button("Remove", role: .destructive) {
+                removeNote(entry)
+            }
+            Button("Cancel", role: .cancel) {
+                noteToRemove = nil
+            }
+        } message: { entry in
+            Text("The note on “\(entry.summary.name)” is cleared. The session and its images are kept.")
         }
         .task { await load() }
     }
@@ -249,6 +260,27 @@ struct SessionNotesView: View {
                 Label(entry.pinned ? "Unpin note" : "Pin note",
                       systemImage: entry.pinned ? "pin.slash" : "pin")
             }
+            Button(role: .destructive) {
+                noteToRemove = entry
+            } label: {
+                Label("Remove note", systemImage: "trash")
+            }
+        }
+    }
+
+    private var removeNoteBinding: Binding<Bool> {
+        Binding(get: { noteToRemove != nil }, set: { if !$0 { noteToRemove = nil } })
+    }
+
+    private func removeNote(_ entry: SessionNoteEntry) {
+        noteToRemove = nil
+        let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        Task { @MainActor in
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            await database.setMeta("note", "")
+            await database.close()
+            showNotice("Note removed")
+            await load()
         }
     }
 
