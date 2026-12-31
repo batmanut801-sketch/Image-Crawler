@@ -64,6 +64,7 @@ struct SessionDetailView: View {
     @State private var pages: [PageRecord] = []
     @State private var database: SessionDatabase?
     @State private var openSession: OpenSession?
+    @State private var sessionSettingsOverride: CrawlSettings?
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
     @State private var isLoading = true
@@ -118,9 +119,20 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Overview")
                 }
             }
-            if database != nil, !isSelecting {
+            if let database, !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        NavigationLink {
+                            SessionSettingsView(
+                                database: database,
+                                initialSettings: currentSessionSettings,
+                                onSaved: { saved in
+                                    sessionSettingsOverride = saved
+                                }
+                            )
+                        } label: {
+                            Label("Crawl settings", systemImage: "slider.horizontal.3")
+                        }
                         Button {
                             renameText = currentName.isEmpty ? summary.name : currentName
                             showingRename = true
@@ -724,6 +736,10 @@ struct SessionDetailView: View {
         !records.isEmpty && selection.count == records.count
     }
 
+    private var currentSessionSettings: CrawlSettings {
+        sessionSettingsOverride ?? openSession?.settings ?? settingsStore.settings
+    }
+
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
     }
@@ -781,7 +797,7 @@ struct SessionDetailView: View {
             return scheme == "http" || scheme == "https"
         }
         guard !urls.isEmpty else { return }
-        let settings = openSession.settings ?? settingsStore.settings
+        let settings = sessionSettingsOverride ?? openSession.settings ?? settingsStore.settings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: urls, sessionName: name, settings: settings, database: openSession.database)
         activeRun = run

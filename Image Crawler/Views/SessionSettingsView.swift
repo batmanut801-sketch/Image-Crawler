@@ -1,0 +1,146 @@
+//
+//  SessionSettingsView.swift
+//  Image Crawler
+//
+//  Editor for the crawl settings stored with one saved session; the next
+//  Continue uses whatever is saved here.
+//
+
+import SwiftUI
+
+struct SessionSettingsView: View {
+    let database: SessionDatabase
+    let onSaved: (CrawlSettings) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings: CrawlSettings
+    @State private var isSaving = false
+
+    init(database: SessionDatabase, initialSettings: CrawlSettings, onSaved: @escaping (CrawlSettings) -> Void) {
+        self.database = database
+        self.onSaved = onSaved
+        _settings = State(initialValue: initialSettings)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Stepper(value: $settings.maxDepth, in: 0...10, step: 1) {
+                    valueRow("Max link depth", value: "\(settings.maxDepth)")
+                }
+                Toggle("Limit to same website", isOn: $settings.sameHostOnly)
+                Toggle("Stay inside start folder", isOn: $settings.stayInsideStartFolder)
+                Toggle("Ignore query strings", isOn: $settings.ignoreQueryStrings)
+            } header: {
+                Text("URL depth & scope")
+            } footer: {
+                Text("Depth 0 crawls only the start page. Each extra level follows the links found on the pages before it. Staying inside the start folder keeps pages within the folder of the start URL. With Ignore query strings on, page addresses that differ only in their ?query part count as the same page.")
+            }
+
+            Section {
+                Stepper(value: $settings.maxPages, in: 1...5000, step: 10) {
+                    valueRow("Max pages", value: "\(settings.maxPages)")
+                }
+                Stepper(value: $settings.maxImages, in: 1...5000, step: 10) {
+                    valueRow("Max images", value: "\(settings.maxImages)")
+                }
+                Stepper(value: $settings.concurrency, in: 1...32, step: 1) {
+                    valueRow("Parallel connections", value: "\(settings.concurrency)")
+                }
+                Stepper(value: $settings.requestTimeout, in: 3...60, step: 1) {
+                    valueRow("Request timeout", value: "\(Int(settings.requestTimeout)) s")
+                }
+            } header: {
+                Text("Crawler limits")
+            } footer: {
+                Text("Parallel connections is how many pages and images are fetched at the same time.")
+            }
+
+            Section {
+                TextField("Only URLs containing, e.g. gallery, photo", text: $settings.includeTermsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Skip URLs containing, e.g. login, share", text: $settings.excludeTermsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("URL filters")
+            } footer: {
+                Text("Comma separated terms. When “only” terms are set, a page is crawled only if its address contains one of them. Pages and images containing a “skip” term are ignored.")
+            }
+
+            Section {
+                Toggle("Images from other hosts", isOn: $settings.allowCrossHostImages)
+                Toggle("Skip duplicate images", isOn: $settings.skipDuplicateImages)
+                Stepper(value: $settings.minImageBytes, in: 0...5_000_000, step: 1024) {
+                    valueRow("Min image size", value: "\(settings.minImageBytes / 1024) KB")
+                }
+                Stepper(value: $settings.minImageSide, in: 0...4000, step: 50) {
+                    valueRow("Min image side", value: settings.minImageSide == 0 ? "Off" : "\(settings.minImageSide) px")
+                }
+                TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settings.skipHostsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Toggle("Download JPEG", isOn: $settings.allowJPEG)
+                Toggle("Download PNG", isOn: $settings.allowPNG)
+                Toggle("Download GIF", isOn: $settings.allowGIF)
+                Toggle("Download WebP", isOn: $settings.allowWebP)
+            } header: {
+                Text("Images")
+            } footer: {
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. The format toggles check the downloaded file's actual type, and switched-off formats are skipped.")
+            }
+
+            Section {
+                Toggle("Respect robots.txt", isOn: $settings.respectRobotsTxt)
+                Stepper(value: $settings.hostDelayMilliseconds, in: 0...5000, step: 100) {
+                    valueRow("Delay per host", value: settings.hostDelayMilliseconds == 0 ? "Off" : "\(settings.hostDelayMilliseconds) ms")
+                }
+            } header: {
+                Text("Politeness")
+            } footer: {
+                Text("Before the first request to a website its robots.txt is read, and pages and images it disallows are skipped. The delay waits this long between two requests to the same host.")
+            }
+
+            Section("Request") {
+                TextField("User-Agent", text: $settings.userAgent)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        }
+        .navigationTitle("Session settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Save") {
+                    save()
+                }
+                .disabled(isSaving)
+            }
+        }
+    }
+
+    private func valueRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        isSaving = true
+        let toSave = settings
+        Task { @MainActor in
+            if let data = try? JSONEncoder().encode(toSave), let json = String(data: data, encoding: .utf8) {
+                await database.setMeta("settings", json)
+            }
+            onSaved(toSave)
+            isSaving = false
+            dismiss()
+        }
+    }
+}
