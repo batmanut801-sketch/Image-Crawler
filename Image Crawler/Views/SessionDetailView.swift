@@ -41,6 +41,22 @@ struct SessionDetailView: View {
         var id: String { rawValue }
     }
 
+    enum ThumbnailSize: String, CaseIterable, Identifiable {
+        case small = "Small"
+        case medium = "Medium"
+        case large = "Large"
+
+        var id: String { rawValue }
+
+        var minimumWidth: CGFloat {
+            switch self {
+            case .small: return 72
+            case .medium: return 108
+            case .large: return 164
+            }
+        }
+    }
+
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
 
@@ -64,6 +80,7 @@ struct SessionDetailView: View {
     @State private var minHeight = 0
     @State private var minSizeKB = 0
     @State private var favouritesOnly = false
+    @State private var thumbnailSize: ThumbnailSize = .medium
     @State private var gallerySort: GallerySort = .newest
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
@@ -78,7 +95,9 @@ struct SessionDetailView: View {
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
-    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 4, alignment: .top)]
+    private var gridColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
+    }
 
     var body: some View {
         ZStack {
@@ -386,6 +405,18 @@ struct SessionDetailView: View {
 
             Toggle("Favourites only", isOn: $favouritesOnly)
 
+            HStack {
+                Text("Thumbnails")
+                Spacer()
+                Picker("Thumbnail size", selection: $thumbnailSize) {
+                    ForEach(ThumbnailSize.allCases) { size in
+                        Text(size.rawValue).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 200)
+            }
+
             Stepper(value: $minWidth, in: 0...8000, step: 100) {
                 valueRow("Min width", value: minWidth == 0 ? "Off" : "\(minWidth) px")
             }
@@ -540,7 +571,7 @@ struct SessionDetailView: View {
 
     private var imagesTab: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: gridColumns, spacing: 4) {
                 ForEach(displayedRecords) { record in
                     Button {
                         if isSelecting {
