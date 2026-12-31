@@ -685,6 +685,16 @@ struct FavouritesView: View {
                 .buttonStyle(.bordered)
                 .disabled(selection.isEmpty)
                 .accessibilityLabel("Copy links")
+
+                Button {
+                    exportSelectedArchive()
+                } label: {
+                    Image(systemName: "doc.zipper")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty || isExportingArchive)
+                .accessibilityLabel("Export archive")
             }
         }
         .controlSize(.small)
@@ -913,6 +923,34 @@ struct FavouritesView: View {
         Task { @MainActor in
             do {
                 let archiveURL = try await SessionArchiveExporter.exportFavourites(sessions: sources)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportSelectedArchive() {
+        let chosen = selection
+        guard !chosen.isEmpty, !isExportingArchive else { return }
+        let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+        var sources: [SelectedFavouriteArchiveSource] = []
+        for group in groups {
+            guard let keys = bySession[group.summary.id], !keys.isEmpty else { continue }
+            sources.append(SelectedFavouriteArchiveSource(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                imageIDs: keys.map { $0.imageID }.sorted()
+            ))
+        }
+        guard !sources.isEmpty else { return }
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.exportSelectedFavourites(sessions: sources)
                 isExportingArchive = false
                 sharePayload = SharePayload(urls: [archiveURL])
             } catch {
