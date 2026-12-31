@@ -35,6 +35,10 @@ struct CrawlSettings: Codable, Equatable {
     var dataLimitMegabytes: Int = 0
     var respectRobotsTxt: Bool = true
     var hostDelayMilliseconds: Int = 0
+    var fillAgeGate: Bool = false
+    var ageGateMonth: Int = 1
+    var ageGateDay: Int = 25
+    var ageGateYear: Int = 1976
     var userAgent: String = CrawlSettings.defaultUserAgent
 
     static let defaultUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -72,6 +76,10 @@ struct CrawlSettings: Codable, Equatable {
         timeLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .timeLimitMinutes) ?? defaults.timeLimitMinutes
         dataLimitMegabytes = try container.decodeIfPresent(Int.self, forKey: .dataLimitMegabytes) ?? defaults.dataLimitMegabytes
         hostDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .hostDelayMilliseconds) ?? defaults.hostDelayMilliseconds
+        fillAgeGate = try container.decodeIfPresent(Bool.self, forKey: .fillAgeGate) ?? defaults.fillAgeGate
+        ageGateMonth = try container.decodeIfPresent(Int.self, forKey: .ageGateMonth) ?? defaults.ageGateMonth
+        ageGateDay = try container.decodeIfPresent(Int.self, forKey: .ageGateDay) ?? defaults.ageGateDay
+        ageGateYear = try container.decodeIfPresent(Int.self, forKey: .ageGateYear) ?? defaults.ageGateYear
         userAgent = try container.decodeIfPresent(String.self, forKey: .userAgent) ?? defaults.userAgent
     }
 

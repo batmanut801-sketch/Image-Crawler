@@ -143,6 +143,25 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Fill age checks", isOn: $settingsStore.settings.fillAgeGate)
+                if settingsStore.settings.fillAgeGate {
+                    Stepper(value: $settingsStore.settings.ageGateMonth, in: 1...12) {
+                        valueRow("Birth month", value: ageGateMonthName)
+                    }
+                    Stepper(value: $settingsStore.settings.ageGateDay, in: 1...31) {
+                        valueRow("Birth day", value: "\(settingsStore.settings.ageGateDay)")
+                    }
+                    Stepper(value: $settingsStore.settings.ageGateYear, in: 1900...2015) {
+                        valueRow("Birth year", value: "\(settingsStore.settings.ageGateYear)")
+                    }
+                }
+            } header: {
+                Text("Age restrictions")
+            } footer: {
+                Text("When a page asks for a date of birth to enter, the crawler fills in this date, sends the form once and then reads the page behind it. Sites that check age with a script pop-up or a sign-in can still block a crawl.")
+            }
+
+            Section {
                 Toggle("Respect robots.txt", isOn: $settingsStore.settings.respectRobotsTxt)
                 Stepper(value: $settingsStore.settings.hostDelayMilliseconds, in: 0...5000, step: 100) {
                     valueRow("Delay per host", value: settingsStore.settings.hostDelayMilliseconds == 0 ? "Off" : "\(settingsStore.settings.hostDelayMilliseconds) ms")
@@ -197,5 +216,11 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
+    }
+
+    private var ageGateMonthName: String {
+        let names = DateFormatter().monthSymbols ?? []
+        let index = settingsStore.settings.ageGateMonth - 1
+        return names.indices.contains(index) ? names[index] : "\(settingsStore.settings.ageGateMonth)"
     }
 }

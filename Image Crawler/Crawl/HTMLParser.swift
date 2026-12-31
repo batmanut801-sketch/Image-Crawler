@@ -8,10 +8,33 @@
 
 import Foundation
 
+struct FormOption: Sendable {
+    let value: String
+    let label: String
+}
+
+struct FormField: Sendable {
+    let name: String
+    let type: String
+    let value: String
+    let options: [FormOption]
+    /// Lowercased name, id, placeholder and autocomplete hints joined, used to spot date-of-birth fields.
+    let hint: String
+}
+
+struct ParsedForm: Sendable {
+    let action: String?
+    let method: String
+    let fields: [FormField]
+    let submitName: String?
+    let submitValue: String?
+}
+
 struct ParsedPage: Sendable {
     var title: String?
     var links: [URL] = []
     var imageURLs: [URL] = []
+    var forms: [ParsedForm] = []
 }
 
 enum HTMLParser {
@@ -19,6 +42,19 @@ enum HTMLParser {
     private static let attrRegex = try! NSRegularExpression(pattern: #"([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#, options: [])
     private static let cssURLRegex = try! NSRegularExpression(pattern: #"url\(\s*['"]?([^'")\s]+)['"]?\s*\)"#, options: [.caseInsensitive])
     private static let titleRegex = try! NSRegularExpression(pattern: #"<title[^>]*>([\s\S]*?)</title>"#, options: [.caseInsensitive])
+    private static let formRegex = try! NSRegularExpression(pattern: #"<form\b([^>]*)>([\s\S]*?)</form\s*>"#, options: [.caseInsensitive])
+    private static let selectRegex = try! NSRegularExpression(pattern: #"<select\b([^>]*)>([\s\S]*?)</select\s*>"#, options: [.caseInsensitive])
+    private static let optionRegex = try! NSRegularExpression(pattern: #"<option\b([^>]*)>([^<]*)"#, options: [.caseInsensitive])
+
+    static func decodeText(_ data: Data) -> String {
+        if let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        if let text = String(data: data, encoding: .isoLatin1) {
+            return text
+        }
+        return ""
+    }
 
     static func parse(html: String, baseURL: URL) -> ParsedPage {
         var page = ParsedPage()
@@ -91,7 +127,101 @@ enum HTMLParser {
                 cssURLs(in: style).forEach(addImage)
             }
         }
+        page.forms = parseForms(in: html)
         return page
+    }
+
+    // MARK: - Form handling
+
+    private static func parseForms(in html: String) -> [ParsedForm] {
+        var forms: [ParsedForm] = []
+        let text = html as NSString
+        let matches = formRegex.matches(in: html, options: [], range: NSRange(location: 0, length: text.length))
+        for match in matches.prefix(20) where match.numberOfRanges >= 3 {
+            let formAttrs = attributes(from: text.substring(with: match.range(at: 1)))
+            let action = formAttrs["action"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let method = (formAttrs["method"] ?? "get").lowercased() == "post" ? "post" : "get"
+            let body = text.substring(with: match.range(at: 2))
+            var fields: [FormField] = []
+            var submitName: String?
+            var submitValue: String?
+
+            // Pull out selects first, then drop their blocks before scanning inputs.
+            let bodyText = body as NSString
+            var stripped = body
+            let selectMatches = selectRegex.matches(in: body, options: [], range: NSRange(location: 0, length: bodyText.length))
+            for selectMatch in selectMatches where selectMatch.numberOfRanges >= 3 {
+                let rawAttrs = bodyText.substring(with: selectMatch.range(at: 1))
+                let attrs = attributes(from: rawAttrs)
+                guard let name = attrs["name"]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
+                let inner = bodyText.substring(with: selectMatch.range(at: 2))
+                let innerText = inner as NSString
+                var options: [FormOption] = []
+                for optionMatch in optionRegex.matches(in: inner, options: [], range: NSRange(location: 0, length: innerText.length)) where optionMatch.numberOfRanges >= 3 {
+                    let optionAttrs = attributes(from: innerText.substring(with: optionMatch.range(at: 1)))
+                    let label = cleanTitle(innerText.substring(with: optionMatch.range(at: 2))) ?? ""
+                    let value = (optionAttrs["value"] ?? label).trimmingCharacters(in: .whitespacesAndNewlines)
+                    options.append(FormOption(value: value, label: label))
+                }
+                if fields.count < 60 {
+                    fields.append(FormField(name: name, type: "select", value: options.first?.value ?? "", options: options, hint: hintText(name: name, attributes: attrs)))
+                }
+                stripped = stripped.replacingOccurrences(of: bodyText.substring(with: selectMatch.range(at: 0)), with: "")
+            }
+
+            let strippedText = stripped as NSString
+            let tagMatches = tagRegex.matches(in: stripped, options: [], range: NSRange(location: 0, length: strippedText.length))
+            for tagMatch in tagMatches where tagMatch.numberOfRanges >= 3 {
+                if fields.count >= 60 { break }
+                let tag = strippedText.substring(with: tagMatch.range(at: 1)).lowercased()
+                let rawAttrs = strippedText.substring(with: tagMatch.range(at: 2))
+                let attrs = attributes(from: rawAttrs)
+                guard let name = attrs["name"]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
+                switch tag {
+                case "input":
+                    let type = (attrs["type"] ?? "text").lowercased()
+                    if type == "submit" || type == "image" {
+                        if submitName == nil {
+                            submitName = name
+                            submitValue = attrs["value"] ?? "Submit"
+                        }
+                        continue
+                    }
+                    if ["button", "reset", "file"].contains(type) { continue }
+                    if (type == "checkbox" || type == "radio") && !containsBooleanAttribute("checked", in: rawAttrs) { continue }
+                    let value = (type == "checkbox" || type == "radio") ? (attrs["value"] ?? "on") : (attrs["value"] ?? "")
+                    fields.append(FormField(name: name, type: type, value: value, options: [], hint: hintText(name: name, attributes: attrs)))
+                case "button":
+                    let type = (attrs["type"] ?? "submit").lowercased()
+                    if (type == "submit" || type.isEmpty), submitName == nil {
+                        submitName = name
+                        submitValue = attrs["value"] ?? "Submit"
+                    }
+                case "textarea":
+                    fields.append(FormField(name: name, type: "textarea", value: "", options: [], hint: hintText(name: name, attributes: attrs)))
+                default:
+                    break
+                }
+            }
+            forms.append(ParsedForm(action: action, method: method, fields: fields, submitName: submitName, submitValue: submitValue))
+        }
+        return forms
+    }
+
+    private static func hintText(name: String, attributes: [String: String]) -> String {
+        let parts = [
+            name,
+            attributes["id"] ?? "",
+            attributes["placeholder"] ?? "",
+            attributes["aria-label"] ?? "",
+            attributes["autocomplete"] ?? "",
+            attributes["title"] ?? ""
+        ]
+        return parts.joined(separator: " ").lowercased()
+    }
+
+    private static func containsBooleanAttribute(_ name: String, in raw: String) -> Bool {
+        raw.lowercased().range(of: "\\b" + name + "\\b", options: .regularExpression) != nil
     }
 
     // MARK: - Attribute handling

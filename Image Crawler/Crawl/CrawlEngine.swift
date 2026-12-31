@@ -340,9 +340,15 @@ enum CrawlEngine {
                 return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
             }
             let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
-            let links = parsed.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
-            let images = parsed.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
-            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: parsed.title)
+            var working = parsed
+            if settings.fillAgeGate, let gate = AgeGate.dobForm(in: parsed.forms, pageText: HTMLParser.decodeText(data)) {
+                if let solved = await AgeGate.submit(gate, pageURL: finalURL, settings: settings, session: session) {
+                    working = solved.page
+                }
+            }
+            let links = working.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
+            let images = working.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
+            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: working.title ?? parsed.title)
         } catch {
             if Task.isCancelled {
                 return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
@@ -587,6 +593,8 @@ enum CrawlEngine {
         configuration.timeoutIntervalForRequest = max(3, timeout)
         configuration.timeoutIntervalForResource = max(30, timeout * 2)
         configuration.httpMaximumConnectionsPerHost = 8
+        configuration.httpShouldSetCookies = true
+        configuration.httpCookieAcceptPolicy = .always
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         configuration.waitsForConnectivity = false
