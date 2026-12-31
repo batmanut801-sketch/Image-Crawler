@@ -30,8 +30,24 @@ struct DuplicateImagesView: View {
     @State private var groups: [DuplicateGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+    @State private var searchText = ""
 
     private let tileColumns = [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)]
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredGroups: [DuplicateGroup] {
+        guard !query.isEmpty else { return groups }
+        return groups.filter { group in
+            group.copies.contains { copy in
+                copy.record.url.lowercased().contains(query)
+                    || copy.record.sourcePage.lowercased().contains(query)
+                    || copy.sessionName.lowercased().contains(query)
+            }
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -44,10 +60,22 @@ struct DuplicateImagesView: View {
                 } description: {
                     Text("When the same image is saved in more than one session, it shows up here.")
                 }
+            } else if filteredGroups.isEmpty {
+                VStack(spacing: 12) {
+                    Text("No duplicate image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                    Button("Clear search") {
+                        searchText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(groups) { group in
+                        ForEach(filteredGroups) { group in
                             groupCard(group)
                         }
                     }
@@ -58,6 +86,7 @@ struct DuplicateImagesView: View {
         }
         .navigationTitle("Duplicate images")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search duplicates")
         .task { await load() }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
