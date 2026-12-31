@@ -402,7 +402,7 @@ struct SessionDetailView: View {
         .navigationDestination(isPresented: $showingHosts) {
             if let database {
                 SessionHostsView(summary: summary, database: database, onOpenHost: { host in
-                    openPages(host: host)
+                    openImages(host: host)
                 })
             }
         }
@@ -786,10 +786,10 @@ struct SessionDetailView: View {
         showingOverview = false
     }
 
-    private func openPages(host: String) {
-        mode = .pages
-        isAdjustingPages = false
-        pageHostFilter = host
+    private func openImages(host: String) {
+        mode = .images
+        isAdjustingGallery = false
+        imageHostFilter = host
         showingHosts = false
     }
 

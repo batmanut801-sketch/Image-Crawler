@@ -250,8 +250,8 @@ struct SessionHostsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show pages on \(item.host)")
-            .accessibilityHint("Opens this session's pages filtered to this host")
+            .accessibilityLabel("Show images from \(item.host)")
+            .accessibilityHint("Opens this session's images filtered to this host")
             .contextMenu {
                 Button {
                     copyHost(item.host)
