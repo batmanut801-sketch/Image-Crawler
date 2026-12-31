@@ -25,6 +25,7 @@ struct SessionTagsView: View {
 
     let database: SessionDatabase
     let onChanged: () -> Void
+    var onOpenTag: ((String) -> Void)? = nil
 
     @State private var tags: [SessionTagCount] = []
     @State private var sort: TagSort = .name
@@ -163,15 +164,23 @@ struct SessionTagsView: View {
 
     private func row(_ item: SessionTagCount) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.tag)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Text("\(item.count) \(item.count == 1 ? "image" : "images")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Button {
+                onOpenTag?(item.tag)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.tag)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text("\(item.count) \(item.count == 1 ? "image" : "images")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show images tagged \(item.tag)")
+            .accessibilityHint("Opens this session's images filtered to this tag")
             Button {
                 renameText = item.tag
                 renamingTag = item

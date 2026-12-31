@@ -302,6 +302,8 @@ struct SessionDetailView: View {
             if let database {
                 SessionTagsView(database: database, onChanged: {
                     Task { await reloadTags() }
+                }, onOpenTag: { tag in
+                    openGallery(tag: tag)
                 })
             }
         }
@@ -583,6 +585,13 @@ struct SessionDetailView: View {
         minWidth = 0
         minHeight = 0
         minSizeKB = 0
+    }
+
+    private func openGallery(tag: String) {
+        mode = .images
+        isAdjustingGallery = false
+        tagFilter = .tag(tag)
+        showingTags = false
     }
 
     private var imageHostCounts: [ImageHostCount] {
