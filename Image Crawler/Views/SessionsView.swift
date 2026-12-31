@@ -212,6 +212,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Session notes")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    CrawlLaterView()
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Crawl later")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {

@@ -22,8 +22,9 @@ struct NewCrawlView: View {
 
     private let initialSettings: CrawlSettings?
 
-    init(initialSettings: CrawlSettings? = nil) {
+    init(initialSettings: CrawlSettings? = nil, initialAddress: String? = nil) {
         self.initialSettings = initialSettings
+        _urlText = State(initialValue: initialAddress ?? "")
     }
 
     var body: some View {
