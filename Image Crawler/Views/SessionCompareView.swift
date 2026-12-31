@@ -67,6 +67,8 @@ struct SessionCompareView: View {
     @State private var secondStats: SessionStats?
     @State private var firstPagesWithImages = 0
     @State private var secondPagesWithImages = 0
+    @State private var firstDeleted = 0
+    @State private var secondDeleted = 0
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
 
@@ -107,6 +109,9 @@ struct SessionCompareView: View {
                             "\($0)"
                         }
                         metricCard("Duplicates skipped", first: firstStats.duplicatesSkipped, second: secondStats.duplicatesSkipped) {
+                            "\($0)"
+                        }
+                        metricCard("Recently deleted", first: firstDeleted, second: secondDeleted) {
                             "\($0)"
                         }
                     }
@@ -217,11 +222,13 @@ struct SessionCompareView: View {
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: first.id).appendingPathComponent(SessionStore.databaseFileName)) {
             firstStats = await database.stats()
             firstPagesWithImages = await database.pages().filter { $0.imageCount > 0 }.count
+            firstDeleted = await database.deletedCount()
             await database.close()
         }
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: second.id).appendingPathComponent(SessionStore.databaseFileName)) {
             secondStats = await database.stats()
             secondPagesWithImages = await database.pages().filter { $0.imageCount > 0 }.count
+            secondDeleted = await database.deletedCount()
             await database.close()
         }
         isLoading = false
