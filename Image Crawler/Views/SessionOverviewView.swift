@@ -18,6 +18,7 @@ struct SessionOverviewView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
+    @State private var copiedNotice: String?
     @State private var note = ""
     @State private var durationText: String?
 
@@ -46,6 +47,17 @@ struct SessionOverviewView: View {
                 ContentUnavailableView("No data", systemImage: "chart.bar", description: Text("This session has no statistics yet."))
             }
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -57,6 +69,18 @@ struct SessionOverviewView: View {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("Share summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copySummary()
+                        } label: {
+                            Label("Copy summary", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
                 }
             }
         }
@@ -82,6 +106,19 @@ struct SessionOverviewView: View {
             shareFile = SharePayload(urls: [fileURL])
         } catch {
             shareFile = nil
+        }
+    }
+
+    private func copySummary() {
+        guard let stats else { return }
+        UIPasteboard.general.string = summaryText(stats)
+        let message = "Summary copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
