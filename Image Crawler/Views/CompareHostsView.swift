@@ -145,21 +145,27 @@ struct CompareHostsView: View {
 
     private var headerRow: some View {
         HStack(spacing: 12) {
-            Text(first.host)
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity)
-            Text(second.host)
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity)
+            hostHeader(first.host)
+            hostHeader(second.host)
         }
         .padding(.horizontal, 4)
         .padding(.bottom, 4)
+    }
+
+    private func hostHeader(_ host: String) -> some View {
+        NavigationLink {
+            HostImagesView(host: host)
+        } label: {
+            Text(host)
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func metricCard(_ title: String, first firstValue: Int, second secondValue: Int, format: (Int) -> String) -> some View {
