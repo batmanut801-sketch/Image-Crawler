@@ -112,6 +112,7 @@ struct AllSessionsOverviewView: View {
     @State private var isClearingDeleted = false
     @State private var recentlyDeletedTarget: SessionSummary?
     @State private var restoreTarget: SessionSummary?
+    @State private var clearTarget: SessionSummary?
 
     var body: some View {
         ZStack {
@@ -197,6 +198,22 @@ struct AllSessionsOverviewView: View {
             Text(count == 1
                  ? "Restores 1 image back into “\(summary.name)”."
                  : "Restores \(count) images back into “\(summary.name)”.")
+        }
+        .confirmationDialog(
+            "Clear deleted images?",
+            isPresented: clearDialogBinding,
+            titleVisibility: .visible,
+            presenting: clearTarget
+        ) { summary in
+            Button("Clear deleted", role: .destructive) {
+                clearDeleted(for: summary)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { summary in
+            let count = overview?.deletedCounts[summary.id] ?? 0
+            Text(count == 1
+                 ? "Removes 1 deleted image from “\(summary.name)” for good."
+                 : "Removes \(count) deleted images from “\(summary.name)” for good.")
         }
         .navigationDestination(item: $hostComparison) { pair in
             CompareHostsView(first: pair.first, second: pair.second)
@@ -512,6 +529,34 @@ struct AllSessionsOverviewView: View {
         }
     }
 
+    private var clearDialogBinding: Binding<Bool> {
+        Binding(
+            get: { clearTarget != nil },
+            set: { isOn in
+                if !isOn { clearTarget = nil }
+            }
+        )
+    }
+
+    private func clearDeleted(for summary: SessionSummary) {
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            if let database = try? SessionDatabase(fileURL: databaseURL) {
+                await database.clearDeletedImages()
+                await database.close()
+            }
+            await load()
+            let message = "Deleted images cleared"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
+    }
+
     private func sessionsCard(_ overview: AllSessionsOverview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -585,6 +630,11 @@ struct AllSessionsOverviewView: View {
                                     restoreTarget = summary
                                 } label: {
                                     Label("Restore deleted", systemImage: "arrow.uturn.backward")
+                                }
+                                Button(role: .destructive) {
+                                    clearTarget = summary
+                                } label: {
+                                    Label("Clear deleted", systemImage: "trash.slash")
                                 }
                             }
                         }
