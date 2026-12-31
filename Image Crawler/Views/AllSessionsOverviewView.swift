@@ -196,23 +196,32 @@ struct AllSessionsOverviewView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
-            HStack(spacing: 8) {
-                Image(systemName: "photo.on.rectangle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Duplicate groups across sessions")
+            NavigationLink {
+                DuplicateImagesView()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "photo.on.rectangle")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(extraCopiesText(overview.crossSessionExtraCopies))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Duplicate groups across sessions")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(extraCopiesText(overview.crossSessionExtraCopies))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text("\(overview.crossSessionDuplicateGroups)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 8)
-                Text("\(overview.crossSessionDuplicateGroups)")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             HStack(spacing: 8) {
                 Image(systemName: "externaldrive")
                     .font(.subheadline)

@@ -576,18 +576,21 @@ actor SessionDatabase {
             .prefix(5)
 
         var formatTotals: [String: Int] = [:]
+        var formatBytes: [String: Int] = [:]
         var formatStatement: OpaquePointer?
-        if sqlite3_prepare_v2(handle, "SELECT IFNULL(mime, ''), COUNT(*) FROM images GROUP BY mime;", -1, &formatStatement, nil) == SQLITE_OK,
+        if sqlite3_prepare_v2(handle, "SELECT IFNULL(mime, ''), COUNT(*), IFNULL(SUM(IFNULL(byte_size, 0)), 0) FROM images GROUP BY mime;", -1, &formatStatement, nil) == SQLITE_OK,
            let statement = formatStatement {
             defer { sqlite3_finalize(statement) }
             while sqlite3_step(statement) == SQLITE_ROW {
                 let label = SessionDatabase.formatLabel(forMime: SessionDatabase.columnText(statement, 0) ?? "")
                 let count = Int(sqlite3_column_int64(statement, 1))
+                let bytes = Int(sqlite3_column_int64(statement, 2))
                 formatTotals[label, default: 0] += count
+                formatBytes[label, default: 0] += bytes
             }
         }
         let formatCounts = formatTotals
-            .map { SessionStats.FormatCount(format: $0.key, imageCount: $0.value) }
+            .map { SessionStats.FormatCount(format: $0.key, imageCount: $0.value, bytes: formatBytes[$0.key] ?? 0) }
             .sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.format < $1.format }
 
         return SessionStats(

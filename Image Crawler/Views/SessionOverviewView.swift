@@ -314,7 +314,12 @@ struct SessionOverviewView: View {
             } else {
                 let maxCount = stats.formatCounts.map { $0.imageCount }.max() ?? 1
                 ForEach(stats.formatCounts) { entry in
-                    HostBarRow(host: entry.format, count: entry.imageCount, maxCount: maxCount)
+                    HostBarRow(
+                        host: entry.format,
+                        count: entry.imageCount,
+                        maxCount: maxCount,
+                        valueText: "\(entry.imageCount) · \(byteText(entry.bytes))"
+                    )
                 }
             }
         }

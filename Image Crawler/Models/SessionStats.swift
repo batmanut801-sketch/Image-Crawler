@@ -24,6 +24,7 @@ struct SessionStats: Sendable {
     struct FormatCount: Identifiable, Hashable {
         let format: String
         let imageCount: Int
+        let bytes: Int
 
         var id: String { format }
     }
