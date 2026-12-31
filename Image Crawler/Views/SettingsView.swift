@@ -157,6 +157,16 @@ struct SettingsView: View {
                 Text("Save named copies of your crawl settings and reuse them when starting a crawl.")
             }
 
+            Section {
+                NavigationLink {
+                    BlockedHostsView()
+                } label: {
+                    Label("Blocked hosts", systemImage: "shield")
+                }
+            } footer: {
+                Text("Hosts in the Skip image hosts setting. Future crawls ignore images from them.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)
