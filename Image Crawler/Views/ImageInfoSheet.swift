@@ -12,6 +12,7 @@ struct ImageInfoSheet: View {
     let record: ImageRecord
     let database: SessionDatabase
 
+    @Environment(\.appAccentColor) private var accent
     @Environment(\.dismiss) private var dismiss
     @State private var copiedTitle: String?
     @State private var tags: [String] = []
@@ -39,10 +40,10 @@ struct ImageInfoSheet: View {
                                 ForEach(tags, id: \.self) { tag in
                                     Text(tag)
                                         .font(.caption.weight(.medium))
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(accent)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                                        .background(accent.opacity(0.15), in: Capsule())
                                 }
                             }
                             .padding(.vertical, 2)

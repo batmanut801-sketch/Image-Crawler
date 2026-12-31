@@ -9,6 +9,8 @@ struct LiveCrawlView: View {
     @ObservedObject var run: CrawlRun
     let onDone: () -> Void
 
+    @Environment(\.appAccentColor) private var accent
+
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 4, alignment: .top)]
 
     var body: some View {
@@ -96,12 +98,12 @@ struct LiveCrawlView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var phaseIcon: (name: String, color: Color) {
         switch run.phase {
-        case .running: return ("hourglass", .accentColor)
+        case .running: return ("hourglass", accent)
         case .finished: return ("checkmark.circle.fill", .green)
         case .stopped: return ("stop.circle.fill", .orange)
         case .timedOut: return ("clock.fill", .orange)

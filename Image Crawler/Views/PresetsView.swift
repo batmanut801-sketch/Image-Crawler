@@ -8,6 +8,7 @@ import SwiftUI
 struct PresetsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @ObservedObject private var presetStore = PresetStore.shared
+    @Environment(\.appAccentColor) private var accent
 
     @State private var showingNamePrompt = false
     @State private var presetName = ""
@@ -131,10 +132,10 @@ struct PresetRow: View {
                 if isDefault {
                     Text("Default")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                        .background(accent.opacity(0.15), in: Capsule())
                 }
             }
             Text(preset.settings.summary)

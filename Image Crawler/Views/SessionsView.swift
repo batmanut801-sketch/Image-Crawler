@@ -16,6 +16,7 @@ struct SessionsView: View {
     }
 
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.appAccentColor) private var accent
 
     @State private var sessions: [SessionSummary] = []
     @State private var sort: SessionSort = .newest
@@ -103,7 +104,7 @@ struct SessionsView: View {
                                 Spacer(minLength: 0)
                                 Image(systemName: selection.contains(session.id) ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
-                                    .foregroundStyle(selection.contains(session.id) ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(selection.contains(session.id) ? accent : Color.secondary)
                             }
                             .contentShape(Rectangle())
                         }
@@ -345,6 +346,8 @@ struct SessionsView: View {
 struct SessionRow: View {
     let summary: SessionSummary
 
+    @Environment(\.appAccentColor) private var accent
+
     var body: some View {
         HStack(spacing: 12) {
             cover
@@ -353,7 +356,7 @@ struct SessionRow: View {
                     if summary.pinned {
                         Image(systemName: "pin.fill")
                             .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(accent)
                             .accessibilityLabel("Pinned")
                     }
                     Text(summary.name)
@@ -379,7 +382,7 @@ struct SessionRow: View {
     private var cover: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.accentColor.opacity(0.12))
+                .fill(accent.opacity(0.12))
             if let data = summary.coverThumb, let image = UIImage(data: data) {
                 Image(uiImage: image)
                     .resizable()
@@ -387,7 +390,7 @@ struct SessionRow: View {
             } else {
                 Image(systemName: "photo.on.rectangle")
                     .font(.title3)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(accent)
             }
         }
         .frame(width: 56, height: 56)

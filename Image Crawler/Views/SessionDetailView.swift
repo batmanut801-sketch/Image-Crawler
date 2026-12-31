@@ -81,6 +81,7 @@ struct SessionDetailView: View {
 
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.appAccentColor) private var accent
 
     @State private var records: [ImageRecord] = []
     @State private var pages: [PageRecord] = []
@@ -1160,7 +1161,7 @@ struct SessionDetailView: View {
         ZStack {
             if isOn {
                 Circle()
-                    .fill(Color.accentColor)
+                    .fill(accent)
                     .frame(width: 24, height: 24)
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.bold))
@@ -1735,6 +1736,8 @@ struct ActivityView: UIViewControllerRepresentable {
 struct PageRow: View {
     let page: PageRecord
 
+    @Environment(\.appAccentColor) private var accent
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if page.hasTitle, let title = page.title {
@@ -1760,7 +1763,7 @@ struct PageRow: View {
             HStack(spacing: 6) {
                 badge(icon: "arrow.down.right", text: "Depth \(page.depth)", color: Color.secondary)
                 badge(icon: "number", text: page.status == 0 ? "No response" : "HTTP \(page.status)", color: statusColor)
-                badge(icon: "photo", text: "\(page.imageCount)", color: page.imageCount > 0 ? Color.accentColor : Color.secondary)
+                badge(icon: "photo", text: "\(page.imageCount)", color: page.imageCount > 0 ? accent : Color.secondary)
                 Spacer(minLength: 0)
                 Image(systemName: page.imageCount > 0 ? "chevron.right" : "globe")
                     .font(.caption)

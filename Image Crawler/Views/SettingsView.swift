@@ -8,6 +8,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var lockStore: AppLockStore
+    @EnvironmentObject private var appearanceStore: AppearanceStore
 
     var body: some View {
         Form {
@@ -15,6 +16,36 @@ struct SettingsView: View {
                 Toggle("Require Face ID", isOn: $lockStore.requireFaceID)
             } footer: {
                 Text("When on, opening the app or returning to it asks for Face ID or your passcode before showing your crawls.")
+            }
+
+            Section {
+                HStack(spacing: 14) {
+                    ForEach(AccentChoice.allCases) { choice in
+                        Button {
+                            appearanceStore.accent = choice
+                        } label: {
+                            Circle()
+                                .fill(choice.color)
+                                .frame(width: 28, height: 28)
+                                .overlay {
+                                    if appearanceStore.accent == choice {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(choice.title)
+                        .accessibilityAddTraits(appearanceStore.accent == choice ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Accent colour")
+            } footer: {
+                Text("Sets the colour used for buttons, links and highlights across the app.")
             }
 
             Section {

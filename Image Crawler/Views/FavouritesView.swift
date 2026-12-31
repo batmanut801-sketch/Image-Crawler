@@ -26,6 +26,8 @@ struct ViewerRequest: Identifiable {
 struct FavouritesView: View {
     private static let albumName = "Image Crawler Favourites"
 
+    @Environment(\.appAccentColor) private var accent
+
     private struct FavouriteTagCount: Identifiable {
         let tag: String
         let count: Int
@@ -178,7 +180,7 @@ struct FavouritesView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
-                Capsule().fill(isSelected ? Color.accentColor : Color(.tertiarySystemFill))
+                Capsule().fill(isSelected ? accent : Color(.tertiarySystemFill))
             )
     }
 

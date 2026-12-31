@@ -9,6 +9,8 @@ struct SessionOverviewView: View {
     let summary: SessionSummary
     let database: SessionDatabase
 
+    @Environment(\.appAccentColor) private var accent
+
     @State private var stats: SessionStats?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
@@ -322,7 +324,7 @@ struct HostBarRow: View {
                     Capsule()
                         .fill(Color(.tertiarySystemFill))
                     Capsule()
-                        .fill(Color.accentColor)
+                        .fill(accent)
                         .frame(width: max(6, proxy.size.width * CGFloat(count) / CGFloat(max(maxCount, 1))))
                 }
             }

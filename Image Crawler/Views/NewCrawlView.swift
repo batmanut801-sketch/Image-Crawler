@@ -8,6 +8,7 @@ import SwiftUI
 struct NewCrawlView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.appAccentColor) private var accent
     @ObservedObject private var presetStore = PresetStore.shared
     @ObservedObject private var recentStore = RecentAddressStore.shared
 
@@ -63,13 +64,13 @@ struct NewCrawlView: View {
                                 } label: {
                                     Label(address, systemImage: "clock.arrow.circlepath")
                                         .font(.footnote)
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(accent)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 6)
                                         .frame(maxWidth: 240, alignment: .leading)
-                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                        .background(accent.opacity(0.12), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
                             }
