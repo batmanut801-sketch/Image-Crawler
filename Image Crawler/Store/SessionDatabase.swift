@@ -552,6 +552,24 @@ actor SessionDatabase {
 
     // MARK: - Lifecycle
 
+    /// The thumbnails of the most recently saved images, newest first.
+    func latestThumbnails(limit: Int) -> [Data] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT thumb FROM images ORDER BY id DESC LIMIT ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int(statement, 1, Int32(limit))
+        var result: [Data] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let thumb = SessionDatabase.columnBlob(statement, 0)
+            if !thumb.isEmpty {
+                result.append(thumb)
+            }
+        }
+        return result
+    }
+
     func close() {
         if let handle {
             sqlite3_close(handle)

@@ -1,0 +1,43 @@
+//
+//  WidgetSnapshot.swift
+//  Image Crawler
+//
+//  Copies the newest session's name, image count and last few thumbnails into
+//  the shared App Group container so the Home Screen widget can show them.
+//
+
+import Foundation
+import WidgetKit
+
+struct WidgetSnapshotData: Codable {
+    let sessionName: String
+    let imageCount: Int
+}
+
+enum WidgetSnapshot {
+    static let groupIdentifier = "group.com.organizationName.Image-Crawler.shared"
+    static let snapshotFileName = "widget-snapshot.json"
+    static let thumbnailCount = 4
+
+    static func thumbnailFileName(_ index: Int) -> String {
+        "widget-thumb-\(index).jpg"
+    }
+
+    static func update(sessionName: String, imageCount: Int, thumbnails: [Data]) {
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
+            return
+        }
+        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount)) {
+            try? data.write(to: container.appendingPathComponent(snapshotFileName), options: .atomic)
+        }
+        for index in 0..<thumbnailCount {
+            let fileURL = container.appendingPathComponent(thumbnailFileName(index))
+            if index < thumbnails.count {
+                try? thumbnails[index].write(to: fileURL, options: .atomic)
+            } else if FileManager.default.fileExists(atPath: fileURL.path) {
+                try? FileManager.default.removeItem(at: fileURL)
+            }
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+}

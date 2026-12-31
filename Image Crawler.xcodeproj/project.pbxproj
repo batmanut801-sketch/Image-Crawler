@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		5C105EE49B9EA0AD56EF9D0D /* CrawlWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B7EA7AF8C1143D03338BC0D8 /* CrawlWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		76AD5D34EAF73239FDBAF90D /* CrawlWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A05B8709D20B5FBB2466958 /* CrawlWidget.swift */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		0A0000000000000000000021 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -21,16 +26,42 @@
 			remoteGlobalIDString = 0A0000000000000000000006;
 			remoteInfo = "Image Crawler";
 		};
+		20EC0F85E947D061630FC3BA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B7EC42E1D39D4B4F28FE3ACC;
+			remoteInfo = CrawlWidget;
+		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		48E44F07D8094C4B8083A452 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5C105EE49B9EA0AD56EF9D0D /* CrawlWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		029AD391E2A4A31F7D08614D /* Info.plist */ = {isa = PBXFileReference; explicitFileType = text.plist; lastKnownFileType = text.plist.xml; name = Info.plist; path = Info.plist; sourceTree = "<group>"; };
 		0A0000000000000000000003 /* Image Crawler.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Image Crawler.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000023 /* Image CrawlerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Image CrawlerTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000033 /* Image CrawlerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Image CrawlerUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		27383E53EBEF8F7CC1169A3A /* Image Crawler.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Image Crawler.entitlements"; path = "Image Crawler/Image Crawler.entitlements"; sourceTree = "<group>"; };
+		2A05B8709D20B5FBB2466958 /* CrawlWidget.swift */ = {isa = PBXFileReference; explicitFileType = sourcecode.swift; lastKnownFileType = sourcecode.swift; name = CrawlWidget.swift; path = CrawlWidget.swift; sourceTree = "<group>"; };
+		3CCB3423386FA0F6BFFF6071 /* CrawlWidget.entitlements */ = {isa = PBXFileReference; explicitFileType = text.plist.entitlements; lastKnownFileType = text.plist.entitlements; name = CrawlWidget.entitlements; path = CrawlWidget.entitlements; sourceTree = "<group>"; };
+		B7EA7AF8C1143D03338BC0D8 /* CrawlWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; name = CrawlWidget.appex; path = CrawlWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0A0000000000000000000011 /* Exceptions for "Image Crawler" folder in "Image Crawler" target */ = {
+		0A0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -43,7 +74,7 @@
 		0A0000000000000000000005 /* Image Crawler */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0A0000000000000000000011 /* Exceptions for "Image Crawler" folder in "Image Crawler" target */,
+				0A0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
 			path = "Image Crawler";
 			sourceTree = "<group>";
@@ -82,6 +113,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		402C171D4289323DC8526C4C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -92,6 +130,8 @@
 				0A0000000000000000000025 /* Image CrawlerTests */,
 				0A0000000000000000000035 /* Image CrawlerUITests */,
 				0A0000000000000000000004 /* Products */,
+				27383E53EBEF8F7CC1169A3A /* Image Crawler.entitlements */,
+				B9012D9569AB4182F20ECD34 /* CrawlWidget */,
 			);
 			sourceTree = "<group>";
 		};
@@ -101,8 +141,20 @@
 				0A0000000000000000000003 /* Image Crawler.app */,
 				0A0000000000000000000023 /* Image CrawlerTests.xctest */,
 				0A0000000000000000000033 /* Image CrawlerUITests.xctest */,
+				B7EA7AF8C1143D03338BC0D8 /* CrawlWidget.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		B9012D9569AB4182F20ECD34 /* CrawlWidget */ = {
+			isa = PBXGroup;
+			children = (
+				2A05B8709D20B5FBB2466958 /* CrawlWidget.swift */,
+				029AD391E2A4A31F7D08614D /* Info.plist */,
+				3CCB3423386FA0F6BFFF6071 /* CrawlWidget.entitlements */,
+			);
+			name = CrawlWidget;
+			path = CrawlWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -115,10 +167,12 @@
 				0A0000000000000000000007 /* Sources */,
 				0A0000000000000000000008 /* Frameworks */,
 				0A0000000000000000000009 /* Resources */,
+				48E44F07D8094C4B8083A452 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				834512343E14C8DD025DC6EE /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0A0000000000000000000005 /* Image Crawler */,
@@ -176,6 +230,25 @@
 			productReference = 0A0000000000000000000033 /* Image CrawlerUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B7EC42E1D39D4B4F28FE3ACC /* CrawlWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0D62A902EE05FDF44DF90028 /* Build configuration list for PBXNativeTarget "CrawlWidget" */;
+			buildPhases = (
+				A140EF44E1A27782B6D4112F /* Sources */,
+				402C171D4289323DC8526C4C /* Frameworks */,
+				FBD76014051636B42653567F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CrawlWidget;
+			packageProductDependencies = (
+			);
+			productName = CrawlWidget;
+			productReference = B7EA7AF8C1143D03338BC0D8 /* CrawlWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -216,6 +289,7 @@
 				0A0000000000000000000006 /* Image Crawler */,
 				0A0000000000000000000026 /* Image CrawlerTests */,
 				0A0000000000000000000036 /* Image CrawlerUITests */,
+				B7EC42E1D39D4B4F28FE3ACC /* CrawlWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -236,6 +310,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0A0000000000000000000039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FBD76014051636B42653567F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -266,6 +347,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A140EF44E1A27782B6D4112F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				76AD5D34EAF73239FDBAF90D /* CrawlWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -278,6 +367,12 @@
 			isa = PBXTargetDependency;
 			target = 0A0000000000000000000006 /* Image Crawler */;
 			targetProxy = 0A0000000000000000000031 /* PBXContainerItemProxy */;
+		};
+		834512343E14C8DD025DC6EE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = CrawlWidget;
+			target = B7EC42E1D39D4B4F28FE3ACC /* CrawlWidget */;
+			targetProxy = 20EC0F85E947D061630FC3BA /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -406,6 +501,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Image Crawler/Image Crawler.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -439,6 +535,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "Image Crawler/Image Crawler.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
@@ -537,6 +634,66 @@
 			};
 			name = Release;
 		};
+		28438FA0D368B88232BCE0E9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CrawlWidget/CrawlWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CrawlWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.organizationName.Image-Crawler.crawlwidget";
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = CrawlWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E80B4627ACC9D32D3735063D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = CrawlWidget/CrawlWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_LANGUAGE = en;
+				EXECUTABLE_NAME = "$(PRODUCT_NAME)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = CrawlWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.organizationName.Image-Crawler.crawlwidget";
+				PRODUCT_BUNDLE_PACKAGE_TYPE = "XPC!";
+				PRODUCT_MODULE_NAME = CrawlWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -572,6 +729,15 @@
 			buildConfigurations = (
 				0A000000000000000000003F /* Debug */,
 				0A0000000000000000000040 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0D62A902EE05FDF44DF90028 /* Build configuration list for PBXNativeTarget "CrawlWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E80B4627ACC9D32D3735063D /* Debug */,
+				28438FA0D368B88232BCE0E9 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -105,7 +105,16 @@ enum SessionStore {
                 pinned: pinned
             ))
         }
-        return summaries.sorted { $0.createdAt > $1.createdAt }
+        let sorted = summaries.sorted { $0.createdAt > $1.createdAt }
+        if let newest = sorted.first(where: { $0.imageCount > 0 }),
+           let database = try? SessionDatabase(fileURL: directory(for: newest.id).appendingPathComponent(databaseFileName)) {
+            let thumbs = await database.latestThumbnails(limit: WidgetSnapshot.thumbnailCount)
+            await database.close()
+            if !thumbs.isEmpty {
+                WidgetSnapshot.update(sessionName: newest.name, imageCount: newest.imageCount, thumbnails: thumbs)
+            }
+        }
+        return sorted
     }
 
     static func setLocked(id: String, locked: Bool) async {
