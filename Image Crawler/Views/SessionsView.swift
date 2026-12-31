@@ -41,6 +41,7 @@ struct SessionsView: View {
     @State private var searchText = ""
     @State private var notedOnly = false
     @State private var starredOnly = false
+    @State private var deletedOnly = false
     @State private var selectedStartHost: String?
     @State private var compareBase: SessionSummary?
     @State private var pendingComparison: SessionComparison?
@@ -78,6 +79,9 @@ struct SessionsView: View {
         if starredOnly {
             candidates = candidates.filter { $0.favouriteCount > 0 }
         }
+        if deletedOnly {
+            candidates = candidates.filter { $0.deletedCount > 0 }
+        }
         if let selectedStartHost {
             candidates = candidates.filter { startHost(of: $0) == selectedStartHost }
         }
@@ -88,6 +92,22 @@ struct SessionsView: View {
                 || $0.startURL.lowercased().contains(query)
                 || $0.host.lowercased().contains(query)
         }
+    }
+
+    private var noMatchIcon: String {
+        if !query.isEmpty { return "magnifyingglass" }
+        if deletedOnly && !notedOnly && !starredOnly { return "trash" }
+        if starredOnly && !notedOnly && !deletedOnly { return "star" }
+        if selectedStartHost != nil && !notedOnly && !starredOnly && !deletedOnly { return "globe" }
+        return "note.text"
+    }
+
+    private var deletedOnlyNoMatchText: String {
+        var extras: [String] = []
+        if notedOnly { extras.append("noted") }
+        if starredOnly { extras.append("starred") }
+        if extras.isEmpty { return "No session has deleted images." }
+        return "No \(extras.joined(separator: " and ")) session has deleted images."
     }
 
     private var allSelected: Bool {
@@ -153,10 +173,12 @@ struct SessionsView: View {
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
                 ContentUnavailableView {
-                    Label("No matches", systemImage: query.isEmpty ? (starredOnly && !notedOnly ? "star" : (selectedStartHost != nil && !notedOnly && !starredOnly ? "globe" : "note.text")) : "magnifyingglass")
+                    Label("No matches", systemImage: noMatchIcon)
                 } description: {
                     if !query.isEmpty {
-                        if notedOnly && starredOnly {
+                        if deletedOnly {
+                            Text("No crawl with deleted images matches “\(query)”.")
+                        } else if notedOnly && starredOnly {
                             Text("No noted crawl with a starred image matches “\(query)”.")
                         } else if notedOnly {
                             Text("No noted crawl name matches “\(query)”.")
@@ -166,12 +188,14 @@ struct SessionsView: View {
                             Text("No crawl name matches “\(query)”.")
                         }
                     } else if let selectedStartHost {
-                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil].compactMap { $0 }
+                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil, deletedOnly ? "deleted" : nil].compactMap { $0 }
                         if extras.isEmpty {
                             Text("No session started from \(selectedStartHost).")
                         } else {
                             Text("No \(extras.joined(separator: " and ")) session started from \(selectedStartHost).")
                         }
+                    } else if deletedOnly {
+                        Text(deletedOnlyNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
                     } else if starredOnly {
@@ -186,11 +210,12 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || selectedStartHost != nil {
+                    if notedOnly || starredOnly || deletedOnly || selectedStartHost != nil {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
                                 starredOnly = false
+                                deletedOnly = false
                                 selectedStartHost = nil
                             }
                             .buttonStyle(.borderedProminent)
@@ -198,6 +223,7 @@ struct SessionsView: View {
                             Button("Show all sessions") {
                                 notedOnly = false
                                 starredOnly = false
+                                deletedOnly = false
                                 selectedStartHost = nil
                             }
                             .buttonStyle(.bordered)
@@ -377,6 +403,14 @@ struct SessionsView: View {
                             Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
                         }
                         .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            deletedOnly.toggle()
+                        } label: {
+                            Image(systemName: deletedOnly ? "trash.circle.fill" : "trash.circle")
+                        }
+                        .accessibilityLabel(deletedOnly ? "Show all sessions" : "Show only sessions with deleted images")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
