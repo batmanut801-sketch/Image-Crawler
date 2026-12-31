@@ -233,11 +233,13 @@ struct SessionHostsView: View {
 
     @ViewBuilder
     private func hostRow(_ item: HostCount, maxCount: Int) -> some View {
+        let blocked = isBlocked(item.host)
         let row = HostBarRow(
             host: item.host,
             count: barValue(for: item),
             maxCount: max(maxCount, 1),
-            valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))"
+            valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))",
+            isBlocked: blocked
         )
         if let onOpenHost {
             Button {
@@ -252,7 +254,7 @@ struct SessionHostsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Show images from \(item.host)")
+            .accessibilityLabel(blocked ? "Show images from \(item.host), Blocked" : "Show images from \(item.host)")
             .accessibilityHint("Opens this session's images filtered to this host")
             .contextMenu {
                 Button {
@@ -269,6 +271,7 @@ struct SessionHostsView: View {
         } else {
             row
                 .contentShape(Rectangle())
+                .accessibilityLabel(blocked ? "\(item.host), Blocked" : item.host)
                 .contextMenu {
                     Button {
                         copyHost(item.host)
@@ -328,6 +331,17 @@ struct SessionHostsView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func isBlocked(_ host: String) -> Bool {
+        let name = host.lowercased()
+        for entry in settingsStore.settings.skipHosts {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !blocked.isEmpty && (name == blocked || name.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
     }
 
     private func blockHost(_ host: String) {

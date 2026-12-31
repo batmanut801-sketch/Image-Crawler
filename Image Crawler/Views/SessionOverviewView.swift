@@ -592,16 +592,25 @@ struct HostBarRow: View {
     let count: Int
     let maxCount: Int
     var valueText: String? = nil
+    var isBlocked: Bool = false
 
     @Environment(\.appAccentColor) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(host)
-                    .font(.footnote)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(host)
+                        .font(.footnote)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if isBlocked {
+                        Image(systemName: "shield")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Spacer(minLength: 8)
                 Text(valueText ?? "\(count)")
                     .font(.footnote.weight(.semibold))
