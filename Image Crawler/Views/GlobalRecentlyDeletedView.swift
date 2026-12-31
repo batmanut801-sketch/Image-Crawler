@@ -41,6 +41,7 @@ struct GlobalRecentlyDeletedView: View {
     @State private var nameFilter = ""
     @State private var sort: DeletedSort = .newest
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
 
     private var trimmedFilter: String {
         nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,6 +173,16 @@ struct GlobalRecentlyDeletedView: View {
                         confirmingClear = true
                     }
                 }
+                if !filteredGroups.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            shareList()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share deleted images")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
@@ -185,6 +196,9 @@ struct GlobalRecentlyDeletedView: View {
                     .accessibilityLabel("Recently deleted actions")
                 }
             }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .confirmationDialog(
             "Restore all deleted images?",
@@ -415,6 +429,27 @@ struct GlobalRecentlyDeletedView: View {
             }
             await load()
             workingKey = nil
+        }
+    }
+
+    private func shareList() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — recently deleted", ""]
+        for group in listed {
+            lines.append("[\(group.sessionName)]")
+            for record in group.records {
+                let size = ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file)
+                lines.append("\(record.url)\t\(record.sourcePage)\t\(record.width)×\(record.height)\t\(size)")
+            }
+            lines.append("")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("recently-deleted-list.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
