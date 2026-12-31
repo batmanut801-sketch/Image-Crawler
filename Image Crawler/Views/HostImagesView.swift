@@ -45,6 +45,7 @@ struct HostImagesView: View {
         var id: Int64 { record.id }
     }
     @State private var viewerRequest: ViewerRequest?
+    @State private var openSession: SessionSummary?
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
@@ -282,6 +283,9 @@ struct HostImagesView: View {
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
         }
+        .navigationDestination(item: $openSession) { summary in
+            SessionDetailView(summary: summary)
+        }
     }
 
     private var packingOverlay: some View {
@@ -492,6 +496,11 @@ struct HostImagesView: View {
                             openTagPrompt(for: record, in: group)
                         } label: {
                             Label("Tag image", systemImage: "tag")
+                        }
+                        Button {
+                            openSession = group.summary
+                        } label: {
+                            Label("Open session", systemImage: "photo.on.rectangle")
                         }
                     }
                 }
