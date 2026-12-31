@@ -48,6 +48,7 @@ struct SessionDetailView: View {
     @State private var gallerySort: GallerySort = .newest
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
+    @State private var confirmingDelete = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
@@ -118,6 +119,18 @@ struct SessionDetailView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .confirmationDialog(
+            selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
+            isPresented: $confirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                deleteSelected()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("They will be removed from this session permanently.")
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
@@ -429,6 +442,15 @@ struct SessionDetailView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty)
                     .accessibilityLabel("Share")
+
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Delete selected images")
                 }
             }
         }
@@ -567,6 +589,24 @@ struct SessionDetailView: View {
             } else {
                 sharePayload = SharePayload(urls: urls)
             }
+        }
+    }
+
+    private func deleteSelected() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = Array(selection)
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            let removed = await database.deleteImages(ids: ids)
+            records = await database.records()
+            pages = await database.pages()
+            selection.removeAll()
+            if records.isEmpty {
+                isSelecting = false
+            }
+            isWorking = false
+            notice = removed > 0 ? "Deleted \(removed) \(removed == 1 ? "image" : "images")" : "Nothing was deleted."
         }
     }
 

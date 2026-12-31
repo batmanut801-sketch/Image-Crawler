@@ -390,6 +390,36 @@ actor SessionDatabase {
         }
     }
 
+    /// Removes the given images, both their metadata rows and their stored bytes.
+    func deleteImages(ids: [Int64]) -> Int {
+        guard let handle, !ids.isEmpty else { return 0 }
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+        var removed = 0
+
+        var imageStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM images WHERE id IN (\(placeholders));", -1, &imageStatement, nil) == SQLITE_OK,
+           let statement = imageStatement {
+            defer { sqlite3_finalize(statement) }
+            for (index, id) in ids.enumerated() {
+                sqlite3_bind_int64(statement, Int32(index + 1), id)
+            }
+            if sqlite3_step(statement) == SQLITE_DONE {
+                removed = Int(sqlite3_changes(handle))
+            }
+        }
+
+        var dataStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM image_data WHERE image_id IN (\(placeholders));", -1, &dataStatement, nil) == SQLITE_OK,
+           let statement = dataStatement {
+            defer { sqlite3_finalize(statement) }
+            for (index, id) in ids.enumerated() {
+                sqlite3_bind_int64(statement, Int32(index + 1), id)
+            }
+            sqlite3_step(statement)
+        }
+        return removed
+    }
+
     func hasImage(url: String) -> Bool {
         guard let handle else { return false }
         var statement: OpaquePointer?
