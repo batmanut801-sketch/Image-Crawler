@@ -23,7 +23,7 @@ struct AllSessionsOverview {
     let weekNewestName: String?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
-    let topHosts: [SessionStats.HostCount]
+    let hostCounts: [SessionStats.HostCount]
     let hostStorageBytes: [String: Int]
 }
 
@@ -82,6 +82,7 @@ struct AllSessionsOverviewView: View {
     @State private var sort: SessionRanking = .images
     @State private var nameFilter = ""
     @State private var hostFilter = ""
+    @State private var hostSort: HostsSort = .mostImages
     @State private var shareFile: SharePayload?
 
     var body: some View {
@@ -148,10 +149,11 @@ struct AllSessionsOverviewView: View {
         }
         lines.append("")
         lines.append("Top image hosts")
-        if overview.topHosts.isEmpty {
+        let sharedHosts = Array(overview.hostCounts.prefix(5))
+        if sharedHosts.isEmpty {
             lines.append("No images downloaded yet.")
         } else {
-            for entry in overview.topHosts {
+            for entry in sharedHosts {
                 lines.append("\(entry.host)\t\(entry.imageCount) images")
             }
         }
@@ -438,14 +440,36 @@ struct AllSessionsOverviewView: View {
     }
 
     private func hostsCard(_ overview: AllSessionsOverview) -> some View {
-        card(title: "Top image hosts") {
-            if overview.topHosts.isEmpty {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Top image hosts")
+                    .font(.headline)
+                Spacer(minLength: 8)
+                if !overview.hostCounts.isEmpty {
+                    Menu {
+                        Picker("Sort", selection: $hostSort) {
+                            ForEach(HostsSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Label("Sort", systemImage: "arrow.up.arrow.down")
+                            .labelStyle(.iconOnly)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(6)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Sort hosts")
+                }
+            }
+            if overview.hostCounts.isEmpty {
                 Text("No images downloaded yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 hostFilterField
-                let matching = overview.topHosts.filter { matchesHostFilter($0) }
+                let matching = topHosts(overview).filter { matchesHostFilter($0) }
                 if matching.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No host matches “\(trimmedHostFilter)”.")
@@ -458,7 +482,7 @@ struct AllSessionsOverviewView: View {
                         .controlSize(.small)
                     }
                 } else {
-                    let maxCount = matching.map { $0.imageCount }.max() ?? 1
+                    let maxValue = matching.map { hostBarValue($0, overview: overview) }.max() ?? 1
                     ForEach(matching) { entry in
                         NavigationLink {
                             HostImagesView(host: entry.host)
@@ -466,8 +490,8 @@ struct AllSessionsOverviewView: View {
                             HStack(spacing: 8) {
                                 HostBarRow(
                                     host: entry.host,
-                                    count: entry.imageCount,
-                                    maxCount: max(maxCount, 1),
+                                    count: hostBarValue(entry, overview: overview),
+                                    maxCount: max(maxValue, 1),
                                     valueText: "\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images") · \(byteText(overview.hostStorageBytes[entry.host] ?? 0))"
                                 )
                                 Image(systemName: "chevron.right")
@@ -480,6 +504,34 @@ struct AllSessionsOverviewView: View {
                     }
                 }
             }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private func topHosts(_ overview: AllSessionsOverview) -> [SessionStats.HostCount] {
+        let sorted = overview.hostCounts.sorted { lhs, rhs in
+            switch hostSort {
+            case .mostImages:
+                return lhs.imageCount != rhs.imageCount ? lhs.imageCount > rhs.imageCount : lhs.host < rhs.host
+            case .largestStorage:
+                let left = overview.hostStorageBytes[lhs.host] ?? 0
+                let right = overview.hostStorageBytes[rhs.host] ?? 0
+                if left != right { return left > right }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.host < rhs.host
+            }
+        }
+        return Array(sorted.prefix(5))
+    }
+
+    private func hostBarValue(_ entry: SessionStats.HostCount, overview: AllSessionsOverview) -> Int {
+        switch hostSort {
+        case .mostImages:
+            return entry.imageCount
+        case .largestStorage:
+            return overview.hostStorageBytes[entry.host] ?? 0
         }
     }
 
@@ -625,10 +677,9 @@ struct AllSessionsOverviewView: View {
         let weekNewest = weekSessions.max { $0.createdAt < $1.createdAt }?.name
 
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
-        let topHosts = hosts
+        let sortedHosts = hosts
             .map { SessionStats.HostCount(host: $0.key, imageCount: $0.value) }
             .sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.host < $1.host }
-            .prefix(5)
 
         overview = AllSessionsOverview(
             sessionCount: summaries.count,
@@ -646,7 +697,7 @@ struct AllSessionsOverviewView: View {
             weekNewestName: weekNewest,
             rankedSessions: ranked,
             favouriteCounts: favourites,
-            topHosts: Array(topHosts),
+            hostCounts: sortedHosts,
             hostStorageBytes: hostBytes
         )
         isLoading = false
