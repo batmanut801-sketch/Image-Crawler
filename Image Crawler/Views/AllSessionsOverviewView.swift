@@ -16,6 +16,7 @@ struct AllSessionsOverview {
     let crossSessionDuplicateGroups: Int
     let crossSessionExtraCopies: Int
     let crossSessionDuplicatedBytes: Int
+    let notedSessionCount: Int
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
@@ -207,6 +208,18 @@ struct AllSessionsOverviewView: View {
                     .lineLimit(2)
                 Spacer(minLength: 8)
                 Text(byteText(overview.crossSessionDuplicatedBytes))
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "note.text")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Sessions with a note")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(overview.notedSessionCount)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
@@ -410,6 +423,7 @@ struct AllSessionsOverviewView: View {
         var hashCopies: [String: Int] = [:]
         var hashTotalBytes: [String: Int] = [:]
         var hashLargestBytes: [String: Int] = [:]
+        var notedSessions = 0
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -418,12 +432,16 @@ struct AllSessionsOverviewView: View {
             let sessionHosts = await database.hostCounts()
             let sessionFavourites = await database.favouriteCount()
             let hashed = await database.hashedImages()
+            let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             await database.close()
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
             favourites[summary.id] = sessionFavourites
             totalFavourites += sessionFavourites
+            if !note.isEmpty {
+                notedSessions += 1
+            }
             for item in hashed {
                 hashSessions[item.hash, default: []].insert(summary.id)
                 hashCopies[item.hash, default: 0] += 1
@@ -460,6 +478,7 @@ struct AllSessionsOverviewView: View {
             crossSessionDuplicateGroups: repeatedHashes.count,
             crossSessionExtraCopies: extraCopies,
             crossSessionDuplicatedBytes: duplicatedBytes,
+            notedSessionCount: notedSessions,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             topHosts: Array(topHosts)
