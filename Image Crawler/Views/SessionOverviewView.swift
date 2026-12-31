@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionOverviewView: View {
     let summary: SessionSummary
@@ -13,6 +14,8 @@ struct SessionOverviewView: View {
 
     @State private var stats: SessionStats?
     @State private var topPages: [PageRecord] = []
+    @State private var largestImage: ImageRecord?
+    @State private var viewerRequest: ViewerRequest?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var note = ""
@@ -35,6 +38,7 @@ struct SessionOverviewView: View {
                         hostsCard(stats)
                         topPagesCard
                         formatCard(stats)
+                        largestCard
                     }
                     .padding(16)
                 }
@@ -58,6 +62,9 @@ struct SessionOverviewView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $viewerRequest) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
         .task { await load() }
     }
@@ -340,6 +347,53 @@ struct SessionOverviewView: View {
         }
     }
 
+    private var largestCard: some View {
+        card(title: "Largest image") {
+            if let largest = largestImage {
+                Button {
+                    viewerRequest = ViewerRequest(records: [largest], initialID: largest.id, database: database)
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color(.tertiarySystemFill))
+                            if let image = UIImage(data: largest.thumbData) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(largest.url)
+                                .font(.footnote)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("\(largest.width) × \(largest.height) · \(byteText(largest.byteSize))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No images downloaded yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
@@ -388,6 +442,8 @@ struct SessionOverviewView: View {
                 .prefix(5)
         )
         note = (await database.meta("note")) ?? ""
+        let records = await database.records()
+        largestImage = records.max { $0.byteSize < $1.byteSize }
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
