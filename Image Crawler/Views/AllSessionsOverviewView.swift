@@ -13,6 +13,8 @@ struct AllSessionsOverview {
     let totalBytes: Int
     let duplicatesSkipped: Int
     let totalFavourites: Int
+    let crossSessionDuplicateGroups: Int
+    let crossSessionExtraCopies: Int
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
@@ -177,9 +179,31 @@ struct AllSessionsOverviewView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
+            HStack(spacing: 8) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Duplicate groups across sessions")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(extraCopiesText(overview.crossSessionExtraCopies))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Text("\(overview.crossSessionDuplicateGroups)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
         }
         .padding(16)
         .background(cardBackground)
+    }
+
+    private func extraCopiesText(_ extraCopies: Int) -> String {
+        if extraCopies == 0 { return "No extra copies" }
+        return extraCopies == 1 ? "1 extra copy" : "\(extraCopies) extra copies"
     }
 
     private func sessionsCard(_ overview: AllSessionsOverview) -> some View {
@@ -368,6 +392,8 @@ struct AllSessionsOverviewView: View {
         var hosts: [String: Int] = [:]
         var favourites: [String: Int] = [:]
         var totalFavourites = 0
+        var hashSessions: [String: Set<String>] = [:]
+        var hashCopies: [String: Int] = [:]
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -375,15 +401,25 @@ struct AllSessionsOverviewView: View {
             let stats = await database.stats()
             let sessionHosts = await database.hostCounts()
             let sessionFavourites = await database.favouriteCount()
+            let hashed = await database.hashedImages()
             await database.close()
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
             favourites[summary.id] = sessionFavourites
             totalFavourites += sessionFavourites
+            for item in hashed {
+                hashSessions[item.hash, default: []].insert(summary.id)
+                hashCopies[item.hash, default: 0] += 1
+            }
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
             }
+        }
+
+        let repeatedHashes = hashSessions.filter { $0.value.count > 1 }
+        let extraCopies = repeatedHashes.keys.reduce(0) { partial, hash in
+            partial + max(0, (hashCopies[hash] ?? 1) - 1)
         }
 
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
@@ -398,6 +434,8 @@ struct AllSessionsOverviewView: View {
             totalBytes: totalBytes,
             duplicatesSkipped: duplicates,
             totalFavourites: totalFavourites,
+            crossSessionDuplicateGroups: repeatedHashes.count,
+            crossSessionExtraCopies: extraCopies,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             topHosts: Array(topHosts)
