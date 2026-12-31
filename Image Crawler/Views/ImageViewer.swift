@@ -29,6 +29,7 @@ struct ImageViewer: View {
     @State private var tagText = ""
     @State private var toastMessage: String?
     @State private var browserTarget: BrowserTarget?
+    @State private var pendingBrowserURL: URL?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
         self.records = records
@@ -97,9 +98,16 @@ struct ImageViewer: View {
             SafariView(url: target.url)
                 .ignoresSafeArea()
         }
-        .sheet(isPresented: $showingInfo) {
+        .sheet(isPresented: $showingInfo, onDismiss: {
+            if let url = pendingBrowserURL {
+                pendingBrowserURL = nil
+                browserTarget = BrowserTarget(url: url)
+            }
+        }) {
             if let record = currentRecord {
-                ImageInfoSheet(record: record, database: database)
+                ImageInfoSheet(record: record, database: database) { url in
+                    pendingBrowserURL = url
+                }
             }
         }
     }

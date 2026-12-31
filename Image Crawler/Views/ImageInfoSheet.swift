@@ -11,6 +11,7 @@ import UIKit
 struct ImageInfoSheet: View {
     let record: ImageRecord
     let database: SessionDatabase
+    let onOpenInBrowser: (URL) -> Void
 
     @Environment(\.appAccentColor) private var accent
     @Environment(\.dismiss) private var dismiss
@@ -22,7 +23,7 @@ struct ImageInfoSheet: View {
         NavigationStack {
             List {
                 Section("Image details") {
-                    infoRow(title: "Address", value: record.url)
+                    infoRow(title: "Address", value: record.url, openURL: webURL(record.url))
                     infoRow(title: "Source page", value: record.sourcePage.isEmpty ? "No source page saved" : record.sourcePage, copyValue: record.sourcePage)
                     infoRow(title: "Dimensions", value: "\(record.width) × \(record.height) px", copyValue: "\(record.width) × \(record.height)")
                     infoRow(title: "File size", value: ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file), copyValue: ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file))
@@ -68,7 +69,7 @@ struct ImageInfoSheet: View {
         }
     }
 
-    private func infoRow(title: String, value: String, copyValue: String? = nil) -> some View {
+    private func infoRow(title: String, value: String, copyValue: String? = nil, openURL: URL? = nil) -> some View {
         let clipboardValue = copyValue ?? value
         return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -81,6 +82,16 @@ struct ImageInfoSheet: View {
                     .multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
+            if let openURL {
+                Button {
+                    dismiss()
+                    onOpenInBrowser(openURL)
+                } label: {
+                    Image(systemName: "globe")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Open in browser")
+            }
             Button {
                 UIPasteboard.general.string = clipboardValue
                 copiedTitle = title
@@ -97,5 +108,18 @@ struct ImageInfoSheet: View {
             .disabled(clipboardValue.isEmpty)
             .accessibilityLabel("Copy \(title)")
         }
+    }
+
+    private func webURL(_ string: String) -> URL? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
     }
 }
