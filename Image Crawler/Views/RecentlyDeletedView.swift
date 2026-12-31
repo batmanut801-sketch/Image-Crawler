@@ -37,6 +37,8 @@ struct RecentlyDeletedView: View {
     @State private var selection: Set<Int64> = []
     @State private var isRestoringSelected = false
     @State private var confirmingRestoreSelected = false
+    @State private var isRemovingSelected = false
+    @State private var confirmingRemoveSelected = false
 
     private var removeDialogBinding: Binding<Bool> {
         Binding(
@@ -132,7 +134,7 @@ struct RecentlyDeletedView: View {
                     Button(isSelecting ? "Done" : "Select") {
                         toggleSelecting()
                     }
-                    .disabled(isRestoringAll || isRestoringSelected)
+                    .disabled(isRestoringAll || isRestoringSelected || isRemovingSelected)
                 }
             }
             if !records.isEmpty && !isSelecting {
@@ -197,6 +199,18 @@ struct RecentlyDeletedView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(restoreSelectedMessage)
+        }
+        .confirmationDialog(
+            removeSelectedTitle,
+            isPresented: $confirmingRemoveSelected,
+            titleVisibility: .visible
+        ) {
+            Button("Remove for good", role: .destructive) {
+                removeSelected()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(removeSelectedMessage)
         }
         .confirmationDialog(
             "Remove image for good?",
@@ -318,7 +332,7 @@ struct RecentlyDeletedView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .disabled(workingID != nil || isRestoringAll || isRestoringSelected)
+            .disabled(workingID != nil || isRestoringAll || isRestoringSelected || isRemovingSelected)
         }
         .padding(.vertical, 2)
         .contextMenu {
@@ -358,7 +372,7 @@ struct RecentlyDeletedView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .disabled(isRestoringSelected)
+                .disabled(isRestoringSelected || isRemovingSelected)
 
                 Spacer(minLength: 4)
 
@@ -380,7 +394,21 @@ struct RecentlyDeletedView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(selection.isEmpty || isRestoringSelected)
+            .disabled(selection.isEmpty || isRestoringSelected || isRemovingSelected)
+
+            Button(role: .destructive) {
+                confirmingRemoveSelected = true
+            } label: {
+                HStack(spacing: 8) {
+                    if isRemovingSelected {
+                        ProgressView()
+                    }
+                    Text("Remove selected")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selection.isEmpty || isRestoringSelected || isRemovingSelected)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -402,6 +430,17 @@ struct RecentlyDeletedView: View {
         return count == 1
             ? "Restores 1 image back into this session's gallery."
             : "Restores \(count) images back into this session's gallery."
+    }
+
+    private var removeSelectedTitle: String {
+        selection.count == 1 ? "Remove 1 image for good?" : "Remove \(selection.count) images for good?"
+    }
+
+    private var removeSelectedMessage: String {
+        let count = selection.count
+        return count == 1
+            ? "This image is removed from this session's deleted list and cannot be restored afterwards."
+            : "These \(count) images are removed from this session's deleted list and cannot be restored afterwards."
     }
 
     private func thumbnail(_ record: DeletedImageRecord) -> some View {
@@ -475,7 +514,7 @@ struct RecentlyDeletedView: View {
     }
 
     private func restoreSelected() {
-        guard workingID == nil, !isRestoringAll, !isRestoringSelected else { return }
+        guard workingID == nil, !isRestoringAll, !isRestoringSelected, !isRemovingSelected else { return }
         let ids = records.filter { selection.contains($0.id) }.map { $0.id }
         guard !ids.isEmpty else { return }
         isRestoringSelected = true
@@ -486,6 +525,25 @@ struct RecentlyDeletedView: View {
             records = await database.deletedImages()
             selection.removeAll()
             isRestoringSelected = false
+            if records.isEmpty {
+                isSelecting = false
+            }
+            onRestored()
+        }
+    }
+
+    private func removeSelected() {
+        guard workingID == nil, !isRestoringAll, !isRestoringSelected, !isRemovingSelected else { return }
+        let ids = records.filter { selection.contains($0.id) }.map { $0.id }
+        guard !ids.isEmpty else { return }
+        isRemovingSelected = true
+        Task { @MainActor in
+            for id in ids {
+                await database.removeDeletedImage(id: id)
+            }
+            records = await database.deletedImages()
+            selection.removeAll()
+            isRemovingSelected = false
             if records.isEmpty {
                 isSelecting = false
             }
