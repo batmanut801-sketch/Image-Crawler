@@ -39,6 +39,7 @@ struct RecentlyDeletedView: View {
     @State private var confirmingRestoreSelected = false
     @State private var isRemovingSelected = false
     @State private var confirmingRemoveSelected = false
+    @State private var copiedNotice: String?
 
     private var removeDialogBinding: Binding<Bool> {
         Binding(
@@ -121,6 +122,9 @@ struct RecentlyDeletedView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .overlay(alignment: .bottom) {
+            copiedNoticeOverlay
+        }
         .safeAreaInset(edge: .bottom) {
             if isSelecting && !records.isEmpty {
                 selectionBar
@@ -396,6 +400,15 @@ struct RecentlyDeletedView: View {
             .buttonStyle(.borderedProminent)
             .disabled(selection.isEmpty || isRestoringSelected || isRemovingSelected)
 
+            Button {
+                copySelectedLinks()
+            } label: {
+                Label("Copy links", systemImage: "doc.on.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(selection.isEmpty)
+
             Button(role: .destructive) {
                 confirmingRemoveSelected = true
             } label: {
@@ -415,6 +428,22 @@ struct RecentlyDeletedView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
+    }
+
+    private var copiedNoticeOverlay: some View {
+        Group {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: copiedNotice)
     }
 
     private var allListedSelected: Bool {
@@ -548,6 +577,20 @@ struct RecentlyDeletedView: View {
                 isSelecting = false
             }
             onRestored()
+        }
+    }
+
+    private func copySelectedLinks() {
+        let urls = records.filter { selection.contains($0.id) }.map { $0.url }.filter { !$0.isEmpty }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        let message = "Copied \(urls.count) \(urls.count == 1 ? "link" : "links")"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
