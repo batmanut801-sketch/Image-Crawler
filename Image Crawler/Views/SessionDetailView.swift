@@ -143,6 +143,7 @@ struct SessionDetailView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
+    @State private var linkNotice: String?
 
     private var gridColumns: [GridItem] {
         [GridItem(.adaptive(minimum: pinchColumnWidth ?? thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
@@ -163,6 +164,17 @@ struct SessionDetailView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .overlay(alignment: .bottom) {
+            if let linkNotice {
+                Text(linkNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
@@ -239,6 +251,11 @@ struct SessionDetailView: View {
                             exportArchive()
                         } label: {
                             Label("Export archive", systemImage: "doc.zipper")
+                        }
+                        Button {
+                            copyAllLinks()
+                        } label: {
+                            Label("Copy links", systemImage: "link")
                         }
                         Button {
                             showingRecentlyDeleted = true
@@ -1295,6 +1312,30 @@ struct SessionDetailView: View {
                 if notice == message {
                     notice = nil
                 }
+            }
+        }
+    }
+
+    private func copyAllLinks() {
+        var lines: [String] = []
+        lines.append(contentsOf: displayedPages.map { $0.url })
+        lines.append(contentsOf: displayedRecords.map { $0.url })
+        var seen = Set<String>()
+        let unique = lines.filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !unique.isEmpty else {
+            showLinkNotice("No links to copy")
+            return
+        }
+        UIPasteboard.general.string = unique.joined(separator: "\n")
+        showLinkNotice("Copied \(unique.count) \(unique.count == 1 ? "link" : "links")")
+    }
+
+    private func showLinkNotice(_ message: String) {
+        linkNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if linkNotice == message {
+                linkNotice = nil
             }
         }
     }
