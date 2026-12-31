@@ -1,9 +1,12 @@
 name: Build unsigned IPA
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,8 +21,9 @@ jobs:
           sudo xcode-select -s "$latest/Contents/Developer"
           xcodebuild -version
 
-      - name: Build the app for iPhone without signing
+      - name: Build app (unsigned)
         run: |
+          set -o pipefail
           xcodebuild \
             -project "Image Crawler.xcodeproj" \
             -target "Image Crawler" \
@@ -29,18 +33,71 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee xcodebuild.log | tail -80
 
-      - name: Package the unsigned IPA
+      - name: Show build result
+        if: always()
         run: |
-          rm -rf Payload
+          grep -n -E "error:|BUILD FAILED|BUILD SUCCEEDED" xcodebuild.log | head -80 || echo "no matching lines"
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/Release-iphoneos/Image Crawler.app"
+          if [ ! -d "$APP" ]; then
+            echo "App not found at $APP"
+            find build -maxdepth 4 -name "*.app" || true
+            exit 1
+          fi
+          rm -rf Payload ImageCrawler-unsigned.ipa
           mkdir -p Payload
-          cp -R "build/Release-iphoneos/Image Crawler.app" Payload/
-          zip -qry ImageCrawler-unsigned.ipa Payload
+          cp -R "$APP" Payload/
+          zip -qry ImageCrawler-unsigned.ipa Payload/
+          echo "Bundle id:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          echo "App version:"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          echo "Binary architecture:"
+          file "Payload/Image Crawler.app/Image Crawler"
+          lipo -archs "Payload/Image Crawler.app/Image Crawler" || true
           ls -lh ImageCrawler-unsigned.ipa
 
-      - name: Upload the IPA
+      - name: Verify unsigned IPA
+        run: |
+          set -euo pipefail
+          rm -rf verify && mkdir verify && cd verify
+          unzip -q ../ImageCrawler-unsigned.ipa
+          test -f "Payload/Image Crawler.app/Info.plist"
+          test -f "Payload/Image Crawler.app/Image Crawler"
+          echo "IPA is valid and unsigned."
+
+      - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: ImageCrawler-unsigned-ipa
           path: ImageCrawler-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${{ github.run_number }}"
+          TITLE="Image Crawler (unsigned IPA, build ${{ github.run_number }})"
+          cat > release-notes.md <<'EOF'
+          Unsigned Image Crawler IPA (arm64, iPhone).
+
+          How to install:
+          1. Tap the .ipa file below to download it.
+          2. Open it in LCSign or FlareStore and sign it with your own certificate.
+          3. Install the signed app on your iPhone.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ImageCrawler-unsigned.ipa --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --latest
+          else
+            gh release create "$TAG" ImageCrawler-unsigned.ipa --title "$TITLE" --notes-file release-notes.md --latest
+          fi
