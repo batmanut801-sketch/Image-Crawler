@@ -24,6 +24,14 @@ struct ViewerRequest: Identifiable {
 }
 
 struct FavouritesView: View {
+    enum FavouritesSort: String, CaseIterable, Identifiable {
+        case newest = "Newest first"
+        case name = "Name A–Z"
+        case mostStarred = "Most starred"
+
+        var id: String { rawValue }
+    }
+
     private static let albumName = "Image Crawler Favourites"
 
     @Environment(\.appAccentColor) private var accent
@@ -40,6 +48,7 @@ struct FavouritesView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
     @State private var selectedTag: String?
+    @State private var sort: FavouritesSort = .newest
 
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
@@ -95,6 +104,18 @@ struct FavouritesView: View {
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
         .toolbar {
             if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(FavouritesSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort favourites")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareFavourites()
@@ -185,11 +206,26 @@ struct FavouritesView: View {
     }
 
     private var displayedGroups: [FavouriteGroup] {
-        guard !query.isEmpty || selectedTag != nil else { return groups }
-        return groups.compactMap { group in
-            let matched = group.images.filter { matches($0, in: group) }
-            guard !matched.isEmpty else { return nil }
-            return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+        let matching: [FavouriteGroup]
+        if query.isEmpty && selectedTag == nil {
+            matching = groups
+        } else {
+            matching = groups.compactMap { group in
+                let matched = group.images.filter { matches($0, in: group) }
+                guard !matched.isEmpty else { return nil }
+                return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+            }
+        }
+        switch sort {
+        case .newest:
+            return matching
+        case .name:
+            return matching.sorted { $0.summary.name.localizedCaseInsensitiveCompare($1.summary.name) == .orderedAscending }
+        case .mostStarred:
+            return matching.sorted { lhs, rhs in
+                if lhs.images.count != rhs.images.count { return lhs.images.count > rhs.images.count }
+                return lhs.summary.name.localizedCaseInsensitiveCompare(rhs.summary.name) == .orderedAscending
+            }
         }
     }
 
