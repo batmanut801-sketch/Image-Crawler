@@ -6,9 +6,32 @@
 import SwiftUI
 
 struct SessionsView: View {
+    enum SessionSort: String, CaseIterable, Identifiable {
+        case newest = "Newest first"
+        case oldest = "Oldest first"
+        case name = "Name A–Z"
+        case mostImages = "Most images"
+
+        var id: String { rawValue }
+    }
+
     @State private var sessions: [SessionSummary] = []
+    @State private var sort: SessionSort = .newest
     @State private var isLoading = true
     @State private var showingNewCrawl = false
+
+    private var sortedSessions: [SessionSummary] {
+        switch sort {
+        case .newest:
+            return sessions.sorted { $0.createdAt > $1.createdAt }
+        case .oldest:
+            return sessions.sorted { $0.createdAt < $1.createdAt }
+        case .name:
+            return sessions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .mostImages:
+            return sessions.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
+        }
+    }
 
     var body: some View {
         List {
@@ -33,7 +56,7 @@ struct SessionsView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else {
-                ForEach(sessions) { session in
+                ForEach(sortedSessions) { session in
                     NavigationLink(value: session) {
                         SessionRow(summary: session)
                     }
@@ -51,6 +74,20 @@ struct SessionsView: View {
                     Image(systemName: "magnifyingglass")
                 }
                 .accessibilityLabel("Search")
+            }
+            if !sessions.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(SessionSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort crawls")
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -84,10 +121,13 @@ struct SessionsView: View {
     }
 
     private func deleteSessions(at offsets: IndexSet) {
-        for index in offsets {
-            SessionStore.delete(id: sessions[index].id)
+        let ordered = sortedSessions
+        let ids = offsets.map { ordered[$0].id }
+        for id in ids {
+            SessionStore.delete(id: id)
         }
-        sessions.remove(atOffsets: offsets)
+        let removed = Set(ids)
+        sessions.removeAll { removed.contains($0.id) }
     }
 }
 
