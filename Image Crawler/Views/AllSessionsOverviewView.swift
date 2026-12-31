@@ -211,12 +211,21 @@ struct AllSessionsOverviewView: View {
                 } else {
                     let maxValue = matching.map { barValue(for: $0) }.max() ?? 1
                     ForEach(matching) { summary in
-                        HostBarRow(
-                            host: summary.name,
-                            count: barValue(for: summary),
-                            maxCount: max(maxValue, 1),
-                            valueText: valueText(for: summary)
-                        )
+                        NavigationLink(value: summary) {
+                            HStack(spacing: 8) {
+                                HostBarRow(
+                                    host: summary.name,
+                                    count: barValue(for: summary),
+                                    maxCount: max(maxValue, 1),
+                                    valueText: valueText(for: summary)
+                                )
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
