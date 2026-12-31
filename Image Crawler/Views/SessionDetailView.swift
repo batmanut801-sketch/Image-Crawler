@@ -15,6 +15,14 @@ struct SessionDetailView: View {
         var id: String { rawValue }
     }
 
+    enum GallerySort: String, CaseIterable, Identifiable {
+        case newest = "Newest"
+        case largestFile = "Largest file"
+        case largestDimensions = "Largest dimensions"
+
+        var id: String { rawValue }
+    }
+
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
 
@@ -33,6 +41,11 @@ struct SessionDetailView: View {
 
     @State private var isSelecting = false
     @State private var searchText = ""
+    @State private var isAdjustingGallery = false
+    @State private var minWidth = 0
+    @State private var minHeight = 0
+    @State private var minSizeKB = 0
+    @State private var gallerySort: GallerySort = .newest
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var notice: String?
@@ -85,6 +98,7 @@ struct SessionDetailView: View {
         .task { await load() }
         .onChange(of: mode) { _, _ in
             isSelecting = false
+            isAdjustingGallery = false
             selection.removeAll()
             notice = nil
         }
@@ -145,10 +159,19 @@ struct SessionDetailView: View {
                 case .images:
                     if records.isEmpty {
                         ContentUnavailableView("No images", systemImage: "photo.on.rectangle", description: Text("This crawl did not save any images."))
-                    } else if filteredRecords.isEmpty {
-                        ContentUnavailableView.search(text: searchText)
                     } else {
-                        imagesTab
+                        VStack(spacing: 0) {
+                            galleryControls
+                            if displayedRecords.isEmpty {
+                                if filteredRecords.isEmpty {
+                                    ContentUnavailableView.search(text: searchText)
+                                } else {
+                                    ContentUnavailableView("No images match the filters", systemImage: "slider.horizontal.3", description: Text("Try a smaller minimum width, height or file size."))
+                                }
+                            } else {
+                                imagesTab
+                            }
+                        }
                     }
                 case .pages:
                     if pages.isEmpty {
@@ -193,6 +216,121 @@ struct SessionDetailView: View {
         }
     }
 
+    private var displayedRecords: [ImageRecord] {
+        let items = filteredRecords.filter { record in
+            if minWidth > 0 && record.width < minWidth { return false }
+            if minHeight > 0 && record.height < minHeight { return false }
+            if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
+            return true
+        }
+        switch gallerySort {
+        case .newest:
+            return items.sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id }
+        case .largestFile:
+            return items.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
+        case .largestDimensions:
+            return items.sorted { lhs, rhs in
+                let leftArea = lhs.width * lhs.height
+                let rightArea = rhs.width * rhs.height
+                return leftArea != rightArea ? leftArea > rightArea : lhs.id > rhs.id
+            }
+        }
+    }
+
+    private var gallerySummary: String {
+        var parts: [String] = [gallerySort.rawValue]
+        if minWidth > 0 || minHeight > 0 {
+            parts.append("≥ \(minWidth)×\(minHeight)")
+        }
+        if minSizeKB > 0 {
+            parts.append("≥ \(minSizeKB) KB")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var galleryControls: some View {
+        if isAdjustingGallery {
+            filterPanel
+        } else {
+            HStack {
+                Button {
+                    withAnimation(.snappy) {
+                        isAdjustingGallery = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text(gallerySummary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter and sort")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var filterPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Filter and sort")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") {
+                    withAnimation(.snappy) {
+                        isAdjustingGallery = false
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+            }
+
+            HStack {
+                Text("Sort by")
+                Spacer()
+                Picker("Sort by", selection: $gallerySort) {
+                    ForEach(GallerySort.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+
+            Stepper(value: $minWidth, in: 0...8000, step: 100) {
+                valueRow("Min width", value: minWidth == 0 ? "Off" : "\(minWidth) px")
+            }
+            Stepper(value: $minHeight, in: 0...8000, step: 100) {
+                valueRow("Min height", value: minHeight == 0 ? "Off" : "\(minHeight) px")
+            }
+            Stepper(value: $minSizeKB, in: 0...20000, step: 50) {
+                valueRow("Min file size", value: minSizeKB == 0 ? "Off" : "\(minSizeKB) KB")
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func valueRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+    }
+
     private var filteredPages: [PageRecord] {
         let query = normalizedQuery
         guard !query.isEmpty else { return pages }
@@ -202,7 +340,7 @@ struct SessionDetailView: View {
     private var imagesTab: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(filteredRecords) { record in
+                ForEach(displayedRecords) { record in
                     Button {
                         if isSelecting {
                             toggleSelection(record.id)
