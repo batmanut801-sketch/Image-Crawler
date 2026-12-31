@@ -26,10 +26,18 @@ struct ViewerRequest: Identifiable {
 struct FavouritesView: View {
     private static let albumName = "Image Crawler Favourites"
 
+    private struct FavouriteTagCount: Identifiable {
+        let tag: String
+        let count: Int
+
+        var id: String { tag }
+    }
+
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
+    @State private var selectedTag: String?
 
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
@@ -49,26 +57,34 @@ struct FavouritesView: View {
                 } description: {
                     Text("Star an image in the full-screen viewer or from selection mode and it will show up here.")
                 }
-            } else if displayedGroups.isEmpty {
-                ContentUnavailableView {
-                    Label("No matches", systemImage: "star")
-                } description: {
-                    Text("No starred image matches “\(query)”.")
-                } actions: {
-                    Button("Clear search") {
-                        searchText = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(displayedGroups) { group in
-                            sessionCard(group)
+                VStack(spacing: 0) {
+                    if !tagCounts.isEmpty {
+                        tagFilterBar
+                    }
+                    if displayedGroups.isEmpty {
+                        ContentUnavailableView {
+                            Label("No matches", systemImage: "star")
+                        } description: {
+                            Text(query.isEmpty ? "No starred image carries the tag “\(selectedTag ?? "")”." : "No starred image matches “\(query)”.")
+                        } actions: {
+                            Button("Clear filters") {
+                                searchText = ""
+                                selectedTag = nil
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(displayedGroups) { group in
+                                    sessionCard(group)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
             }
         }
@@ -116,8 +132,58 @@ struct FavouritesView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var tagCounts: [FavouriteTagCount] {
+        var counts: [String: Int] = [:]
+        for group in groups {
+            for record in group.images {
+                for tag in group.tagsByImage[record.id] ?? [] {
+                    counts[tag, default: 0] += 1
+                }
+            }
+        }
+        return counts
+            .map { FavouriteTagCount(tag: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+    }
+
+    private var tagFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedTag = nil
+                } label: {
+                    tagChip("All favourites", isSelected: selectedTag == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(tagCounts) { item in
+                    Button {
+                        selectedTag = item.tag
+                    } label: {
+                        tagChip("\(item.tag) (\(item.count))", isSelected: selectedTag == item.tag)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private func tagChip(_ text: String, isSelected: Bool) -> some View {
+        Text(text)
+            .font(.footnote.weight(isSelected ? .semibold : .regular))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule().fill(isSelected ? Color.accentColor : Color(.tertiarySystemFill))
+            )
+    }
+
     private var displayedGroups: [FavouriteGroup] {
-        guard !query.isEmpty else { return groups }
+        guard !query.isEmpty || selectedTag != nil else { return groups }
         return groups.compactMap { group in
             let matched = group.images.filter { matches($0, in: group) }
             guard !matched.isEmpty else { return nil }
@@ -126,6 +192,10 @@ struct FavouritesView: View {
     }
 
     private func matches(_ record: ImageRecord, in group: FavouriteGroup) -> Bool {
+        if let selectedTag {
+            guard (group.tagsByImage[record.id] ?? []).contains(selectedTag) else { return false }
+        }
+        guard !query.isEmpty else { return true }
         if record.url.lowercased().contains(query) { return true }
         if record.sourcePage.lowercased().contains(query) { return true }
         if (group.tagsByImage[record.id] ?? []).contains(where: { $0.lowercased().contains(query) }) { return true }
@@ -181,6 +251,14 @@ struct FavouritesView: View {
             }
         }
         groups = found
+        if let selectedTag {
+            let stillPresent = found.contains { group in
+                group.images.contains { (group.tagsByImage[$0.id] ?? []).contains(selectedTag) }
+            }
+            if !stillPresent {
+                self.selectedTag = nil
+            }
+        }
         isLoading = false
     }
 
