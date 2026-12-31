@@ -712,15 +712,23 @@ struct SessionDetailView: View {
     }
 
     private var canContinue: Bool {
-        guard let openSession, let url = URL(string: openSession.startURL) else { return false }
-        return url.scheme == "http" || url.scheme == "https"
+        guard let openSession else { return false }
+        return openSession.startURLs.contains { url in
+            let scheme = url.scheme?.lowercased()
+            return scheme == "http" || scheme == "https"
+        }
     }
 
     private func continueCrawl() {
-        guard let openSession, let url = URL(string: openSession.startURL), url.scheme == "http" || url.scheme == "https" else { return }
+        guard let openSession else { return }
+        let urls = openSession.startURLs.filter { url in
+            let scheme = url.scheme?.lowercased()
+            return scheme == "http" || scheme == "https"
+        }
+        guard !urls.isEmpty else { return }
         let settings = openSession.settings ?? settingsStore.settings
         let name = currentName.isEmpty ? openSession.name : currentName
-        let run = CrawlRun(startURL: url, sessionName: name, settings: settings, database: openSession.database)
+        let run = CrawlRun(startURLs: urls, sessionName: name, settings: settings, database: openSession.database)
         activeRun = run
         isPresentingRun = true
         run.start()

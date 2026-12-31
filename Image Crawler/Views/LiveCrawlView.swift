@@ -44,7 +44,7 @@ struct LiveCrawlView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(run.phase.title)
                         .font(.headline)
-                    Text(run.startURL.absoluteString)
+                    Text(run.startLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

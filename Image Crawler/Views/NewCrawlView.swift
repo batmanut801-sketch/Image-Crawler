@@ -33,16 +33,15 @@ struct NewCrawlView: View {
     private var form: some View {
         Form {
             Section {
-                TextField("https://example.com", text: $urlText)
+                TextField("https://example.com\nhttps://another.example.org", text: $urlText, axis: .vertical)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onSubmit(startCrawl)
+                    .lineLimit(1...6)
             } header: {
-                Text("Start URL")
+                Text("Start URLs")
             } footer: {
-                Text("The address the crawl begins at. http and https both work.")
+                Text("One address per line. Every address is crawled into the same session with the same settings.")
             }
 
             Section("Session name") {
@@ -100,45 +99,50 @@ struct NewCrawlView: View {
         }
     }
 
-    private var normalizedText: String {
-        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return "" }
-        if trimmed.contains("://") { return trimmed }
-        return "https://" + trimmed
+    private func parseStartURLs() -> [URL]? {
+        var seen = Set<String>()
+        var urls: [URL] = []
+        for line in urlText.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed
+            guard let url = URL(string: candidate),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = url.host,
+                  !host.isEmpty else {
+                return nil
+            }
+            if seen.insert(url.absoluteString).inserted {
+                urls.append(url)
+            }
+        }
+        return urls.isEmpty ? nil : urls
     }
 
     private var defaultName: String {
-        guard let url = URL(string: normalizedText), url.scheme != nil else { return "" }
-        return url.host ?? ""
-    }
-
-    private var parsedURL: URL? {
-        let text = normalizedText
-        guard let url = URL(string: text),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
-              let host = url.host,
-              !host.isEmpty else {
-            return nil
-        }
-        return url
+        guard let urls = parseStartURLs(), let first = urls.first else { return "" }
+        let host = first.host ?? "Crawl"
+        return urls.count > 1 ? "\(host) +\(urls.count - 1)" : host
     }
 
     private func startCrawl() {
         guard !starting, run == nil else { return }
-        guard let url = parsedURL else {
-            errorMessage = "Enter a valid http or https address."
+        guard let urls = parseStartURLs() else {
+            errorMessage = "Enter at least one valid http or https address, one per line."
             return
         }
         errorMessage = nil
         starting = true
         let typedName = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sessionName = typedName.isEmpty ? (url.host ?? "Crawl") : typedName
+        let firstHost = urls[0].host ?? "Crawl"
+        let fallbackName = urls.count > 1 ? "\(firstHost) +\(urls.count - 1)" : firstHost
+        let sessionName = typedName.isEmpty ? fallbackName : typedName
         let settings = settingsStore.settings
         Task { @MainActor in
             do {
-                let session = try await SessionStore.create(name: sessionName, startURL: url.absoluteString, settings: settings)
-                let crawlRun = CrawlRun(startURL: url, sessionName: sessionName, settings: settings, database: session.database)
+                let session = try await SessionStore.create(name: sessionName, startURLs: urls, settings: settings)
+                let crawlRun = CrawlRun(startURLs: urls, sessionName: sessionName, settings: settings, database: session.database)
                 self.run = crawlRun
                 self.starting = false
                 crawlRun.start()

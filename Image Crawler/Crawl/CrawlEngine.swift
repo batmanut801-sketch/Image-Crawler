@@ -104,7 +104,7 @@ enum CrawlEngine {
     // MARK: - Entry point
 
     static func run(
-        startURL: URL,
+        startURLs: [URL],
         settings: CrawlSettings,
         database: SessionDatabase,
         onEvent: @escaping @Sendable (CrawlEvent) async -> Void
@@ -115,12 +115,19 @@ enum CrawlEngine {
         let session = makeSession(timeout: settings.requestTimeout)
         defer { session.finishTasksAndInvalidate() }
 
-        let baseHost = normalizedHost(of: startURL)
-        let pathScope = scopePrefix(for: startURL)
+        var seenStartKeys = Set<String>()
+        let starts = startURLs.filter { seenStartKeys.insert($0.absoluteString).inserted }
+        guard !starts.isEmpty else {
+            await onEvent(.finished(CrawlSummary(pagesCrawled: 0, imagesSaved: 0, cancelled: false, lastError: "No start address.")))
+            return
+        }
 
-        var seenPages: Set<String> = [startURL.absoluteString]
+        let allowedHosts = Set(starts.map { normalizedHost(of: $0) })
+        let pathScopes = starts.map { scopePrefix(for: $0) }
+
+        var seenPages = Set(starts.map { $0.absoluteString })
         var seenImages = Set<String>()
-        var pagesQueued = 1
+        var pagesQueued = starts.count
         var pagesCrawled = 0
         var imagesQueued = 0
         var imagesSaved = 0
@@ -129,12 +136,14 @@ enum CrawlEngine {
         var robotsDelaySeen: TimeInterval?
         var lastError: String?
 
-        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil)))
+        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: starts.count, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil)))
 
         await withTaskGroup(of: WorkResult.self) { group in
-            group.addTask {
-                let result = await fetchPage(url: startURL, depth: 0, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, baseHost: baseHost, pathScope: pathScope)
-                return .page(result)
+            for start in starts {
+                group.addTask {
+                    let result = await fetchPage(url: start, depth: 0, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
+                    return .page(result)
+                }
             }
 
             while let work = await group.next() {
@@ -161,7 +170,7 @@ enum CrawlEngine {
                                 pagesQueued += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
-                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, baseHost: baseHost, pathScope: pathScope)
+                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
                                     return .page(result)
                                 }
                             }
@@ -213,8 +222,8 @@ enum CrawlEngine {
         limiter: AsyncLimiter,
         robots: RobotsCache,
         pacer: HostPacer,
-        baseHost: String,
-        pathScope: String
+        allowedHosts: Set<String>,
+        pathScopes: [String]
     ) async -> PageResult {
         await limiter.acquire()
         let host = url.host ?? ""
@@ -232,7 +241,7 @@ enum CrawlEngine {
             }
         }
         await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
-        var result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, baseHost: baseHost, pathScope: pathScope)
+        var result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, allowedHosts: allowedHosts, pathScopes: pathScopes)
         result.crawlDelay = crawlDelay
         await limiter.release()
         return result
@@ -243,8 +252,8 @@ enum CrawlEngine {
         depth: Int,
         settings: CrawlSettings,
         session: URLSession,
-        baseHost: String,
-        pathScope: String
+        allowedHosts: Set<String>,
+        pathScopes: [String]
     ) async -> PageResult {
         if Task.isCancelled {
             return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
@@ -271,8 +280,8 @@ enum CrawlEngine {
                 return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
             }
             let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
-            let links = parsed.links.filter { acceptLink($0, settings: settings, baseHost: baseHost, pathScope: pathScope) }
-            let images = parsed.imageURLs.filter { acceptImage($0, settings: settings, baseHost: baseHost) }
+            let links = parsed.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
+            let images = parsed.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
             return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: parsed.title)
         } catch {
             if Task.isCancelled {
@@ -374,26 +383,26 @@ enum CrawlEngine {
 
     // MARK: - Filtering
 
-    private static func acceptLink(_ url: URL, settings: CrawlSettings, baseHost: String, pathScope: String) -> Bool {
+    private static func acceptLink(_ url: URL, settings: CrawlSettings, allowedHosts: Set<String>, pathScopes: [String]) -> Bool {
         let extensionName = url.pathExtension.lowercased()
         if !extensionName.isEmpty && skippedLinkExtensions.contains(extensionName) {
             return false
         }
-        if settings.sameHostOnly && normalizedHost(of: url) != baseHost {
+        if settings.sameHostOnly && !allowedHosts.contains(normalizedHost(of: url)) {
             return false
         }
-        if settings.stayInsideStartFolder && !url.path.hasPrefix(pathScope) {
+        if settings.stayInsideStartFolder && !pathScopes.contains(where: { url.path.hasPrefix($0) }) {
             return false
         }
         return matchesTerms(url.absoluteString.lowercased(), includes: settings.includeTerms, excludes: settings.excludeTerms)
     }
 
-    private static func acceptImage(_ url: URL, settings: CrawlSettings, baseHost: String) -> Bool {
+    private static func acceptImage(_ url: URL, settings: CrawlSettings, allowedHosts: Set<String>) -> Bool {
         let extensionName = url.pathExtension.lowercased()
         if !extensionName.isEmpty && skippedImageExtensions.contains(extensionName) {
             return false
         }
-        if !settings.allowCrossHostImages && normalizedHost(of: url) != baseHost {
+        if !settings.allowCrossHostImages && !allowedHosts.contains(normalizedHost(of: url)) {
             return false
         }
         let lowered = url.absoluteString.lowercased()
