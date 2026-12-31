@@ -49,6 +49,9 @@ struct SessionDetailView: View {
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var confirmingDelete = false
+    @State private var showingRename = false
+    @State private var renameText = ""
+    @State private var currentName = ""
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
@@ -59,7 +62,7 @@ struct SessionDetailView: View {
             Color(.systemGroupedBackground).ignoresSafeArea()
             content
         }
-        .navigationTitle(summary.name)
+        .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
         .toolbar {
@@ -71,6 +74,21 @@ struct SessionDetailView: View {
                         Image(systemName: "chart.bar")
                     }
                     .accessibilityLabel("Overview")
+                }
+            }
+            if database != nil, !isSelecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            renameText = currentName.isEmpty ? summary.name : currentName
+                            showingRename = true
+                        } label: {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Session actions")
                 }
             }
             if canContinue && !isSelecting {
@@ -131,6 +149,15 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("They will be removed from this session permanently.")
+        }
+        .alert("Rename session", isPresented: $showingRename) {
+            TextField("Session name", text: $renameText)
+            Button("Save") {
+                renameSession()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new name is saved with this session.")
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
@@ -490,10 +517,20 @@ struct SessionDetailView: View {
     private func continueCrawl() {
         guard let openSession, let url = URL(string: openSession.startURL), url.scheme == "http" || url.scheme == "https" else { return }
         let settings = openSession.settings ?? settingsStore.settings
-        let run = CrawlRun(startURL: url, sessionName: openSession.name, settings: settings, database: openSession.database)
+        let name = currentName.isEmpty ? openSession.name : currentName
+        let run = CrawlRun(startURL: url, sessionName: name, settings: settings, database: openSession.database)
         activeRun = run
         isPresentingRun = true
         run.start()
+    }
+
+    private func renameSession() {
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, let database else { return }
+        Task { @MainActor in
+            await database.setMeta("name", newName)
+            currentName = newName
+        }
     }
 
     private var orderedSelectionIDs: [Int64] {
@@ -643,6 +680,7 @@ struct SessionDetailView: View {
             let session = try await SessionStore.openExisting(id: summary.id)
             openSession = session
             database = session.database
+            currentName = session.name
             records = await session.database.records()
             pages = await session.database.pages()
         } catch {
