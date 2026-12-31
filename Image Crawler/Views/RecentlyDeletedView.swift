@@ -212,6 +212,14 @@ struct RecentlyDeletedView: View {
             }
             if !filteredRecords.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareList()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share deleted images")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
                             copyListedLinks()
@@ -694,6 +702,22 @@ struct RecentlyDeletedView: View {
                 isSelecting = false
             }
             onRestored()
+        }
+    }
+
+    private func shareList() {
+        let listed = filteredRecords
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { record in
+            let size = ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file)
+            return "\(record.url)\t\(record.sourcePage)\t\(record.width)×\(record.height)\t\(size)"
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("recently-deleted.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
