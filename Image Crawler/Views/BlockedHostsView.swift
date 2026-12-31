@@ -10,6 +10,8 @@ import SwiftUI
 import UIKit
 
 struct BlockedHostsView: View {
+    private let sessionID: String?
+    private let sessionName: String
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var inputText = ""
     @State private var searchText = ""
@@ -19,6 +21,14 @@ struct BlockedHostsView: View {
     @State private var showClearConfirmation = false
     @State private var sort: BlockedHostsSort = .newest
     @State private var withImagesOnly = false
+    @State private var sessionFilterActive: Bool
+    @State private var sessionHosts: Set<String> = []
+
+    init(sessionID: String? = nil, sessionName: String = "") {
+        self.sessionID = sessionID
+        self.sessionName = sessionName
+        _sessionFilterActive = State(initialValue: sessionID != nil)
+    }
 
     private struct BlockedHostUsage {
         var images = 0
@@ -46,7 +56,11 @@ struct BlockedHostsView: View {
     }
 
     private var filteredHosts: [String] {
-        var searched = query.isEmpty ? blockedHosts : blockedHosts.filter { $0.lowercased().contains(query) }
+        var hosts = blockedHosts
+        if sessionFilterActive {
+            hosts = hosts.filter { sessionHosts.contains($0) }
+        }
+        var searched = query.isEmpty ? hosts : hosts.filter { $0.lowercased().contains(query) }
         if withImagesOnly {
             searched = searched.filter { (usage[$0]?.images ?? 0) > 0 }
         }
@@ -67,15 +81,24 @@ struct BlockedHostsView: View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             VStack(spacing: 0) {
+                if sessionFilterActive {
+                    sessionFilterCard
+                }
                 inputField
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                 if blockedHosts.isEmpty {
                     emptyState
                 } else {
-                    searchField
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
+                    if sessionFilterActive {
+                        sessionFilterNote
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    } else {
+                        searchField
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     savedImagesToggle
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -249,6 +272,53 @@ struct BlockedHostsView: View {
         }
     }
 
+    private var sessionFilterCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(sessionName)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            HStack(spacing: 8) {
+                Text("Only blocked hosts that supplied images in this session are listed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("Clear filter") {
+                    clearSessionFilter()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var sessionFilterNote: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text("Showing only this session's blocked hosts.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func clearSessionFilter() {
+        sessionFilterActive = false
+        searchText = ""
+    }
+
     private var inputField: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
@@ -315,6 +385,9 @@ struct BlockedHostsView: View {
     }
 
     private var noMatchMessage: String {
+        if sessionFilterActive {
+            return "No blocked host supplied images in this session."
+        }
         if !trimmedSearch.isEmpty {
             return "No blocked host matches “\(trimmedSearch)”."
         }
@@ -322,7 +395,13 @@ struct BlockedHostsView: View {
     }
 
     private var noMatchButtonTitle: String {
-        withImagesOnly && trimmedSearch.isEmpty ? "Clear filter" : "Clear search"
+        if sessionFilterActive {
+            return "Show all blocked hosts"
+        }
+        if withImagesOnly && trimmedSearch.isEmpty {
+            return "Clear filter"
+        }
+        return "Clear search"
     }
 
     private var noMatchCard: some View {
@@ -331,8 +410,12 @@ struct BlockedHostsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Button(noMatchButtonTitle) {
-                searchText = ""
-                withImagesOnly = false
+                if sessionFilterActive {
+                    clearSessionFilter()
+                } else {
+                    searchText = ""
+                    withImagesOnly = false
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -409,6 +492,7 @@ struct BlockedHostsView: View {
         }
         let summaries = await SessionStore.list()
         var totals: [String: BlockedHostUsage] = [:]
+        var matchedInSession: Set<String> = []
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
@@ -428,10 +512,14 @@ struct BlockedHostsView: View {
                     current.images += matched
                     current.sessions += 1
                     totals[host] = current
+                    if summary.id == sessionID {
+                        matchedInSession.insert(host)
+                    }
                 }
             }
         }
         usage = totals
+        sessionHosts = matchedInSession
     }
 
     private func addHost() {

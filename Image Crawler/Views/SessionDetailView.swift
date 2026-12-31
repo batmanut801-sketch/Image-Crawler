@@ -292,6 +292,11 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Hosts", systemImage: "globe")
                         }
+                        NavigationLink {
+                            BlockedHostsView(sessionID: summary.id, sessionName: currentName.isEmpty ? summary.name : currentName)
+                        } label: {
+                            Label("Blocked hosts", systemImage: "shield")
+                        }
                         Button {
                             exportArchive()
                         } label: {
