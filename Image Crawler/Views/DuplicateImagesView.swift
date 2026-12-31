@@ -24,6 +24,16 @@ struct DuplicateGroup: Identifiable {
 
     var width: Int { copies.first?.record.width ?? 0 }
     var height: Int { copies.first?.record.height ?? 0 }
+    var largestByteSize: Int { copies.map { $0.record.byteSize }.max() ?? 0 }
+    var newestCreatedAt: Double { copies.map { $0.record.createdAt }.max() ?? 0 }
+}
+
+enum DuplicateSort: String, CaseIterable, Identifiable {
+    case mostCopies = "Most copies"
+    case largestFile = "Largest file"
+    case newest = "Newest"
+
+    var id: String { rawValue }
 }
 
 struct DuplicateImagesView: View {
@@ -31,6 +41,7 @@ struct DuplicateImagesView: View {
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
+    @State private var sort: DuplicateSort = .mostCopies
     @State private var copiedNotice: String?
     @State private var deleteTarget: DuplicateCopy?
     @State private var workingCopyID: String?
@@ -51,12 +62,40 @@ struct DuplicateImagesView: View {
     }
 
     private var filteredGroups: [DuplicateGroup] {
-        guard !query.isEmpty else { return groups }
-        return groups.filter { group in
-            group.copies.contains { copy in
-                copy.record.url.lowercased().contains(query)
-                    || copy.record.sourcePage.lowercased().contains(query)
-                    || copy.sessionName.lowercased().contains(query)
+        let matched: [DuplicateGroup]
+        if query.isEmpty {
+            matched = groups
+        } else {
+            matched = groups.filter { group in
+                group.copies.contains { copy in
+                    copy.record.url.lowercased().contains(query)
+                        || copy.record.sourcePage.lowercased().contains(query)
+                        || copy.sessionName.lowercased().contains(query)
+                }
+            }
+        }
+        return sorted(matched)
+    }
+
+    private func sorted(_ items: [DuplicateGroup]) -> [DuplicateGroup] {
+        switch sort {
+        case .mostCopies:
+            return items.sorted { lhs, rhs in
+                if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
+                if lhs.width != rhs.width { return lhs.width > rhs.width }
+                return lhs.hash < rhs.hash
+            }
+        case .largestFile:
+            return items.sorted { lhs, rhs in
+                if lhs.largestByteSize != rhs.largestByteSize { return lhs.largestByteSize > rhs.largestByteSize }
+                if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
+                return lhs.hash < rhs.hash
+            }
+        case .newest:
+            return items.sorted { lhs, rhs in
+                if lhs.newestCreatedAt != rhs.newestCreatedAt { return lhs.newestCreatedAt > rhs.newestCreatedAt }
+                if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
+                return lhs.hash < rhs.hash
             }
         }
     }
@@ -109,6 +148,22 @@ struct DuplicateImagesView: View {
         .navigationTitle("Duplicate images")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search duplicates")
+        .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(DuplicateSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort duplicates")
+                }
+            }
+        }
         .task { await load() }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
