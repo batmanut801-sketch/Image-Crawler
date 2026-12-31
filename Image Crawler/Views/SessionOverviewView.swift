@@ -17,6 +17,7 @@ struct SessionOverviewView: View {
     @State private var stats: SessionStats?
     @State private var topPages: [PageRecord] = []
     @State private var largestImage: ImageRecord?
+    @State private var largestDeletedImage: DeletedImageRecord?
     @State private var topTags: [SessionTagCount] = []
     @State private var favouriteCount = 0
     @State private var deletedCount = 0
@@ -24,6 +25,7 @@ struct SessionOverviewView: View {
     @State private var confirmingRestoreAllDeleted = false
     @State private var isRestoringAllDeleted = false
     @State private var viewerRequest: ViewerRequest?
+    @State private var previewDeletedTarget: DeletedImageRecord?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
@@ -50,6 +52,7 @@ struct SessionOverviewView: View {
                         formatCard(stats)
                         topTagsCard
                         largestCard
+                        largestDeletedCard
                     }
                     .padding(16)
                 }
@@ -100,6 +103,9 @@ struct SessionOverviewView: View {
         }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .fullScreenCover(item: $previewDeletedTarget) { record in
+            DeletedImagePreview(record: record, database: database)
         }
         .confirmationDialog(
             "Restore all deleted images?",
@@ -649,6 +655,53 @@ struct SessionOverviewView: View {
         }
     }
 
+    private var largestDeletedCard: some View {
+        card(title: "Largest deleted image") {
+            if let largest = largestDeletedImage {
+                Button {
+                    previewDeletedTarget = largest
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color(.tertiarySystemFill))
+                            if let image = UIImage(data: largest.thumbData) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(largest.url)
+                                .font(.footnote)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Text("\(largest.width) × \(largest.height) · \(byteText(largest.byteSize))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("Nothing deleted in this session.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func card<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
@@ -712,6 +765,7 @@ struct SessionOverviewView: View {
         let deleted = await database.deletedImages()
         deletedCount = deleted.count
         deletedBytes = deleted.reduce(0) { $0 + $1.byteSize }
+        largestDeletedImage = deleted.max { $0.byteSize < $1.byteSize }
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {

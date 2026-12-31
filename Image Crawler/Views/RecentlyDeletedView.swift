@@ -798,7 +798,7 @@ struct RecentlyDeletedView: View {
 }
 
 /// A deleted image shown full screen so it can be looked at before restoring it.
-private struct DeletedImagePreview: View {
+struct DeletedImagePreview: View {
     let record: DeletedImageRecord
     let database: SessionDatabase
 
