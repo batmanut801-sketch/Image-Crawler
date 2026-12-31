@@ -18,6 +18,7 @@ struct AllSessionsOverview {
     let crossSessionDuplicatedBytes: Int
     let notedSessionCount: Int
     let totalTags: Int
+    let blockedHostCount: Int
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
@@ -295,6 +296,20 @@ struct AllSessionsOverviewView: View {
                 Text("\(overview.totalTags)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+            }
+            if overview.blockedHostCount > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: "shield")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Blocked hosts")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(overview.blockedHostCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
             }
         }
         .padding(16)
@@ -818,6 +833,7 @@ struct AllSessionsOverviewView: View {
         let weekNewest = weekSessions.max { $0.createdAt < $1.createdAt }?.name
 
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
+        let blockedHostCount = Set(CrawlSettings.terms(from: settingsStore.settings.skipHostsText)).count
         let sortedHosts = hosts
             .map { SessionStats.HostCount(host: $0.key, imageCount: $0.value) }
             .sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.host < $1.host }
@@ -833,6 +849,7 @@ struct AllSessionsOverviewView: View {
             crossSessionDuplicatedBytes: duplicatedBytes,
             notedSessionCount: notedSessions,
             totalTags: tags.count,
+            blockedHostCount: blockedHostCount,
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
