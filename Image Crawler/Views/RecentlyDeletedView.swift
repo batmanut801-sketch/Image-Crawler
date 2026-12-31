@@ -23,8 +23,10 @@ struct RecentlyDeletedView: View {
     @State private var records: [DeletedImageRecord] = []
     @State private var isLoading = true
     @State private var workingID: Int64?
+    @State private var isRestoringAll = false
     @State private var searchText = ""
     @State private var sort: DeletedSort = .newest
+    @State private var showRestoreAllConfirmation = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -113,6 +115,14 @@ struct RecentlyDeletedView: View {
                     .accessibilityLabel("Sort deleted images")
                 }
             }
+            if !records.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Restore all") {
+                        showRestoreAllConfirmation = true
+                    }
+                    .disabled(workingID != nil || isRestoringAll)
+                }
+            }
             if !filteredRecords.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
@@ -121,7 +131,26 @@ struct RecentlyDeletedView: View {
                 }
             }
         }
+        .confirmationDialog(
+            "Restore all deleted images?",
+            isPresented: $showRestoreAllConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Restore all") {
+                restoreAll()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(restoreAllMessage)
+        }
         .task { await load() }
+    }
+
+    private var restoreAllMessage: String {
+        let count = records.count
+        return count == 1
+            ? "Restores 1 image back into this session's gallery."
+            : "Restores \(count) images back into this session's gallery."
     }
 
     private var searchField: some View {
@@ -182,7 +211,7 @@ struct RecentlyDeletedView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .disabled(workingID != nil)
+            .disabled(workingID != nil || isRestoringAll)
         }
         .padding(.vertical, 2)
     }
@@ -216,6 +245,22 @@ struct RecentlyDeletedView: View {
             await database.restoreDeletedImage(id: record.id)
             records = await database.deletedImages()
             workingID = nil
+            onRestored()
+        }
+    }
+
+    private func restoreAll() {
+        guard workingID == nil, !isRestoringAll else { return }
+        let ids = records.map { $0.id }
+        guard !ids.isEmpty else { return }
+        isRestoringAll = true
+        Task { @MainActor in
+            for id in ids {
+                await database.restoreDeletedImage(id: id)
+            }
+            records = await database.deletedImages()
+            isRestoringAll = false
+            searchText = ""
             onRestored()
         }
     }
