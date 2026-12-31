@@ -232,12 +232,14 @@ actor SessionDatabase {
     func searchImages(query: String) -> [ImageRecord] {
         guard let handle else { return [] }
         let pattern = "%\(SessionDatabase.likeEscaped(query))%"
+        let tagPattern = "%\(SessionDatabase.likeEscaped(query.lowercased()))%"
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE url LIKE ? ESCAPE '\\' OR IFNULL(source_page, '') LIKE ? ESCAPE '\\' ORDER BY id ASC;"
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE url LIKE ? ESCAPE '\\' OR IFNULL(source_page, '') LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM image_tags t WHERE t.image_id = images.id AND t.tag LIKE ? ESCAPE '\\') ORDER BY id ASC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         sqlite3_bind_text(statement, 1, pattern, -1, sqliteTransient)
         sqlite3_bind_text(statement, 2, pattern, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 3, tagPattern, -1, sqliteTransient)
         var result: [ImageRecord] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             let id = sqlite3_column_int64(statement, 0)

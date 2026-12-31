@@ -35,7 +35,7 @@ struct GlobalSearchView: View {
         }
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images and pages")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images, tags and pages")
         .task(id: searchText) {
             await runSearch()
         }
@@ -47,7 +47,7 @@ struct GlobalSearchView: View {
             ContentUnavailableView {
                 Label("Search all sessions", systemImage: "magnifyingglass")
             } description: {
-                Text("Find images by their address or source page, and pages by their title or address.")
+                Text("Find images by their address, source page or tags, and pages by their title or address.")
             }
         } else if isSearching && results.isEmpty {
             ProgressView()
