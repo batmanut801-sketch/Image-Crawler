@@ -126,6 +126,7 @@ struct SessionDetailView: View {
     @State private var pageSort: PageSort = .depth
     @State private var pendingPageDeletion: PageRecord?
     @State private var confirmingPageDelete = false
+    @State private var confirmingClearFailedPages = false
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var confirmingDelete = false
@@ -206,6 +207,11 @@ struct SessionDetailView: View {
                                 retryFailedPages()
                             } label: {
                                 Label("Retry failed pages", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            Button(role: .destructive) {
+                                confirmingClearFailedPages = true
+                            } label: {
+                                Label("Clear failed pages", systemImage: "trash")
                             }
                         }
                         Button {
@@ -352,6 +358,18 @@ struct SessionDetailView: View {
             }
         } message: {
             Text("Its row will be removed from this session. Its images stay in the session.")
+        }
+        .confirmationDialog(
+            failedPageCount == 1 ? "Clear 1 failed page?" : "Clear \(failedPageCount) failed pages?",
+            isPresented: $confirmingClearFailedPages,
+            titleVisibility: .visible
+        ) {
+            Button("Clear", role: .destructive) {
+                clearFailedPages()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their rows will be removed from this session. Their images stay in the session.")
         }
         .alert("Rename session", isPresented: $showingRename) {
             TextField("Session name", text: $renameText)
@@ -1229,6 +1247,10 @@ struct SessionDetailView: View {
         pages.contains { $0.status == 0 || $0.status >= 400 }
     }
 
+    private var failedPageCount: Int {
+        pages.filter { $0.status == 0 || $0.status >= 400 }.count
+    }
+
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
     }
@@ -1621,6 +1643,17 @@ struct SessionDetailView: View {
             await database.deletePage(url: page.url)
             pages = await database.pages()
             records = await database.records()
+        }
+    }
+
+    private func clearFailedPages() {
+        guard let database else { return }
+        Task { @MainActor in
+            _ = await database.deleteFailedPages()
+            pages = await database.pages()
+            if let host = pageHostFilter, !pageHostCounts.contains(where: { $0.host == host }) {
+                pageHostFilter = nil
+            }
         }
     }
 

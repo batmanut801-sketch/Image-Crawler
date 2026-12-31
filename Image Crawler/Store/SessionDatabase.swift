@@ -485,6 +485,18 @@ actor SessionDatabase {
         sqlite3_step(statement)
     }
 
+    /// Removes every page recorded with an HTTP error or with no response at all,
+    /// returning how many rows were removed. Their images stay in the session.
+    func deleteFailedPages() -> Int {
+        guard let handle else { return 0 }
+        var statement: OpaquePointer?
+        let sql = "DELETE FROM pages WHERE status = 0 OR status >= 400;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_DONE else { return 0 }
+        return Int(sqlite3_changes(handle))
+    }
+
     func recordPage(url: String, depth: Int, status: Int, imagesFound: Int, title: String? = nil) {
         guard let handle else { return }
         var statement: OpaquePointer?
