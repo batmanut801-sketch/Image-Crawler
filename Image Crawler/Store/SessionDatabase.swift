@@ -456,20 +456,7 @@ actor SessionDatabase {
             SessionStats.DepthRow(depth: depth, pageCount: depthPages[depth] ?? 0, imageCount: depthImages[depth] ?? 0)
         }
 
-        var hostCounts: [String: Int] = [:]
-        var hostsStatement: OpaquePointer?
-        if sqlite3_prepare_v2(handle, "SELECT url FROM images;", -1, &hostsStatement, nil) == SQLITE_OK,
-           let statement = hostsStatement {
-            defer { sqlite3_finalize(statement) }
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let urlString = SessionDatabase.columnText(statement, 0),
-                      let host = URL(string: urlString)?.host?.lowercased(),
-                      !host.isEmpty else { continue }
-                let normalized = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                hostCounts[normalized, default: 0] += 1
-            }
-        }
-        let topHosts = hostCounts
+        let topHosts = hostCounts()
             .map { SessionStats.HostCount(host: $0.key, imageCount: $0.value) }
             .sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.host < $1.host }
             .prefix(5)
@@ -487,6 +474,25 @@ actor SessionDatabase {
             depthRows: depthRows,
             topHosts: Array(topHosts)
         )
+    }
+
+    /// Every image host in the session with how many images came from it.
+    func hostCounts() -> [String: Int] {
+        guard let handle else { return [:] }
+        var counts: [String: Int] = [:]
+        var hostsStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT url FROM images;", -1, &hostsStatement, nil) == SQLITE_OK,
+           let statement = hostsStatement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let urlString = SessionDatabase.columnText(statement, 0),
+                      let host = URL(string: urlString)?.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let normalized = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                counts[normalized, default: 0] += 1
+            }
+        }
+        return counts
     }
 
     // MARK: - Lifecycle

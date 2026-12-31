@@ -115,6 +115,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Favourites")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllSessionsOverviewView()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                }
+                .accessibilityLabel("All sessions overview")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {
