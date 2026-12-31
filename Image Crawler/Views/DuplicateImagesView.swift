@@ -52,6 +52,7 @@ struct DuplicateImagesView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var deleteTarget: DuplicateCopy?
+    @State private var openSessionSummary: SessionSummary?
     @State private var workingCopyID: String?
 
     private var deleteDialogBinding: Binding<Bool> {
@@ -227,6 +228,9 @@ struct DuplicateImagesView: View {
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
+        .navigationDestination(item: $openSessionSummary) { summary in
+            SessionDetailView(summary: summary)
+        }
         .confirmationDialog(
             "Delete this copy?",
             isPresented: deleteDialogBinding,
@@ -341,6 +345,11 @@ struct DuplicateImagesView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        Button {
+                            openSession(copy)
+                        } label: {
+                            Label("Open session", systemImage: "folder")
+                        }
                         Button(role: .destructive) {
                             deleteTarget = copy
                         } label: {
@@ -428,6 +437,11 @@ struct DuplicateImagesView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func openSession(_ copy: DuplicateCopy) {
+        guard let summary = sessions.first(where: { $0.id == copy.sessionID }) else { return }
+        openSessionSummary = summary
     }
 
     private func open(_ copy: DuplicateCopy, in group: DuplicateGroup) {
