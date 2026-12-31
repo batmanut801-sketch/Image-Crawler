@@ -55,7 +55,10 @@ struct SessionsView: View {
         }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
-            $0.name.lowercased().contains(query) || $0.noteText.lowercased().contains(query)
+            $0.name.lowercased().contains(query)
+                || $0.noteText.lowercased().contains(query)
+                || $0.startURL.lowercased().contains(query)
+                || $0.host.lowercased().contains(query)
         }
     }
 
