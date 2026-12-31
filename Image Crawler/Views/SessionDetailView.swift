@@ -94,6 +94,7 @@ struct SessionDetailView: View {
     @State private var minSizeKB = 0
     @State private var favouritesOnly = false
     @State private var thumbnailSize: ThumbnailSize = .medium
+    @State private var pinchColumnWidth: CGFloat?
     @State private var gallerySort: GallerySort = .newest
     @State private var tagFilter: TagFilterOption = .all
     @State private var tagsByImage: [Int64: [String]] = [:]
@@ -120,7 +121,13 @@ struct SessionDetailView: View {
     @State private var sharePayload: SharePayload?
 
     private var gridColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
+        [GridItem(.adaptive(minimum: pinchColumnWidth ?? thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
+    }
+
+    private func nearestThumbnailSize(to width: CGFloat) -> ThumbnailSize {
+        ThumbnailSize.allCases.min { lhs, rhs in
+            abs(lhs.minimumWidth - width) < abs(rhs.minimumWidth - width)
+        } ?? .medium
     }
 
     var body: some View {
@@ -770,6 +777,18 @@ struct SessionDetailView: View {
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 12)
+            .gesture(
+                MagnificationGesture()
+                    .onChanged { value in
+                        let proposed = thumbnailSize.minimumWidth * value
+                        pinchColumnWidth = min(max(proposed, ThumbnailSize.small.minimumWidth), ThumbnailSize.large.minimumWidth)
+                    }
+                    .onEnded { value in
+                        let proposed = thumbnailSize.minimumWidth * value
+                        thumbnailSize = nearestThumbnailSize(to: proposed)
+                        pinchColumnWidth = nil
+                    }
+            )
         }
     }
 
