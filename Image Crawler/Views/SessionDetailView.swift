@@ -138,6 +138,7 @@ struct SessionDetailView: View {
     @State private var sessionNote = ""
     @State private var showingRecentlyDeleted = false
     @State private var showingTags = false
+    @State private var showingHosts = false
     @State private var showingNewCrawl = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
@@ -242,8 +243,8 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Tags", systemImage: "tag")
                         }
-                        NavigationLink {
-                            SessionHostsView(summary: summary, database: database)
+                        Button {
+                            showingHosts = true
                         } label: {
                             Label("Hosts", systemImage: "globe")
                         }
@@ -332,6 +333,13 @@ struct SessionDetailView: View {
                     Task { await reloadTags() }
                 }, onOpenTag: { tag in
                     openGallery(tag: tag)
+                })
+            }
+        }
+        .navigationDestination(isPresented: $showingHosts) {
+            if let database {
+                SessionHostsView(summary: summary, database: database, onOpenHost: { host in
+                    openPages(host: host)
                 })
             }
         }
@@ -632,6 +640,13 @@ struct SessionDetailView: View {
         isAdjustingGallery = false
         tagFilter = .tag(tag)
         showingTags = false
+    }
+
+    private func openPages(host: String) {
+        mode = .pages
+        isAdjustingPages = false
+        pageHostFilter = host
+        showingHosts = false
     }
 
     private var imageHostCounts: [ImageHostCount] {

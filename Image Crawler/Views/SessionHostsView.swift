@@ -26,6 +26,7 @@ struct SessionHostsView: View {
 
     let summary: SessionSummary
     let database: SessionDatabase
+    var onOpenHost: ((String) -> Void)? = nil
 
     @State private var hosts: [HostCount] = []
     @State private var totalImages = 0
@@ -220,12 +221,46 @@ struct SessionHostsView: View {
             let shown = filteredHosts
             let maxCount = shown.map { barValue(for: $0) }.max() ?? 1
             ForEach(shown) { item in
-                HostBarRow(
-                    host: item.host,
-                    count: barValue(for: item),
-                    maxCount: max(maxCount, 1),
-                    valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))"
-                )
+                hostRow(item, maxCount: maxCount)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    @ViewBuilder
+    private func hostRow(_ item: HostCount, maxCount: Int) -> some View {
+        let row = HostBarRow(
+            host: item.host,
+            count: barValue(for: item),
+            maxCount: max(maxCount, 1),
+            valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))"
+        )
+        if let onOpenHost {
+            Button {
+                onOpenHost(item.host)
+            } label: {
+                HStack(spacing: 8) {
+                    row
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show pages on \(item.host)")
+            .accessibilityHint("Opens this session's pages filtered to this host")
+            .contextMenu {
+                Button {
+                    copyHost(item.host)
+                } label: {
+                    Label("Copy host", systemImage: "doc.on.doc")
+                }
+            }
+        } else {
+            row
                 .contentShape(Rectangle())
                 .contextMenu {
                     Button {
@@ -234,11 +269,7 @@ struct SessionHostsView: View {
                         Label("Copy host", systemImage: "doc.on.doc")
                     }
                 }
-            }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardBackground)
     }
 
     private var emptyState: some View {
