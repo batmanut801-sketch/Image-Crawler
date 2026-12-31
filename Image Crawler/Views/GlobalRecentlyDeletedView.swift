@@ -292,7 +292,7 @@ struct GlobalRecentlyDeletedView: View {
                     Text(group.sessionName)
                         .font(.headline)
                         .lineLimit(1)
-                    Text(group.records.count == 1 ? "1 deleted" : "\(group.records.count) deleted")
+                    Text("\(group.records.count == 1 ? "1 deleted" : "\(group.records.count) deleted") · \(ByteCountFormatter.string(fromByteCount: Int64(group.records.reduce(0) { $0 + $1.byteSize }), countStyle: .file))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
