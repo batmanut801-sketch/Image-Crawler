@@ -11,6 +11,7 @@ import Photos
 struct FavouriteGroup: Identifiable {
     let summary: SessionSummary
     let images: [ImageRecord]
+    let tagsByImage: [Int64: [String]]
 
     var id: String { summary.id }
 }
@@ -28,6 +29,7 @@ struct FavouritesView: View {
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+    @State private var searchText = ""
 
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
@@ -47,10 +49,21 @@ struct FavouritesView: View {
                 } description: {
                     Text("Star an image in the full-screen viewer or from selection mode and it will show up here.")
                 }
+            } else if displayedGroups.isEmpty {
+                ContentUnavailableView {
+                    Label("No matches", systemImage: "star")
+                } description: {
+                    Text("No starred image matches “\(query)”.")
+                } actions: {
+                    Button("Clear search") {
+                        searchText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        ForEach(groups) { group in
+                        ForEach(displayedGroups) { group in
                             sessionCard(group)
                         }
                     }
@@ -61,6 +74,7 @@ struct FavouritesView: View {
         }
         .navigationTitle("Favourites")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
         .toolbar {
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -96,6 +110,26 @@ struct FavouritesView: View {
         }) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
+    }
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var displayedGroups: [FavouriteGroup] {
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let matched = group.images.filter { matches($0, in: group) }
+            guard !matched.isEmpty else { return nil }
+            return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+        }
+    }
+
+    private func matches(_ record: ImageRecord, in group: FavouriteGroup) -> Bool {
+        if record.url.lowercased().contains(query) { return true }
+        if record.sourcePage.lowercased().contains(query) { return true }
+        if (group.tagsByImage[record.id] ?? []).contains(where: { $0.lowercased().contains(query) }) { return true }
+        return false
     }
 
     private func sessionCard(_ group: FavouriteGroup) -> some View {
@@ -140,9 +174,10 @@ struct FavouritesView: View {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let starred = await database.favouriteImages()
+            let tagsByImage = await database.allImageTags()
             await database.close()
             if !starred.isEmpty {
-                found.append(FavouriteGroup(summary: summary, images: starred))
+                found.append(FavouriteGroup(summary: summary, images: starred, tagsByImage: tagsByImage))
             }
         }
         groups = found
