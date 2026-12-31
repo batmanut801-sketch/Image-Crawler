@@ -11,6 +11,7 @@ struct SessionsView: View {
         case oldest = "Oldest first"
         case name = "Name A–Z"
         case mostImages = "Most images"
+        case largestStorage = "Largest storage"
 
         var id: String { rawValue }
     }
@@ -57,6 +58,8 @@ struct SessionsView: View {
             ordered = sessions.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         case .mostImages:
             ordered = sessions.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
+        case .largestStorage:
+            ordered = sessions.sorted { $0.storageBytes != $1.storageBytes ? $0.storageBytes > $1.storageBytes : $0.createdAt > $1.createdAt }
         }
         return ordered.filter { $0.pinned } + ordered.filter { !$0.pinned }
     }
