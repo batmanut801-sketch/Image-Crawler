@@ -29,6 +29,7 @@ struct SessionsView: View {
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
     @State private var searchText = ""
+    @State private var notedOnly = false
     @State private var compareBase: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
@@ -42,8 +43,9 @@ struct SessionsView: View {
 
     private var filteredSessions: [SessionSummary] {
         let ordered = sortedSessions
-        guard !query.isEmpty else { return ordered }
-        return ordered.filter { $0.name.lowercased().contains(query) }
+        let noted = notedOnly ? ordered.filter { $0.hasNote } : ordered
+        guard !query.isEmpty else { return noted }
+        return noted.filter { $0.name.lowercased().contains(query) }
     }
 
     private var allSelected: Bool {
@@ -91,14 +93,33 @@ struct SessionsView: View {
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
                 ContentUnavailableView {
-                    Label("No matches", systemImage: "magnifyingglass")
+                    Label("No matches", systemImage: query.isEmpty ? "note.text" : "magnifyingglass")
                 } description: {
-                    Text("No crawl name matches “\(query)”.")
-                } actions: {
-                    Button("Clear search") {
-                        searchText = ""
+                    if !query.isEmpty {
+                        Text(notedOnly ? "No noted crawl name matches “\(query)”." : "No crawl name matches “\(query)”.")
+                    } else {
+                        Text("No session carries a note.")
                     }
-                    .buttonStyle(.borderedProminent)
+                } actions: {
+                    if !query.isEmpty {
+                        Button("Clear search") {
+                            searchText = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    if notedOnly {
+                        if query.isEmpty {
+                            Button("Show all sessions") {
+                                notedOnly = false
+                            }
+                            .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("Show all sessions") {
+                                notedOnly = false
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -240,6 +261,14 @@ struct SessionsView: View {
                         Button("Edit") {
                             isEditingList = true
                         }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            notedOnly.toggle()
+                        } label: {
+                            Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        }
+                        .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
