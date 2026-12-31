@@ -832,7 +832,7 @@ struct SessionDetailView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button(allSelected ? "Clear" : "Select All") {
                     if allSelected {
                         selection.removeAll()
@@ -843,6 +843,23 @@ struct SessionDetailView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(isWorking)
+
+                if filtersActive && !displayedRecords.isEmpty {
+                    Button(allShownSelected ? "Clear Shown" : "Select Shown") {
+                        if allShownSelected {
+                            for record in displayedRecords {
+                                selection.remove(record.id)
+                            }
+                        } else {
+                            for record in displayedRecords {
+                                selection.insert(record.id)
+                            }
+                        }
+                        notice = nil
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(isWorking)
+                }
 
                 Spacer(minLength: 4)
 
@@ -966,6 +983,14 @@ struct SessionDetailView: View {
 
     private var allSelected: Bool {
         !records.isEmpty && selection.count == records.count
+    }
+
+    private var filtersActive: Bool {
+        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+    }
+
+    private var allShownSelected: Bool {
+        !displayedRecords.isEmpty && displayedRecords.allSatisfy { selection.contains($0.id) }
     }
 
     private var currentSessionSettings: CrawlSettings {
