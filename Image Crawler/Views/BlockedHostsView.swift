@@ -15,6 +15,12 @@ struct BlockedHostsView: View {
     @State private var searchText = ""
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var usage: [String: BlockedHostUsage] = [:]
+
+    private struct BlockedHostUsage {
+        var images = 0
+        var sessions = 0
+    }
 
     private var blockedHosts: [String] {
         var seen: Set<String> = []
@@ -106,6 +112,9 @@ struct BlockedHostsView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .task {
+            await loadUsage()
         }
     }
 
@@ -218,10 +227,15 @@ struct BlockedHostsView: View {
 
     private func row(_ host: String) -> some View {
         HStack(spacing: 12) {
-            Text(host)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(usageText(for: host))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer(minLength: 8)
             Button("Unblock") {
                 unblock(host)
@@ -231,6 +245,48 @@ struct BlockedHostsView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
+    }
+
+    private func usageText(for host: String) -> String {
+        guard let entry = usage[host], entry.images > 0 else {
+            return "No saved images yet"
+        }
+        let images = "\(entry.images) \(entry.images == 1 ? "image" : "images")"
+        let sessions = "\(entry.sessions) \(entry.sessions == 1 ? "session" : "sessions")"
+        return "\(images) across \(sessions)"
+    }
+
+    private func loadUsage() async {
+        let blocked = blockedHosts
+        guard !blocked.isEmpty else {
+            usage = [:]
+            return
+        }
+        let summaries = await SessionStore.list()
+        var totals: [String: BlockedHostUsage] = [:]
+        for summary in summaries {
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let sessionHosts = await database.hostCounts()
+            await database.close()
+            for host in blocked {
+                let target = host.lowercased()
+                let blockedName = target.hasPrefix("www.") ? String(target.dropFirst(4)) : target
+                guard !blockedName.isEmpty else { continue }
+                let matched = sessionHosts.reduce(0) { partial, entry in
+                    let name = entry.key.lowercased()
+                    let matches = name == blockedName || name.hasSuffix("." + blockedName)
+                    return partial + (matches ? entry.value : 0)
+                }
+                if matched > 0 {
+                    var current = totals[host] ?? BlockedHostUsage()
+                    current.images += matched
+                    current.sessions += 1
+                    totals[host] = current
+                }
+            }
+        }
+        usage = totals
     }
 
     private func addHost() {
