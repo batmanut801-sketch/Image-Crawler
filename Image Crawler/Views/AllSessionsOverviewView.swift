@@ -12,6 +12,7 @@ struct AllSessionsOverview {
     let totalImages: Int
     let totalBytes: Int
     let duplicatesSkipped: Int
+    let totalFavourites: Int
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
@@ -152,6 +153,18 @@ struct AllSessionsOverviewView: View {
                 statColumn(title: "Storage", value: byteText(overview.totalBytes))
             }
             Divider()
+            HStack(spacing: 8) {
+                Image(systemName: "star")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Favourites")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(overview.totalFavourites)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
             HStack(spacing: 8) {
                 Image(systemName: "square.on.square")
                     .font(.subheadline)
@@ -354,6 +367,7 @@ struct AllSessionsOverviewView: View {
         var duplicates = 0
         var hosts: [String: Int] = [:]
         var favourites: [String: Int] = [:]
+        var totalFavourites = 0
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -366,6 +380,7 @@ struct AllSessionsOverviewView: View {
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
             favourites[summary.id] = sessionFavourites
+            totalFavourites += sessionFavourites
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
             }
@@ -382,6 +397,7 @@ struct AllSessionsOverviewView: View {
             totalImages: totalImages,
             totalBytes: totalBytes,
             duplicatesSkipped: duplicates,
+            totalFavourites: totalFavourites,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             topHosts: Array(topHosts)
