@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Photos
 
 struct FavouriteGroup: Identifiable {
     let summary: SessionSummary
@@ -22,9 +23,15 @@ struct ViewerRequest: Identifiable {
 }
 
 struct FavouritesView: View {
+    private static let albumName = "Image Crawler Favourites"
+
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+
+    @State private var isSavingToAlbum = false
+    @State private var albumMessage = ""
+    @State private var showingAlbumAlert = false
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -53,6 +60,24 @@ struct FavouritesView: View {
         }
         .navigationTitle("Favourites")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSavingToAlbum {
+                        ProgressView()
+                    } else {
+                        Button("Save to album") {
+                            saveToAlbum()
+                        }
+                    }
+                }
+            }
+        }
+        .alert("Save to album", isPresented: $showingAlbumAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(albumMessage)
+        }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
@@ -110,5 +135,126 @@ struct FavouritesView: View {
         }
         groups = found
         isLoading = false
+    }
+
+    // MARK: - Save to Photos album
+
+    private func saveToAlbum() {
+        guard !groups.isEmpty, !isSavingToAlbum else { return }
+        let currentGroups = groups
+        isSavingToAlbum = true
+        Task { @MainActor in
+            let status = await requestPhotoAccess()
+            guard status == .authorized || status == .limited else {
+                isSavingToAlbum = false
+                albumMessage = "Photos access is off. Allow it in Settings to save favourites to an album."
+                showingAlbumAlert = true
+                return
+            }
+
+            var payloads: [Data] = []
+            for group in currentGroups {
+                let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                for record in group.images {
+                    if let data = await database.imageData(id: record.id) {
+                        payloads.append(data)
+                    }
+                }
+                await database.close()
+            }
+            guard !payloads.isEmpty else {
+                isSavingToAlbum = false
+                albumMessage = "Could not load the starred images."
+                showingAlbumAlert = true
+                return
+            }
+
+            do {
+                let saved = try await saveToAlbum(payloads: payloads)
+                albumMessage = "Saved \(saved) \(saved == 1 ? "image" : "images") to the album \(FavouritesView.albumName)."
+            } catch {
+                albumMessage = "Could not save to the album: \(error.localizedDescription)"
+            }
+            isSavingToAlbum = false
+            showingAlbumAlert = true
+        }
+    }
+
+    private func requestPhotoAccess() async -> PHAuthorizationStatus {
+        await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    private func saveToAlbum(payloads: [Data]) async throws -> Int {
+        let albumID = try await albumIdentifier()
+        guard let collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject else {
+            return 0
+        }
+        var added = 0
+        let albumName = FavouritesView.albumName
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                guard let albumRequest = PHAssetCollectionChangeRequest(for: collection) else { return }
+                var placeholders: [PHObjectPlaceholder] = []
+                for data in payloads {
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: .photo, data: data, options: nil)
+                    if let placeholder = request.placeholderForCreatedAsset {
+                        placeholders.append(placeholder)
+                    }
+                }
+                added = placeholders.count
+                albumRequest.addAssets(placeholders as NSArray)
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 1, userInfo: [NSLocalizedDescriptionKey: "The photo library refused the images for \(albumName)."])
+                    continuation.resume(throwing: failure)
+                }
+            })
+        }
+        return added
+    }
+
+    private func albumIdentifier() async throws -> String {
+        if let existing = findAlbum()?.localIdentifier {
+            return existing
+        }
+        var createdID: String?
+        let albumName = FavouritesView.albumName
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
+                createdID = request.placeholderForCreatedAssetCollection.localIdentifier
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not create the album \(albumName)."])
+                    continuation.resume(throwing: failure)
+                }
+            })
+        }
+        guard let createdID else {
+            throw NSError(domain: "ImageCrawler", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not create the album."])
+        }
+        return createdID
+    }
+
+    private func findAlbum() -> PHAssetCollection? {
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        var found: PHAssetCollection?
+        collections.enumerateObjects { collection, _, stop in
+            if collection.localizedTitle == FavouritesView.albumName {
+                found = collection
+                stop.pointee = true
+            }
+        }
+        return found
     }
 }

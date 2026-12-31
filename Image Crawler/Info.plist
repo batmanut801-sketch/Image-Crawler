@@ -26,6 +26,8 @@
 	</dict>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Image Crawler saves crawled images you choose into your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Image Crawler finds its favourites album in your photo library so starred images can be saved into it.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations~ipad</key>
