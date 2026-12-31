@@ -57,6 +57,13 @@ struct SessionDetailView: View {
         var id: String { host }
     }
 
+    private struct ImageFormatCount: Identifiable {
+        let format: String
+        let count: Int
+
+        var id: String { format }
+    }
+
     enum ThumbnailSize: String, CaseIterable, Identifiable {
         case small = "Small"
         case medium = "Medium"
@@ -114,6 +121,8 @@ struct SessionDetailView: View {
     @State private var gallerySort: GallerySort = .newest
     @State private var tagFilter: TagFilterOption = .all
     @State private var imageHostFilter: String?
+    @State private var imageFormatFilter: String?
+    @State private var formatsByImage: [Int64: String] = [:]
     @State private var tagsByImage: [Int64: [String]] = [:]
     @State private var availableTags: [String] = []
     @State private var showingSelectionTagPrompt = false
@@ -580,6 +589,9 @@ struct SessionDetailView: View {
             if let imageHostFilter {
                 guard SessionDetailView.host(of: record.url) == imageHostFilter else { return false }
             }
+            if let imageFormatFilter {
+                guard (formatsByImage[record.id] ?? "Other") == imageFormatFilter else { return false }
+            }
             return true
         }
         switch gallerySort {
@@ -618,11 +630,14 @@ struct SessionDetailView: View {
         if let imageHostFilter {
             parts.append(imageHostFilter)
         }
+        if let imageFormatFilter {
+            parts.append(imageFormatFilter)
+        }
         return parts.joined(separator: " · ")
     }
 
     private var hasGalleryFiltersToClear: Bool {
-        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || imageFormatFilter != nil || minWidth > 0 || minHeight > 0 || minSizeKB > 0
     }
 
     private func clearGalleryFilters() {
@@ -630,6 +645,7 @@ struct SessionDetailView: View {
         favouritesOnly = false
         tagFilter = .all
         imageHostFilter = nil
+        imageFormatFilter = nil
         minWidth = 0
         minHeight = 0
         minSizeKB = 0
@@ -658,6 +674,16 @@ struct SessionDetailView: View {
         return counts
             .map { ImageHostCount(host: $0.key, count: $0.value) }
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
+    }
+
+    private var imageFormatCounts: [ImageFormatCount] {
+        var counts: [String: Int] = [:]
+        for record in records {
+            counts[formatsByImage[record.id] ?? "Other", default: 0] += 1
+        }
+        return counts
+            .map { ImageFormatCount(format: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.format < $1.format }
     }
 
     private var tagCounts: [String: Int] {
@@ -711,6 +737,16 @@ struct SessionDetailView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear host filter")
+                }
+                if imageFormatFilter != nil {
+                    Button {
+                        imageFormatFilter = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear format filter")
                 }
                 Spacer(minLength: 0)
             }
@@ -780,6 +816,20 @@ struct SessionDetailView: View {
                         Text("All hosts").tag(String?.none)
                         ForEach(imageHostCounts) { item in
                             Text("\(item.host) (\(item.count))").tag(String?.some(item.host))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+
+            if !imageFormatCounts.isEmpty {
+                HStack {
+                    Text("Format")
+                    Spacer()
+                    Picker("Format", selection: $imageFormatFilter) {
+                        Text("All formats").tag(String?.none)
+                        ForEach(imageFormatCounts) { item in
+                            Text("\(item.format) (\(item.count))").tag(String?.some(item.format))
                         }
                     }
                     .pickerStyle(.menu)
@@ -1269,7 +1319,7 @@ struct SessionDetailView: View {
     }
 
     private var filtersActive: Bool {
-        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || imageHostFilter != nil
+        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || imageHostFilter != nil || imageFormatFilter != nil
     }
 
     private var allShownSelected: Bool {
@@ -1391,6 +1441,10 @@ struct SessionDetailView: View {
         guard let database else { return }
         records = await database.records()
         pages = await database.pages()
+        formatsByImage = await database.imageFormats()
+        if let imageFormatFilter, !formatsByImage.values.contains(imageFormatFilter) {
+            self.imageFormatFilter = nil
+        }
         await reloadTags()
     }
 
@@ -1828,6 +1882,7 @@ struct SessionDetailView: View {
             currentName = session.name
             records = await session.database.records()
             pages = await session.database.pages()
+            formatsByImage = await session.database.imageFormats()
             tagsByImage = await session.database.allImageTags()
             availableTags = await session.database.allTags()
             sessionNote = (await session.database.meta("note")) ?? ""

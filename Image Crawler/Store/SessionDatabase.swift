@@ -581,20 +581,8 @@ actor SessionDatabase {
            let statement = formatStatement {
             defer { sqlite3_finalize(statement) }
             while sqlite3_step(statement) == SQLITE_ROW {
-                let mime = (SessionDatabase.columnText(statement, 0) ?? "").lowercased()
+                let label = SessionDatabase.formatLabel(forMime: SessionDatabase.columnText(statement, 0) ?? "")
                 let count = Int(sqlite3_column_int64(statement, 1))
-                let label: String
-                if mime.contains("jpeg") || mime.contains("jpg") {
-                    label = "JPEG"
-                } else if mime.contains("png") {
-                    label = "PNG"
-                } else if mime.contains("gif") {
-                    label = "GIF"
-                } else if mime.contains("webp") {
-                    label = "WebP"
-                } else {
-                    label = "Other"
-                }
                 formatTotals[label, default: 0] += count
             }
         }
@@ -763,6 +751,36 @@ actor SessionDatabase {
             }
         }
         return result
+    }
+
+    /// The display label of each image's format, keyed by image id.
+    func imageFormats() -> [Int64: String] {
+        guard let handle else { return [:] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT id, IFNULL(mime, '') FROM images ORDER BY id ASC;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var result: [Int64: String] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let imageID = sqlite3_column_int64(statement, 0)
+            let mime = SessionDatabase.columnText(statement, 1) ?? ""
+            result[imageID] = SessionDatabase.formatLabel(forMime: mime)
+        }
+        return result
+    }
+
+    private static func formatLabel(forMime raw: String) -> String {
+        let mime = raw.lowercased()
+        if mime.contains("jpeg") || mime.contains("jpg") {
+            return "JPEG"
+        } else if mime.contains("png") {
+            return "PNG"
+        } else if mime.contains("gif") {
+            return "GIF"
+        } else if mime.contains("webp") {
+            return "WebP"
+        }
+        return "Other"
     }
 
     /// The metadata of every saved image, in id order, for building an export archive.
