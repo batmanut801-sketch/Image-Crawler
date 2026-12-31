@@ -11,11 +11,13 @@ import UIKit
 struct SessionNoteEntry: Identifiable {
     let summary: SessionSummary
     let note: String
+    var pinned: Bool = false
 
     var id: String { summary.id }
 }
 
 struct SessionNotesView: View {
+    @Environment(\.appAccentColor) private var accent
     @State private var entries: [SessionNoteEntry] = []
     @State private var isLoading = true
     @State private var searchText = ""
@@ -174,6 +176,12 @@ struct SessionNotesView: View {
                         .font(.headline)
                         .lineLimit(1)
                     Spacer(minLength: 8)
+                    if entry.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(accent)
+                            .accessibilityLabel("Pinned")
+                    }
                     Text(entry.summary.createdAt, style: .date)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -204,6 +212,34 @@ struct SessionNotesView: View {
             } label: {
                 Label("Copy note", systemImage: "doc.on.doc")
             }
+            Button {
+                togglePin(entry)
+            } label: {
+                Label(entry.pinned ? "Unpin note" : "Pin note",
+                      systemImage: entry.pinned ? "pin.slash" : "pin")
+            }
+        }
+    }
+
+    private func togglePin(_ entry: SessionNoteEntry) {
+        let newPinned = !entry.pinned
+        let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        Task { @MainActor in
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            await database.setMeta("note_pinned", newPinned ? "1" : "0")
+            await database.close()
+            if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+                entries[index].pinned = newPinned
+            }
+            sortEntries()
+            showNotice(newPinned ? "Note pinned" : "Note unpinned")
+        }
+    }
+
+    private func sortEntries() {
+        entries.sort { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+            return lhs.summary.createdAt > rhs.summary.createdAt
         }
     }
 
@@ -230,11 +266,13 @@ struct SessionNotesView: View {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let pinned = (await database.meta("note_pinned")) == "1"
             await database.close()
             guard !note.isEmpty else { continue }
-            found.append(SessionNoteEntry(summary: summary, note: note))
+            found.append(SessionNoteEntry(summary: summary, note: note, pinned: pinned))
         }
-        entries = found.sorted { $0.summary.createdAt > $1.summary.createdAt }
+        entries = found
+        sortEntries()
         isLoading = false
     }
 }
