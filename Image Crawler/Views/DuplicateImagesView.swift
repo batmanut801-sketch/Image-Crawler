@@ -43,9 +43,11 @@ enum DuplicateSort: String, CaseIterable, Identifiable {
 
 struct DuplicateImagesView: View {
     @State private var groups: [DuplicateGroup] = []
+    @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
+    @State private var selectedSessionID: String?
     @State private var sort: DuplicateSort = .mostCopies
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
@@ -67,12 +69,25 @@ struct DuplicateImagesView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return sessions.first { $0.id == selectedSessionID }?.name
+    }
+
     private var filteredGroups: [DuplicateGroup] {
+        let scoped: [DuplicateGroup]
+        if let selectedSessionID {
+            scoped = groups.filter { group in
+                group.copies.contains { $0.sessionID == selectedSessionID }
+            }
+        } else {
+            scoped = groups
+        }
         let matched: [DuplicateGroup]
         if query.isEmpty {
-            matched = groups
+            matched = scoped
         } else {
-            matched = groups.filter { group in
+            matched = scoped.filter { group in
                 group.copies.contains { copy in
                     copy.record.url.lowercased().contains(query)
                         || copy.record.sourcePage.lowercased().contains(query)
@@ -117,27 +132,52 @@ struct DuplicateImagesView: View {
                 } description: {
                     Text("When the same image is saved in more than one session, it shows up here.")
                 }
-            } else if filteredGroups.isEmpty {
-                VStack(spacing: 12) {
-                    Text("No duplicate image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                    Button("Clear search") {
-                        searchText = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(filteredGroups) { group in
-                            groupCard(group)
+                VStack(spacing: 0) {
+                    sessionPicker
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredGroups.isEmpty {
+                        VStack(spacing: 12) {
+                            Text(noMatchText)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            if !searchText.isEmpty {
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            if selectedSessionID != nil {
+                                if searchText.isEmpty {
+                                    Button("Show all sessions") {
+                                        selectedSessionID = nil
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                } else {
+                                    Button("Show all sessions") {
+                                        selectedSessionID = nil
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                        .padding(.top, 32)
+                        Spacer(minLength: 0)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(filteredGroups) { group in
+                                    groupCard(group)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
             }
         }
@@ -200,6 +240,47 @@ struct DuplicateImagesView: View {
         } message: { copy in
             Text("It is removed from “\(copy.sessionName)” and kept in that session's Recently deleted list.")
         }
+    }
+
+    private var noMatchText: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            if let name = selectedSessionName {
+                return "No duplicate image matches “\(trimmed)” in “\(name)”."
+            }
+            return "No duplicate image matches “\(trimmed)”."
+        }
+        if let name = selectedSessionName {
+            return "No duplicate image includes a copy from “\(name)”."
+        }
+        return ""
+    }
+
+    private var sessionPicker: some View {
+        Menu {
+            Button("All sessions") {
+                selectedSessionID = nil
+            }
+            ForEach(sessions) { session in
+                Button(session.name) {
+                    selectedSessionID = session.id
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.footnote)
+                Text(selectedSessionName ?? "All sessions")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("Filter by session")
     }
 
     private func duplicatedBytesText(_ bytes: Int) -> String {
@@ -360,6 +441,10 @@ struct DuplicateImagesView: View {
 
     private func load() async {
         let summaries = await SessionStore.list()
+        sessions = summaries
+        if let selectedSessionID, !summaries.contains(where: { $0.id == selectedSessionID }) {
+            self.selectedSessionID = nil
+        }
         var byHash: [String: [DuplicateCopy]] = [:]
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
