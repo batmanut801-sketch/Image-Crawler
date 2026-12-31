@@ -30,6 +30,13 @@ struct PageRecord: Identifiable, Hashable {
         !(title ?? "").isEmpty
     }
 
+    var displayTitle: String {
+        if hasTitle, let title {
+            return title
+        }
+        return url
+    }
+
     var host: String {
         URL(string: url)?.host ?? url
     }

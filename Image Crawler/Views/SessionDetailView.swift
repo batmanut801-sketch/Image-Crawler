@@ -23,6 +23,24 @@ struct SessionDetailView: View {
         var id: String { rawValue }
     }
 
+    enum PageResultFilter: String, CaseIterable, Identifiable {
+        case all = "All results"
+        case success = "Success"
+        case redirect = "Redirect"
+        case error = "Error"
+        case none = "No response"
+
+        var id: String { rawValue }
+    }
+
+    enum PageSort: String, CaseIterable, Identifiable {
+        case depth = "Depth"
+        case title = "Title"
+        case newest = "Newest"
+
+        var id: String { rawValue }
+    }
+
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
 
@@ -46,6 +64,10 @@ struct SessionDetailView: View {
     @State private var minHeight = 0
     @State private var minSizeKB = 0
     @State private var gallerySort: GallerySort = .newest
+    @State private var isAdjustingPages = false
+    @State private var pageResultFilter: PageResultFilter = .all
+    @State private var maxPageDepth = 0
+    @State private var pageSort: PageSort = .depth
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var confirmingDelete = false
@@ -118,6 +140,7 @@ struct SessionDetailView: View {
         .onChange(of: mode) { _, _ in
             isSelecting = false
             isAdjustingGallery = false
+            isAdjustingPages = false
             selection.removeAll()
             notice = nil
         }
@@ -216,10 +239,19 @@ struct SessionDetailView: View {
                 case .pages:
                     if pages.isEmpty {
                         ContentUnavailableView("No pages", systemImage: "doc.text", description: Text("This crawl did not record any pages."))
-                    } else if filteredPages.isEmpty {
-                        ContentUnavailableView.search(text: searchText)
                     } else {
-                        pagesTab
+                        VStack(spacing: 0) {
+                            pageControls
+                            if displayedPages.isEmpty {
+                                if filteredPages.isEmpty {
+                                    ContentUnavailableView.search(text: searchText)
+                                } else {
+                                    ContentUnavailableView("No pages match the filters", systemImage: "line.3.horizontal.decrease.circle", description: Text("Try another HTTP result or a greater max depth."))
+                                }
+                            } else {
+                                pagesTab
+                            }
+                        }
                     }
                 }
             }
@@ -377,6 +409,126 @@ struct SessionDetailView: View {
         return pages.filter { $0.url.lowercased().contains(query) }
     }
 
+    private var displayedPages: [PageRecord] {
+        let items = filteredPages.filter { page in
+            if !matchesPageResult(page) { return false }
+            if maxPageDepth > 0 && page.depth > maxPageDepth { return false }
+            return true
+        }
+        switch pageSort {
+        case .depth:
+            return items.sorted { $0.depth != $1.depth ? $0.depth < $1.depth : $0.crawledAt < $1.crawledAt }
+        case .title:
+            return items.sorted { $0.displayTitle.lowercased() < $1.displayTitle.lowercased() }
+        case .newest:
+            return items.sorted { $0.crawledAt > $1.crawledAt }
+        }
+    }
+
+    private func matchesPageResult(_ page: PageRecord) -> Bool {
+        switch pageResultFilter {
+        case .all:
+            return true
+        case .success:
+            return (200..<300).contains(page.status)
+        case .redirect:
+            return (300..<400).contains(page.status)
+        case .error:
+            return (400..<600).contains(page.status)
+        case .none:
+            return page.status == 0 || !(200..<600).contains(page.status)
+        }
+    }
+
+    private var pagesSummary: String {
+        var parts: [String] = [pageSort.rawValue]
+        if pageResultFilter != .all {
+            parts.append(pageResultFilter.rawValue)
+        }
+        if maxPageDepth > 0 {
+            parts.append("≤ depth \(maxPageDepth)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var pageControls: some View {
+        if isAdjustingPages {
+            pageFilterPanel
+        } else {
+            HStack {
+                Button {
+                    withAnimation(.snappy) {
+                        isAdjustingPages = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text(pagesSummary)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                    }
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter and sort pages")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var pageFilterPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Filter and sort")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Done") {
+                    withAnimation(.snappy) {
+                        isAdjustingPages = false
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+            }
+
+            HStack {
+                Text("Sort by")
+                Spacer()
+                Picker("Sort by", selection: $pageSort) {
+                    ForEach(PageSort.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+
+            HStack {
+                Text("HTTP result")
+                Spacer()
+                Picker("HTTP result", selection: $pageResultFilter) {
+                    ForEach(PageResultFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+
+            Stepper(value: $maxPageDepth, in: 0...20, step: 1) {
+                valueRow("Max depth", value: maxPageDepth == 0 ? "Off" : "\(maxPageDepth)")
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
     private var imagesTab: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 4) {
@@ -406,7 +558,7 @@ struct SessionDetailView: View {
     private var pagesTab: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
-                ForEach(filteredPages) { page in
+                ForEach(displayedPages) { page in
                     Button {
                         open(page)
                     } label: {
