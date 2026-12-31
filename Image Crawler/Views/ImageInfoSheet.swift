@@ -10,9 +10,12 @@ import UIKit
 
 struct ImageInfoSheet: View {
     let record: ImageRecord
+    let database: SessionDatabase
 
     @Environment(\.dismiss) private var dismiss
     @State private var copiedTitle: String?
+    @State private var tags: [String] = []
+    @State private var tagsLoaded = false
 
     var body: some View {
         NavigationStack {
@@ -22,6 +25,29 @@ struct ImageInfoSheet: View {
                     infoRow(title: "Source page", value: record.sourcePage.isEmpty ? "No source page saved" : record.sourcePage, copyValue: record.sourcePage)
                     infoRow(title: "Dimensions", value: "\(record.width) × \(record.height) px", copyValue: "\(record.width) × \(record.height)")
                     infoRow(title: "File size", value: ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file), copyValue: ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file))
+                }
+                Section("Tags") {
+                    if !tagsLoaded {
+                        ProgressView()
+                    } else if tags.isEmpty {
+                        Text("No tags yet. Use the tag button in the viewer to add labels.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(tags, id: \.self) { tag in
+                                    Text(tag)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -33,6 +59,10 @@ struct ImageInfoSheet: View {
                         dismiss()
                     }
                 }
+            }
+            .task {
+                tags = await database.tags(for: record.id)
+                tagsLoaded = true
             }
         }
     }

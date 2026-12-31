@@ -99,7 +99,7 @@ struct ImageViewer: View {
         }
         .sheet(isPresented: $showingInfo) {
             if let record = currentRecord {
-                ImageInfoSheet(record: record)
+                ImageInfoSheet(record: record, database: database)
             }
         }
     }
