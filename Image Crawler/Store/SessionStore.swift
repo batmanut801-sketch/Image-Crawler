@@ -106,12 +106,14 @@ enum SessionStore {
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }
-        if let newest = sorted.first(where: { $0.imageCount > 0 }),
-           let database = try? SessionDatabase(fileURL: directory(for: newest.id).appendingPathComponent(databaseFileName)) {
+        let widgetSession = sorted.first(where: { $0.pinned && $0.imageCount > 0 })
+            ?? sorted.first(where: { $0.imageCount > 0 })
+        if let widgetSession,
+           let database = try? SessionDatabase(fileURL: directory(for: widgetSession.id).appendingPathComponent(databaseFileName)) {
             let thumbs = await database.latestThumbnails(limit: WidgetSnapshot.thumbnailCount)
             await database.close()
             if !thumbs.isEmpty {
-                WidgetSnapshot.update(sessionName: newest.name, imageCount: newest.imageCount, thumbnails: thumbs)
+                WidgetSnapshot.update(sessionName: widgetSession.name, imageCount: widgetSession.imageCount, thumbnails: thumbs)
             }
         }
         return sorted
@@ -129,6 +131,8 @@ enum SessionStore {
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
         await database.setMeta("pinned", pinned ? "1" : "0")
         await database.close()
+        // Rewrites the widget snapshot for the new pin state and reloads its timelines.
+        _ = await list()
     }
 
     static func delete(id: String) {

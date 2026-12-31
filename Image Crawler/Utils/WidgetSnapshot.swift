@@ -2,8 +2,9 @@
 //  WidgetSnapshot.swift
 //  Image Crawler
 //
-//  Copies the newest session's name, image count and last few thumbnails into
-//  the shared App Group container so the Home Screen widget can show them.
+//  Copies a session's name, image count and last few thumbnails into the shared
+//  App Group container so the Home Screen widget can show them, preferring the
+//  newest pinned session that has images over the newest session overall.
 //
 
 import Foundation
