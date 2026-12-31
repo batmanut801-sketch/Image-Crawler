@@ -27,6 +27,7 @@ struct CrawlLaterView: View {
     @State private var target: CrawlTarget?
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
+    @State private var showClearConfirmation = false
 
     private var displayedAddresses: [String] {
         guard sort == .host else { return store.addresses }
@@ -89,6 +90,16 @@ struct CrawlLaterView: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .listRowSpacing(10)
+                    Button(role: .destructive) {
+                        showClearConfirmation = true
+                    } label: {
+                        Label("Clear all", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                 }
             }
         }
@@ -135,6 +146,29 @@ struct CrawlLaterView: View {
         .sheet(item: $target) { item in
             NewCrawlView(initialAddress: item.address)
         }
+        .confirmationDialog(
+            clearConfirmationTitle,
+            isPresented: $showClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear all", role: .destructive) {
+                store.removeAll()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(clearConfirmationMessage)
+        }
+    }
+
+    private var clearConfirmationTitle: String {
+        "Clear all saved addresses?"
+    }
+
+    private var clearConfirmationMessage: String {
+        let count = store.addresses.count
+        return count == 1
+            ? "This removes 1 saved address from Crawl later."
+            : "This removes \(count) saved addresses from Crawl later."
     }
 
     private func shareAddresses() {

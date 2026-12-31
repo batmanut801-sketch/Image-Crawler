@@ -51,4 +51,10 @@ final class CrawlLaterStore: ObservableObject {
         addresses = updated
         UserDefaults.standard.set(updated, forKey: CrawlLaterStore.storageKey)
     }
+
+    func removeAll() {
+        guard !addresses.isEmpty else { return }
+        addresses = []
+        UserDefaults.standard.set([String](), forKey: CrawlLaterStore.storageKey)
+    }
 }
