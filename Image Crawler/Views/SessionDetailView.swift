@@ -137,6 +137,7 @@ struct SessionDetailView: View {
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
     @State private var pendingTagRemoval: String?
+    @State private var confirmingClearTags = false
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
@@ -379,6 +380,18 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $showingNewCrawl) {
             NewCrawlView(initialSettings: currentSessionSettings)
+        }
+        .confirmationDialog(
+            "Clear tags?",
+            isPresented: $confirmingClearTags,
+            titleVisibility: .visible
+        ) {
+            Button("Clear tags", role: .destructive) {
+                clearTagsFromSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(selection.count == 1 ? "1 image will lose all its tags." : "\(selection.count) images will lose all their tags.")
         }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
@@ -1347,6 +1360,16 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Remove tag from selected images")
 
                     Button(role: .destructive) {
+                        confirmingClearTags = true
+                    } label: {
+                        Image(systemName: "tag.slash.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Clear tags from selected images")
+
+                    Button(role: .destructive) {
                         confirmingDelete = true
                     } label: {
                         Image(systemName: "trash")
@@ -1834,6 +1857,19 @@ struct SessionDetailView: View {
             isWorking = false
             pendingTagRemoval = nil
             notice = "Removed “\(tag)” from \(removed) \(removed == 1 ? "image" : "images")"
+        }
+    }
+
+    private func clearTagsFromSelection() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = Array(selection)
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            await database.setTags(ids: ids, tags: [])
+            await reloadTags()
+            isWorking = false
+            notice = "Cleared tags from \(ids.count) \(ids.count == 1 ? "image" : "images")"
         }
     }
 
