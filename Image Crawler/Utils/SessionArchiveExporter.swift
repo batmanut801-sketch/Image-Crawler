@@ -199,6 +199,110 @@ enum SessionArchiveExporter {
         return destinationURL
     }
 
+    /// Packs every image of the given sessions into one archive, a folder per
+    /// session named after the session, with a manifest at the top.
+    static func exportSessions(sessions: [FavouriteArchiveSource]) async throws -> URL {
+        let fileManager = FileManager.default
+        let workDir = fileManager.temporaryDirectory.appendingPathComponent("export-sessions-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = workDir.appendingPathComponent("sessions", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        } catch {
+            throw ArchiveExportError.failed("Could not prepare the export folder.")
+        }
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        var usedFolders = Set<String>()
+        var sessionSections: [String] = []
+        var exportedCount = 0
+        var totalImages = 0
+        var exportedSessions = 0
+        for source in sessions {
+            let databaseURL = SessionStore.directory(for: source.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let records = await database.exportRecords()
+            let tagsByImage = await database.allImageTags()
+            guard !records.isEmpty else {
+                await database.close()
+                continue
+            }
+            totalImages += records.count
+            let cleaned = sanitizedName(source.sessionName)
+            let baseFolder = cleaned.isEmpty ? "session" : cleaned
+            var folderName = baseFolder
+            var suffix = 2
+            while usedFolders.contains(folderName) {
+                folderName = "\(baseFolder)-\(suffix)"
+                suffix += 1
+            }
+            usedFolders.insert(folderName)
+            let sessionDir = stagingDir.appendingPathComponent(folderName, isDirectory: true)
+            do {
+                try fileManager.createDirectory(at: sessionDir, withIntermediateDirectories: true)
+            } catch {
+                await database.close()
+                continue
+            }
+            var blocks: [String] = []
+            for record in records {
+                guard let data = await database.imageData(id: record.id), !data.isEmpty else { continue }
+                let fileName = "\(record.id).\(fileExtension(forMime: record.mime))"
+                let fileURL = sessionDir.appendingPathComponent(fileName)
+                do {
+                    try data.write(to: fileURL)
+                } catch {
+                    continue
+                }
+                exportedCount += 1
+                let imageTags = tagsByImage[record.id] ?? []
+                var lines: [String] = []
+                lines.append("#\(record.id)  \(folderName)/\(fileName)")
+                lines.append("  Address: \(record.url)")
+                lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+                lines.append("  Dimensions: \(record.width) × \(record.height)")
+                lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+                lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                blocks.append(lines.joined(separator: "\n"))
+            }
+            await database.close()
+            guard !blocks.isEmpty else {
+                try? fileManager.removeItem(at: sessionDir)
+                continue
+            }
+            exportedSessions += 1
+            let title = source.sessionName.isEmpty ? "Untitled" : source.sessionName
+            sessionSections.append("Session: \(title)  (folder: \(folderName)/)\n\n" + blocks.joined(separator: "\n\n"))
+        }
+        guard totalImages > 0 else {
+            throw ArchiveExportError.failed("The selected sessions have no images to export.")
+        }
+        guard exportedCount > 0 else {
+            throw ArchiveExportError.failed("None of the selected sessions' images could be read.")
+        }
+
+        var manifest: [String] = [
+            "Image Crawler sessions export",
+            "Exported: \(formattedDate(Date()))",
+            "Sessions: \(exportedSessions)",
+            "Images: \(exportedCount) of \(totalImages)",
+            ""
+        ]
+        manifest.append(sessionSections.joined(separator: "\n\n"))
+        let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
+        do {
+            try manifest.joined(separator: "\n").appending("\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+        } catch {
+            throw ArchiveExportError.failed("Could not write the manifest.")
+        }
+
+        let destinationURL = fileManager.temporaryDirectory.appendingPathComponent("crawl-sessions.zip")
+        let folderToZip = stagingDir
+        try await Task.detached(priority: .userInitiated) {
+            try zipItem(at: folderToZip, to: destinationURL)
+        }.value
+        return destinationURL
+    }
+
     private static func zipItem(at folderURL: URL, to destinationURL: URL) throws {
         let coordinator = NSFileCoordinator()
         var coordinatorError: NSError?

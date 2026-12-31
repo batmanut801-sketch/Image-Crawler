@@ -32,6 +32,9 @@ struct SessionsView: View {
     @State private var compareBase: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
+    @State private var isExportingArchive = false
+    @State private var sharePayload: SharePayload?
+    @State private var archiveError: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -144,6 +147,12 @@ struct SessionsView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .overlay {
+            if isExportingArchive {
+                packingOverlay
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .navigationTitle("Crawls")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
@@ -280,6 +289,16 @@ struct SessionsView: View {
                 editBar
             }
         }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
+        .alert("Export failed", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
+            Button("OK", role: .cancel) {
+                archiveError = nil
+            }
+        } message: {
+            Text(archiveError ?? "")
+        }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 session?" : "Delete \(selection.count) sessions?",
             isPresented: $confirmingBulkDelete,
@@ -301,37 +320,82 @@ struct SessionsView: View {
     }
 
     private var editBar: some View {
-        HStack(spacing: 12) {
-            Button(allSelected ? "Clear" : "Select All") {
-                if allSelected {
-                    selection.removeAll()
-                } else {
-                    selection = Set(sessions.map { $0.id })
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Button(allSelected ? "Clear" : "Select All") {
+                    if allSelected {
+                        selection.removeAll()
+                    } else {
+                        selection = Set(sessions.map { $0.id })
+                    }
                 }
+                .buttonStyle(.bordered)
+
+                Spacer(minLength: 4)
+
+                Text("\(selection.count) selected")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
-            .buttonStyle(.bordered)
 
-            Spacer(minLength: 4)
+            HStack(spacing: 12) {
+                Button {
+                    exportSelectedArchive()
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty || isExportingArchive)
 
-            Text("\(selection.count) selected")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-
-            Spacer(minLength: 4)
-
-            Button(role: .destructive) {
-                confirmingBulkDelete = true
-            } label: {
-                Label("Delete", systemImage: "trash")
+                Button(role: .destructive) {
+                    confirmingBulkDelete = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .disabled(selection.isEmpty)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .disabled(selection.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Packing archive…")
+                    .font(.subheadline.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func exportSelectedArchive() {
+        guard !selection.isEmpty, !isExportingArchive else { return }
+        let chosen = sessions.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        let sources = chosen.map { FavouriteArchiveSource(sessionID: $0.id, sessionName: $0.name) }
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.exportSessions(sessions: sources)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
+        }
     }
 
     private func toggleSelection(_ id: String) {
