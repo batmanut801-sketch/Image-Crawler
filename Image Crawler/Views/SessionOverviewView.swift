@@ -23,6 +23,7 @@ struct SessionOverviewView: View {
     @State private var deletedCount = 0
     @State private var deletedBytes = 0
     @State private var confirmingRestoreAllDeleted = false
+    @State private var confirmingClearDeleted = false
     @State private var isRestoringAllDeleted = false
     @State private var viewerRequest: ViewerRequest?
     @State private var previewDeletedTarget: DeletedImageRecord?
@@ -119,6 +120,18 @@ struct SessionOverviewView: View {
         } message: {
             Text(restoreAllDeletedMessage)
         }
+        .confirmationDialog(
+            "Clear deleted images?",
+            isPresented: $confirmingClearDeleted,
+            titleVisibility: .visible
+        ) {
+            Button("Clear deleted", role: .destructive) {
+                clearDeleted()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(clearDeletedMessage)
+        }
         .task { await load() }
     }
 
@@ -141,6 +154,33 @@ struct SessionOverviewView: View {
             isRestoringAllDeleted = false
             guard !deletedIDs.isEmpty else { return }
             let message = "Restored \(deletedIDs.count) \(deletedIDs.count == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
+    }
+
+    private var clearDeletedMessage: String {
+        let count = deletedCount
+        return count == 1
+            ? "Removes 1 image from this session's deleted list for good. It cannot be restored afterwards."
+            : "Removes \(count) images from this session's deleted list for good. They cannot be restored afterwards."
+    }
+
+    private func clearDeleted() {
+        guard !isRestoringAllDeleted else { return }
+        isRestoringAllDeleted = true
+        Task { @MainActor in
+            let count = await database.deletedImages().count
+            await database.clearDeletedImages()
+            await load()
+            isRestoringAllDeleted = false
+            guard count > 0 else { return }
+            let message = "Removed \(count) \(count == 1 ? "image" : "images")"
             copiedNotice = message
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_600_000_000)
@@ -326,6 +366,12 @@ struct SessionOverviewView: View {
                         confirmingRestoreAllDeleted = true
                     } label: {
                         Label("Restore all", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(isRestoringAllDeleted)
+                    Button(role: .destructive) {
+                        confirmingClearDeleted = true
+                    } label: {
+                        Label("Clear deleted", systemImage: "trash")
                     }
                     .disabled(isRestoringAllDeleted)
                 }
