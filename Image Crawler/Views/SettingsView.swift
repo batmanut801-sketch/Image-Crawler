@@ -7,9 +7,16 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
+    @EnvironmentObject private var lockStore: AppLockStore
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Require Face ID", isOn: $lockStore.requireFaceID)
+            } footer: {
+                Text("When on, opening the app or returning to it asks for Face ID or your passcode before showing your crawls.")
+            }
+
             Section {
                 Stepper(value: $settingsStore.settings.maxDepth, in: 0...10, step: 1) {
                     valueRow("Max link depth", value: "\(settingsStore.settings.maxDepth)")
