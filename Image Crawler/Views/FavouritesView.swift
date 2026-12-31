@@ -78,6 +78,9 @@ struct FavouritesView: View {
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
+    @State private var isSavingSelection = false
+    @State private var photosMessage = ""
+    @State private var showingPhotosAlert = false
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
@@ -223,6 +226,11 @@ struct FavouritesView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert("Save to Photos", isPresented: $showingPhotosAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(photosMessage)
         }
         .alert("Export archive", isPresented: Binding(
             get: { archiveError != nil },
@@ -564,14 +572,32 @@ struct FavouritesView: View {
                     .monospacedDigit()
             }
 
-            Button(role: .destructive) {
-                confirmingUnfavourite = true
-            } label: {
-                Label("Unfavourite", systemImage: "star.slash")
+            HStack(spacing: 8) {
+                Button(role: .destructive) {
+                    confirmingUnfavourite = true
+                } label: {
+                    Label("Unfavourite", systemImage: "star.slash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+
+                Button {
+                    saveSelectedToPhotos()
+                } label: {
+                    Group {
+                        if isSavingSelection {
+                            ProgressView()
+                        } else {
+                            Label("Save to Photos", systemImage: "square.and.arrow.down")
+                        }
+                    }
                     .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty || isSavingSelection)
+                .accessibilityLabel("Save selected favourites to Photos")
             }
-            .buttonStyle(.bordered)
-            .disabled(selection.isEmpty)
         }
         .controlSize(.small)
         .padding(.horizontal, 16)
@@ -826,6 +852,73 @@ struct FavouritesView: View {
             }
             isSavingToAlbum = false
             showingAlbumAlert = true
+        }
+    }
+
+    private func saveSelectedToPhotos() {
+        let chosen = selection
+        guard !chosen.isEmpty, !isSavingSelection else { return }
+        isSavingSelection = true
+        Task { @MainActor in
+            let status = await requestAddPhotoAccess()
+            guard status == .authorized || status == .limited else {
+                isSavingSelection = false
+                photosMessage = "Photos access is off. Allow it in Settings to save favourites to Photos."
+                showingPhotosAlert = true
+                return
+            }
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            var payloads: [Data] = []
+            for (sessionID, keys) in bySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                for key in keys {
+                    if let data = await database.imageData(id: key.imageID) {
+                        payloads.append(data)
+                    }
+                }
+                await database.close()
+            }
+            guard !payloads.isEmpty else {
+                isSavingSelection = false
+                photosMessage = "Could not load the chosen images."
+                showingPhotosAlert = true
+                return
+            }
+            do {
+                try await performPhotoLibraryChanges(payloads: payloads)
+                photosMessage = "Saved \(payloads.count) \(payloads.count == 1 ? "image" : "images") to Photos."
+            } catch {
+                photosMessage = "Could not save to Photos: \(error.localizedDescription)"
+            }
+            isSavingSelection = false
+            showingPhotosAlert = true
+        }
+    }
+
+    private func requestAddPhotoAccess() async -> PHAuthorizationStatus {
+        await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    private func performPhotoLibraryChanges(payloads: [Data]) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                for data in payloads {
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: .photo, data: data, options: nil)
+                }
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 4, userInfo: [NSLocalizedDescriptionKey: "The photo library refused the images."])
+                    continuation.resume(throwing: failure)
+                }
+            })
         }
     }
 
