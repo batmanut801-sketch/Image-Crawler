@@ -334,16 +334,22 @@ struct BlockedHostsView: View {
 
     private func row(_ host: String) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(host)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(usageText(for: host))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            NavigationLink {
+                HostImagesView(host: host)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(host)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(usageText(for: host))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
             Button("Unblock") {
                 unblock(host)
             }
