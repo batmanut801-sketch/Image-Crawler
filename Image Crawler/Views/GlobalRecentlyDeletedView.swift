@@ -29,6 +29,17 @@ struct GlobalRecentlyDeletedView: View {
     @State private var workingKey: String?
     @State private var confirmingClear = false
     @State private var restoreTarget: GlobalDeletedGroup?
+    @State private var nameFilter = ""
+
+    private var trimmedFilter: String {
+        nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var filteredGroups: [GlobalDeletedGroup] {
+        let needle = trimmedFilter
+        guard !needle.isEmpty else { return groups }
+        return groups.filter { $0.sessionName.localizedCaseInsensitiveContains(needle) }
+    }
 
     private var restoreDialogBinding: Binding<Bool> {
         Binding(
@@ -47,14 +58,35 @@ struct GlobalRecentlyDeletedView: View {
             } else if groups.isEmpty {
                 emptyState
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(groups) { group in
-                            sessionCard(group)
+                VStack(spacing: 0) {
+                    filterField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredGroups.isEmpty {
+                        VStack(spacing: 12) {
+                            Text("No session name matches “\(trimmedFilter)”.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            Button("Clear") {
+                                nameFilter = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 32)
+                        Spacer(minLength: 0)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(filteredGroups) { group in
+                                    sessionCard(group)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
             }
         }
@@ -98,6 +130,32 @@ struct GlobalRecentlyDeletedView: View {
                  : "Restores \(count) images back into “\(group.sessionName)”.")
         }
         .task { await load() }
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Filter sessions by name", text: $nameFilter)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !nameFilter.isEmpty {
+                Button {
+                    nameFilter = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filter")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var emptyState: some View {
