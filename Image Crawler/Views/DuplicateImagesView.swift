@@ -362,7 +362,7 @@ struct DuplicateImagesView: View {
                         .monospacedDigit()
                 }
             }
-            LazyVGrid(columns: tileColumns, spacing: 10, alignment: .leading) {
+            LazyVGrid(columns: tileColumns, alignment: .leading, spacing: 10) {
                 ForEach(group.copies) { copy in
                     Button {
                         open(copy, in: group)

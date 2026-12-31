@@ -593,6 +593,8 @@ struct HostBarRow: View {
     let maxCount: Int
     var valueText: String? = nil
 
+    @Environment(\.appAccentColor) private var accent
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {

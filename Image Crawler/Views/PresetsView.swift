@@ -123,6 +123,8 @@ struct PresetRow: View {
     let preset: CrawlPreset
     var isDefault: Bool = false
 
+    @Environment(\.appAccentColor) private var accent
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {

@@ -141,7 +141,10 @@ enum SessionArchiveExporter {
         for source in sessions {
             let databaseURL = SessionStore.directory(for: source.sessionID).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
-            let starred = await database.favouriteImages()
+            let favourites = await database.favouriteImages()
+            let starredIDs = Set(favourites.map { $0.id })
+            let allRecords = await database.exportRecords()
+            let starred = allRecords.filter { starredIDs.contains($0.id) }
             let tagsByImage = await database.allImageTags()
             guard !starred.isEmpty else {
                 await database.close()

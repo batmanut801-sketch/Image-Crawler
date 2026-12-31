@@ -493,7 +493,7 @@ struct SessionDetailView: View {
         } message: {
             Text("The note is shown at the top of the session overview. Leave empty to remove it.")
         }
-        .alert("Export failed", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
+        .alert("Export failed", isPresented: archiveErrorBinding) {
             Button("OK", role: .cancel) {
                 archiveError = nil
             }
@@ -1512,6 +1512,10 @@ struct SessionDetailView: View {
 
     private var pendingTagRemovalBinding: Binding<Bool> {
         Binding(get: { pendingTagRemoval != nil }, set: { if !$0 { pendingTagRemoval = nil } })
+    }
+
+    private var archiveErrorBinding: Binding<Bool> {
+        Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })
     }
 
     private func startCompare() {
