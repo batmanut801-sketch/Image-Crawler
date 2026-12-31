@@ -23,6 +23,7 @@ struct ImageViewer: View {
     @State private var zoomedID: Int64?
     @State private var savedNotice = false
     @State private var starred: Set<Int64>
+    @State private var showingInfo = false
     @State private var browserTarget: BrowserTarget?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
@@ -65,6 +66,11 @@ struct ImageViewer: View {
         .sheet(item: $browserTarget) { target in
             SafariView(url: target.url)
                 .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingInfo) {
+            if let record = currentRecord {
+                ImageInfoSheet(record: record)
+            }
         }
     }
 
@@ -115,7 +121,7 @@ struct ImageViewer: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
 
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     Button {
                         toggleStar(for: record)
                     } label: {
@@ -156,6 +162,16 @@ struct ImageViewer: View {
                         .tint(.white)
                         .accessibilityLabel("Open source page")
                     }
+
+                    Button {
+                        showingInfo = true
+                    } label: {
+                        Label("Image details", systemImage: "info.circle")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityLabel("Image details")
                 }
                 .padding(.horizontal, 16)
 
