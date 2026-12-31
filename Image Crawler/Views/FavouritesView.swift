@@ -98,6 +98,7 @@ struct FavouritesView: View {
     @State private var selectedFormat: String?
     @State private var minSizeKB = 0
     @State private var selectedOrientation: SessionDetailView.OrientationFilter = .all
+    @State private var selectedSessionID: String?
     @State private var sort: FavouritesSort = .newest
 
     @State private var isSavingToAlbum = false
@@ -128,6 +129,7 @@ struct FavouritesView: View {
                 }
             } else {
                 VStack(spacing: 0) {
+                    sessionFilterBar
                     if totalFavouriteCount > 0 {
                         summaryLine
                     }
@@ -148,16 +150,29 @@ struct FavouritesView: View {
                         } description: {
                             Text(emptyResultsMessage)
                         } actions: {
-                            Button("Clear filters") {
-                                searchText = ""
-                                selectedTag = nil
-                                untaggedOnly = false
-                                selectedHost = nil
-                                selectedFormat = nil
-                                minSizeKB = 0
-                                selectedOrientation = .all
+                            if activeSessionID != nil && query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all {
+                                Button("Show all sessions") {
+                                    selectedSessionID = nil
+                                }
+                                .buttonStyle(.borderedProminent)
+                            } else {
+                                Button("Clear filters") {
+                                    searchText = ""
+                                    selectedTag = nil
+                                    untaggedOnly = false
+                                    selectedHost = nil
+                                    selectedFormat = nil
+                                    minSizeKB = 0
+                                    selectedOrientation = .all
+                                }
+                                .buttonStyle(.borderedProminent)
+                                if activeSessionID != nil {
+                                    Button("Show all sessions") {
+                                        selectedSessionID = nil
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             }
-                            .buttonStyle(.borderedProminent)
                         }
                     } else {
                         ScrollView {
@@ -327,6 +342,48 @@ struct FavouritesView: View {
         }
     }
 
+    private var activeSessionID: String? {
+        guard let selectedSessionID, groups.contains(where: { $0.summary.id == selectedSessionID }) else { return nil }
+        return selectedSessionID
+    }
+
+    private var selectedSessionName: String? {
+        guard let activeSessionID else { return nil }
+        return groups.first { $0.summary.id == activeSessionID }?.summary.name
+    }
+
+    private var sessionFilterBar: some View {
+        HStack {
+            Menu {
+                Button("All sessions") {
+                    selectedSessionID = nil
+                }
+                ForEach(groups) { group in
+                    Button(group.summary.name) {
+                        selectedSessionID = group.summary.id
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .font(.footnote)
+                    Text(selectedSessionName ?? "All sessions")
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .accessibilityLabel("Filter by session")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
     private var summaryLine: some View {
         let count = totalFavouriteCount
         let sizeText = ByteCountFormatter.string(fromByteCount: Int64(totalFavouriteBytes), countStyle: .file)
@@ -403,33 +460,37 @@ struct FavouritesView: View {
     }
 
     private var emptyResultsMessage: String {
+        let scope = selectedSessionName.map { " in “\($0)”" } ?? ""
         let hasFilter = selectedHost != nil || selectedFormat != nil || minSizeKB > 0 || selectedTag != nil || untaggedOnly || selectedOrientation != .all
         if !query.isEmpty && hasFilter {
-            return "No starred image matches the current filters and “\(query)”."
+            return "No starred image\(scope) matches the current filters and “\(query)”."
         }
         if !query.isEmpty {
-            return "No starred image matches “\(query)”."
+            return "No starred image\(scope) matches “\(query)”."
         }
         if let selectedHost {
-            return "No starred image came from the host “\(selectedHost)”."
+            return "No starred image\(scope) came from the host “\(selectedHost)”."
         }
         if let selectedFormat {
-            return "No starred image is \(selectedFormat)."
+            return "No starred image\(scope) is \(selectedFormat)."
         }
         if minSizeKB > 0 {
             return minSizeKB >= 512
-                ? "No starred image is 1 MB or larger."
-                : "No starred image is \(minSizeKB) KB or larger."
+                ? "No starred image\(scope) is 1 MB or larger."
+                : "No starred image\(scope) is \(minSizeKB) KB or larger."
         }
         if selectedOrientation != .all {
             return selectedOrientation == .portrait
-                ? "No starred image is taller than wide."
-                : "No starred image is wider than tall."
+                ? "No starred image\(scope) is taller than wide."
+                : "No starred image\(scope) is wider than tall."
         }
         if untaggedOnly {
-            return "No starred image is untagged."
+            return "No starred image\(scope) is untagged."
         }
-        return "No starred image carries the tag “\(selectedTag ?? "")”."
+        if let selectedTag {
+            return "No starred image\(scope) carries the tag “\(selectedTag)”."
+        }
+        return "No starred image\(scope) matches."
     }
 
     private var hostFilterBar: some View {
@@ -579,11 +640,17 @@ struct FavouritesView: View {
     }
 
     private var displayedGroups: [FavouriteGroup] {
+        let sessionScoped: [FavouriteGroup]
+        if let activeSessionID {
+            sessionScoped = groups.filter { $0.summary.id == activeSessionID }
+        } else {
+            sessionScoped = groups
+        }
         let matching: [FavouriteGroup]
         if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all {
-            matching = groups
+            matching = sessionScoped
         } else {
-            matching = groups.compactMap { group in
+            matching = sessionScoped.compactMap { group in
                 let matched = group.images.filter { matches($0, in: group) }
                 guard !matched.isEmpty else { return nil }
                 return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage, formatsByImage: group.formatsByImage)
