@@ -47,6 +47,18 @@ struct CrawlLaterView: View {
                 inputField
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                if !store.addresses.isEmpty {
+                    Button {
+                        target = CrawlTarget(address: store.addresses.joined(separator: "\n"))
+                    } label: {
+                        Label("Crawl all", systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
                 if store.addresses.isEmpty {
                     emptyState
                 } else {
