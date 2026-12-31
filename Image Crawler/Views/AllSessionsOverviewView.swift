@@ -143,6 +143,18 @@ struct AllSessionsOverviewView: View {
                         .disabled(isClearingDeleted)
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copySummary(overview)
+                        } label: {
+                            Label("Copy summary", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
         }
         .confirmationDialog(
@@ -190,6 +202,28 @@ struct AllSessionsOverviewView: View {
     }
 
     private func shareOverview(_ overview: AllSessionsOverview) {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("all-sessions-overview.txt")
+        do {
+            try summaryText(for: overview).write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func copySummary(_ overview: AllSessionsOverview) {
+        UIPasteboard.general.string = summaryText(for: overview)
+        let message = "Summary copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func summaryText(for overview: AllSessionsOverview) -> String {
         var lines: [String] = [
             "Image Crawler — all sessions overview",
             "",
@@ -224,13 +258,7 @@ struct AllSessionsOverviewView: View {
                 lines.append("\(entry.host)\t\(entry.imageCount) images")
             }
         }
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("all-sessions-overview.txt")
-        do {
-            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
-            shareFile = SharePayload(urls: [fileURL])
-        } catch {
-            shareFile = nil
-        }
+        return lines.joined(separator: "\n").appending("\n")
     }
 
     private func summaryCard(_ overview: AllSessionsOverview) -> some View {
