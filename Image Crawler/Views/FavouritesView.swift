@@ -56,6 +56,7 @@ struct FavouritesView: View {
     @State private var searchText = ""
     @State private var selectedTag: String?
     @State private var selectedHost: String?
+    @State private var selectedOrientation: SessionDetailView.OrientationFilter = .all
     @State private var sort: FavouritesSort = .newest
 
     @State private var isSavingToAlbum = false
@@ -86,6 +87,7 @@ struct FavouritesView: View {
                     if !tagCounts.isEmpty {
                         tagFilterBar
                     }
+                    orientationFilterBar
                     if displayedGroups.isEmpty {
                         ContentUnavailableView {
                             Label("No matches", systemImage: "star")
@@ -96,6 +98,7 @@ struct FavouritesView: View {
                                 searchText = ""
                                 selectedTag = nil
                                 selectedHost = nil
+                                selectedOrientation = .all
                             }
                             .buttonStyle(.borderedProminent)
                         }
@@ -233,7 +236,8 @@ struct FavouritesView: View {
     }
 
     private var emptyResultsMessage: String {
-        if !query.isEmpty && (selectedHost != nil || selectedTag != nil) {
+        let hasFilter = selectedHost != nil || selectedTag != nil || selectedOrientation != .all
+        if !query.isEmpty && hasFilter {
             return "No starred image matches the current filters and “\(query)”."
         }
         if !query.isEmpty {
@@ -241,6 +245,11 @@ struct FavouritesView: View {
         }
         if let selectedHost {
             return "No starred image came from the host “\(selectedHost)”."
+        }
+        if selectedOrientation != .all {
+            return selectedOrientation == .portrait
+                ? "No starred image is taller than wide."
+                : "No starred image is wider than tall."
         }
         return "No starred image carries the tag “\(selectedTag ?? "")”."
     }
@@ -262,11 +271,12 @@ struct FavouritesView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if selectedHost != nil || selectedTag != nil || !query.isEmpty {
+                if selectedHost != nil || selectedTag != nil || selectedOrientation != .all || !query.isEmpty {
                     Button {
                         searchText = ""
                         selectedTag = nil
                         selectedHost = nil
+                        selectedOrientation = .all
                     } label: {
                         tagChip("Clear", isSelected: false)
                     }
@@ -304,6 +314,24 @@ struct FavouritesView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
+    private var orientationFilterBar: some View {
+        HStack(spacing: 8) {
+            ForEach(SessionDetailView.OrientationFilter.allCases) { option in
+                Button {
+                    selectedOrientation = option
+                } label: {
+                    tagChip(option.rawValue, isSelected: selectedOrientation == option)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show \(option.rawValue.lowercased()) favourites")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
     private func tagChip(_ text: String, isSelected: Bool) -> some View {
         Text(text)
             .font(.footnote.weight(isSelected ? .semibold : .regular))
@@ -318,7 +346,7 @@ struct FavouritesView: View {
 
     private var displayedGroups: [FavouriteGroup] {
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil && selectedHost == nil {
+        if query.isEmpty && selectedTag == nil && selectedHost == nil && selectedOrientation == .all {
             matching = groups
         } else {
             matching = groups.compactMap { group in
@@ -340,7 +368,16 @@ struct FavouritesView: View {
         }
     }
 
+    private func matchesOrientation(_ record: ImageRecord) -> Bool {
+        switch selectedOrientation {
+        case .all: return true
+        case .portrait: return record.height > record.width
+        case .landscape: return record.width > record.height
+        }
+    }
+
     private func matches(_ record: ImageRecord, in group: FavouriteGroup) -> Bool {
+        guard matchesOrientation(record) else { return false }
         if let selectedHost {
             guard host(of: record.url) == selectedHost else { return false }
         }
@@ -417,6 +454,14 @@ struct FavouritesView: View {
             }
             if !stillPresent {
                 self.selectedHost = nil
+            }
+        }
+        if selectedOrientation != .all {
+            let stillPresent = found.contains { group in
+                group.images.contains { matchesOrientation($0) }
+            }
+            if !stillPresent {
+                self.selectedOrientation = .all
             }
         }
         isLoading = false
