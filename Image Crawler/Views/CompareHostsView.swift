@@ -83,6 +83,8 @@ struct CompareHostsView: View {
 
     @Environment(\.appAccentColor) private var accent
 
+    @State private var shareFile: SharePayload?
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -104,6 +106,41 @@ struct CompareHostsView: View {
         }
         .navigationTitle("Compare hosts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareComparison()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share comparison")
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
+    }
+
+    private func shareComparison() {
+        let lines: [String] = [
+            "Image Crawler — host comparison",
+            "",
+            "Metric\t\(first.host)\t\(second.host)",
+            "Images\t\(first.images)\t\(second.images)",
+            "Storage\t\(byteText(first.bytes))\t\(byteText(second.bytes))",
+            "Sessions\t\(first.sessions)\t\(second.sessions)"
+        ]
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-comparison.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
     private var headerRow: some View {
