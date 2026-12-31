@@ -40,8 +40,7 @@ struct PageDetailView: View {
             ImageViewer(records: records, initialID: record.id, database: database)
         }
         .sheet(item: $browserTarget) { target in
-            SafariView(url: target.url)
-                .ignoresSafeArea()
+            InAppBrowserView(url: target.url)
         }
     }
 

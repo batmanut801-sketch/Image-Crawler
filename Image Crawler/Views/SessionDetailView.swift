@@ -429,8 +429,7 @@ struct SessionDetailView: View {
             }
         }
         .sheet(item: $browserTarget) { target in
-            SafariView(url: target.url)
-                .ignoresSafeArea()
+            InAppBrowserView(url: target.url)
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)

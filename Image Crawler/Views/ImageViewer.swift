@@ -96,8 +96,7 @@ struct ImageViewer: View {
             savedNotice = false
         }
         .sheet(item: $browserTarget) { target in
-            SafariView(url: target.url)
-                .ignoresSafeArea()
+            InAppBrowserView(url: target.url)
         }
         .sheet(isPresented: $showingInfo, onDismiss: {
             if let url = pendingBrowserURL {
