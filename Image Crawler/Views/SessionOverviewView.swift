@@ -386,7 +386,8 @@ struct SessionOverviewView: View {
                                 host: entry.host,
                                 count: entry.imageCount,
                                 maxCount: maxCount,
-                                isBlocked: blocked
+                                isBlocked: blocked,
+                                showsBlockedCaption: true
                             )
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
@@ -659,6 +660,7 @@ struct HostBarRow: View {
     let maxCount: Int
     var valueText: String? = nil
     var isBlocked: Bool = false
+    var showsBlockedCaption: Bool = false
 
     @Environment(\.appAccentColor) private var accent
 
@@ -681,6 +683,11 @@ struct HostBarRow: View {
                 Text(valueText ?? "\(count)")
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
+            }
+            if isBlocked && showsBlockedCaption {
+                Text("Blocked")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
