@@ -758,6 +758,13 @@ struct SessionDetailView: View {
                         Label("Remove", systemImage: "trash")
                     }
                 }
+                .contextMenu {
+                    Button {
+                        crawlFrom(page)
+                    } label: {
+                        Label("Crawl from here", systemImage: "arrow.clockwise")
+                    }
+                }
             }
         }
         .listStyle(.plain)
@@ -1022,6 +1029,18 @@ struct SessionDetailView: View {
         let settings = currentSessionSettings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: urls, startDepths: depths, sessionName: name, settings: settings, database: openSession.database)
+        activeRun = run
+        isPresentingRun = true
+        run.start()
+    }
+
+    private func crawlFrom(_ page: PageRecord) {
+        guard let openSession, let url = URL(string: page.url) else { return }
+        let scheme = url.scheme?.lowercased()
+        guard scheme == "http" || scheme == "https" else { return }
+        let settings = currentSessionSettings
+        let name = currentName.isEmpty ? openSession.name : currentName
+        let run = CrawlRun(startURLs: [url], startDepths: [url.absoluteString: page.depth], sessionName: name, settings: settings, database: openSession.database)
         activeRun = run
         isPresentingRun = true
         run.start()
