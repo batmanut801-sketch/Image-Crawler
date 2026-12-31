@@ -14,6 +14,7 @@ struct CrawlSettings: Codable, Equatable {
     var requestTimeout: Double = 15
     var sameHostOnly: Bool = true
     var stayInsideStartFolder: Bool = false
+    var ignoreQueryStrings: Bool = false
     var includeTermsText: String = ""
     var excludeTermsText: String = ""
     var allowCrossHostImages: Bool = true
@@ -44,6 +45,7 @@ struct CrawlSettings: Codable, Equatable {
         requestTimeout = try container.decodeIfPresent(Double.self, forKey: .requestTimeout) ?? defaults.requestTimeout
         sameHostOnly = try container.decodeIfPresent(Bool.self, forKey: .sameHostOnly) ?? defaults.sameHostOnly
         stayInsideStartFolder = try container.decodeIfPresent(Bool.self, forKey: .stayInsideStartFolder) ?? defaults.stayInsideStartFolder
+        ignoreQueryStrings = try container.decodeIfPresent(Bool.self, forKey: .ignoreQueryStrings) ?? defaults.ignoreQueryStrings
         includeTermsText = try container.decodeIfPresent(String.self, forKey: .includeTermsText) ?? defaults.includeTermsText
         excludeTermsText = try container.decodeIfPresent(String.self, forKey: .excludeTermsText) ?? defaults.excludeTermsText
         allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages

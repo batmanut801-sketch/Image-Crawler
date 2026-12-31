@@ -16,10 +16,11 @@ struct SettingsView: View {
                 }
                 Toggle("Limit to same website", isOn: $settingsStore.settings.sameHostOnly)
                 Toggle("Stay inside start folder", isOn: $settingsStore.settings.stayInsideStartFolder)
+                Toggle("Ignore query strings", isOn: $settingsStore.settings.ignoreQueryStrings)
             } header: {
                 Text("URL depth & scope")
             } footer: {
-                Text("Depth 0 crawls only the start page. Each extra level follows the links found on the pages before it. Staying inside the start folder keeps pages within the folder of the start URL.")
+                Text("Depth 0 crawls only the start page. Each extra level follows the links found on the pages before it. Staying inside the start folder keeps pages within the folder of the start URL. With Ignore query strings on, page addresses that differ only in their ?query part count as the same page.")
             }
 
             Section {

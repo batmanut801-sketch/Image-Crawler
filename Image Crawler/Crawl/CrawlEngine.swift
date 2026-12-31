@@ -117,7 +117,7 @@ enum CrawlEngine {
         defer { session.finishTasksAndInvalidate() }
 
         var seenStartKeys = Set<String>()
-        let starts = startURLs.filter { seenStartKeys.insert($0.absoluteString).inserted }
+        let starts = startURLs.filter { seenStartKeys.insert(pageKey(for: $0, settings: settings)).inserted }
         guard !starts.isEmpty else {
             await onEvent(.finished(CrawlSummary(pagesCrawled: 0, imagesSaved: 0, cancelled: false, lastError: "No start address.")))
             return
@@ -126,7 +126,7 @@ enum CrawlEngine {
         let allowedHosts = Set(starts.map { normalizedHost(of: $0) })
         let pathScopes = starts.map { scopePrefix(for: $0) }
 
-        var seenPages = Set(starts.map { $0.absoluteString })
+        var seenPages = Set(starts.map { pageKey(for: $0, settings: settings) })
         var seenImages = Set<String>()
         var pagesQueued = starts.count
         var pagesCrawled = 0
@@ -168,7 +168,7 @@ enum CrawlEngine {
                     if page.depth < settings.maxDepth {
                         for link in page.links {
                             if Task.isCancelled || pagesQueued >= settings.maxPages { break }
-                            if seenPages.insert(link.absoluteString).inserted {
+                            if seenPages.insert(pageKey(for: link, settings: settings)).inserted {
                                 pagesQueued += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
@@ -457,6 +457,16 @@ enum CrawlEngine {
     }
 
     // MARK: - Helpers
+
+    /// The key pages are deduplicated by; with query strings ignored, variants that
+    /// differ only in their ?query part share one key.
+    private static func pageKey(for url: URL, settings: CrawlSettings) -> String {
+        guard settings.ignoreQueryStrings else { return url.absoluteString }
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.query = nil
+        components?.percentEncodedQuery = nil
+        return components?.url?.absoluteString ?? url.absoluteString
+    }
 
     private static func normalizedHost(of url: URL) -> String {
         var host = (url.host ?? "").lowercased()
