@@ -11,6 +11,7 @@ import SwiftUI
 struct BlockedHostsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var inputText = ""
+    @State private var sharePayload: SharePayload?
 
     private var blockedHosts: [String] {
         var seen: Set<String> = []
@@ -52,6 +53,34 @@ struct BlockedHostsView: View {
         }
         .navigationTitle("Blocked hosts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !blockedHosts.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareHosts()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share blocked hosts")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
+    }
+
+    private func shareHosts() {
+        let hosts = blockedHosts
+        guard !hosts.isEmpty else { return }
+        let text = hosts.joined(separator: "\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-hosts.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var inputField: some View {
