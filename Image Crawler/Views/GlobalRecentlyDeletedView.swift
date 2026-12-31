@@ -28,6 +28,7 @@ struct GlobalRecentlyDeletedView: View {
     @State private var isLoading = true
     @State private var workingKey: String?
     @State private var confirmingClear = false
+    @State private var confirmingRestoreAll = false
     @State private var restoreTarget: GlobalDeletedGroup?
     @State private var nameFilter = ""
 
@@ -104,11 +105,29 @@ struct GlobalRecentlyDeletedView: View {
         .toolbar {
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("Restore all") {
+                        confirmingRestoreAll = true
+                    }
+                    .disabled(workingKey != nil)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
                         confirmingClear = true
                     }
                 }
             }
+        }
+        .confirmationDialog(
+            "Restore all deleted images?",
+            isPresented: $confirmingRestoreAll,
+            titleVisibility: .visible
+        ) {
+            Button("Restore all") {
+                restoreAllDeleted()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(restoreAllDeletedMessage)
         }
         .confirmationDialog(
             "Clear all deleted images?",
@@ -295,6 +314,31 @@ struct GlobalRecentlyDeletedView: View {
         workingKey = "restore-all-\(group.sessionID)"
         Task { @MainActor in
             if let db = database(for: group.sessionID) {
+                for record in group.records {
+                    await db.restoreDeletedImage(id: record.id)
+                }
+                await db.close()
+            }
+            await load()
+            workingKey = nil
+        }
+    }
+
+    private var restoreAllDeletedMessage: String {
+        let images = groups.reduce(0) { $0 + $1.records.count }
+        let sessions = groups.count
+        let imageText = images == 1 ? "1 image" : "\(images) images"
+        let sessionText = sessions == 1 ? "1 session" : "\(sessions) sessions"
+        return "Restores \(imageText) across \(sessionText) back into their galleries."
+    }
+
+    private func restoreAllDeleted() {
+        guard workingKey == nil, !groups.isEmpty else { return }
+        workingKey = "restore-everything"
+        let targets = groups
+        Task { @MainActor in
+            for group in targets {
+                guard let db = database(for: group.sessionID) else { continue }
                 for record in group.records {
                     await db.restoreDeletedImage(id: record.id)
                 }
