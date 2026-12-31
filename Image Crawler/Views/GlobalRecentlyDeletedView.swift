@@ -322,7 +322,6 @@ struct GlobalRecentlyDeletedView: View {
 
     private func row(_ row: GlobalDeletedRow) -> some View {
         let record = row.record
-        let key = row.id
         return HStack(spacing: 12) {
             thumbnail(record)
             VStack(alignment: .leading, spacing: 3) {

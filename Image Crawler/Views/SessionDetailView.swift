@@ -227,7 +227,7 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
         .toolbar {
-            if let database, !isSelecting {
+            if database != nil, !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingOverview = true
