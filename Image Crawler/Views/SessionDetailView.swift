@@ -230,6 +230,11 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Tags", systemImage: "tag")
                         }
+                        NavigationLink {
+                            SessionHostsView(summary: summary, database: database)
+                        } label: {
+                            Label("Hosts", systemImage: "globe")
+                        }
                         Button {
                             exportArchive()
                         } label: {

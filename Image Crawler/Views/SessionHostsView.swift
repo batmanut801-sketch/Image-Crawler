@@ -1,0 +1,127 @@
+//
+//  SessionHostsView.swift
+//  Image Crawler
+//
+//  Every host that served images in a saved session, ranked by image count.
+//
+
+import SwiftUI
+
+struct SessionHostsView: View {
+    private struct HostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
+    let summary: SessionSummary
+    let database: SessionDatabase
+
+    @State private var hosts: [HostCount] = []
+    @State private var totalImages = 0
+    @State private var isLoading = true
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if hosts.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    VStack(spacing: 16) {
+                        summaryCard
+                        hostsCard
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .navigationTitle("Hosts")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private var summaryCard: some View {
+        HStack(spacing: 0) {
+            statColumn(title: hosts.count == 1 ? "Host" : "Hosts", value: "\(hosts.count)")
+            columnDivider
+            statColumn(title: totalImages == 1 ? "Image" : "Images", value: "\(totalImages)")
+        }
+        .padding(16)
+        .background(cardBackground)
+    }
+
+    private func statColumn(title: String, value: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.title2.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var columnDivider: some View {
+        Rectangle()
+            .fill(Color(.separator))
+            .frame(width: 1, height: 36)
+    }
+
+    private var hostsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Image hosts")
+                .font(.headline)
+            let maxCount = hosts.map { $0.count }.max() ?? 1
+            ForEach(hosts) { item in
+                HostBarRow(
+                    host: item.host,
+                    count: item.count,
+                    maxCount: maxCount,
+                    valueText: "\(item.count) · \(percentText(item.count))"
+                )
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No hosts yet", systemImage: "globe")
+        } description: {
+            Text("This session has no images, so no hosts have served any yet.")
+        }
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(Color(.secondarySystemGroupedBackground))
+    }
+
+    private func percentText(_ count: Int) -> String {
+        guard totalImages > 0 else { return "0%" }
+        let percent = Int((Double(count) / Double(totalImages) * 100).rounded())
+        if percent == 0 && count > 0 { return "<1%" }
+        return "\(percent)%"
+    }
+
+    private func load() async {
+        let counts = await database.hostCounts()
+        hosts = counts
+            .map { HostCount(host: $0.key, count: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.host.localizedCaseInsensitiveCompare(rhs.host) == .orderedAscending
+            }
+        totalImages = counts.values.reduce(0, +)
+        isLoading = false
+    }
+}
