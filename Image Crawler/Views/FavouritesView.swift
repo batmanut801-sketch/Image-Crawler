@@ -62,6 +62,7 @@ struct FavouritesView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
     @State private var selectedTag: String?
+    @State private var untaggedOnly = false
     @State private var selectedHost: String?
     @State private var selectedOrientation: SessionDetailView.OrientationFilter = .all
     @State private var sort: FavouritesSort = .newest
@@ -94,7 +95,7 @@ struct FavouritesView: View {
                     if !hostCounts.isEmpty {
                         hostFilterBar
                     }
-                    if !tagCounts.isEmpty {
+                    if !tagCounts.isEmpty || untaggedCount > 0 {
                         tagFilterBar
                     }
                     orientationFilterBar
@@ -107,6 +108,7 @@ struct FavouritesView: View {
                             Button("Clear filters") {
                                 searchText = ""
                                 selectedTag = nil
+                                untaggedOnly = false
                                 selectedHost = nil
                                 selectedOrientation = .all
                             }
@@ -252,6 +254,16 @@ struct FavouritesView: View {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
     }
 
+    private var untaggedCount: Int {
+        var total = 0
+        for group in groups {
+            for record in group.images where (group.tagsByImage[record.id] ?? []).isEmpty {
+                total += 1
+            }
+        }
+        return total
+    }
+
     private var hostCounts: [FavouriteHostCount] {
         var counts: [String: Int] = [:]
         for group in groups {
@@ -271,7 +283,7 @@ struct FavouritesView: View {
     }
 
     private var emptyResultsMessage: String {
-        let hasFilter = selectedHost != nil || selectedTag != nil || selectedOrientation != .all
+        let hasFilter = selectedHost != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all
         if !query.isEmpty && hasFilter {
             return "No starred image matches the current filters and “\(query)”."
         }
@@ -285,6 +297,9 @@ struct FavouritesView: View {
             return selectedOrientation == .portrait
                 ? "No starred image is taller than wide."
                 : "No starred image is wider than tall."
+        }
+        if untaggedOnly {
+            return "No starred image is untagged."
         }
         return "No starred image carries the tag “\(selectedTag ?? "")”."
     }
@@ -306,10 +321,11 @@ struct FavouritesView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if selectedHost != nil || selectedTag != nil || selectedOrientation != .all || !query.isEmpty {
+                if selectedHost != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !query.isEmpty {
                     Button {
                         searchText = ""
                         selectedTag = nil
+                        untaggedOnly = false
                         selectedHost = nil
                         selectedOrientation = .all
                     } label: {
@@ -330,13 +346,24 @@ struct FavouritesView: View {
             HStack(spacing: 8) {
                 Button {
                     selectedTag = nil
+                    untaggedOnly = false
                 } label: {
-                    tagChip("All favourites", isSelected: selectedTag == nil)
+                    tagChip("All favourites", isSelected: selectedTag == nil && !untaggedOnly)
                 }
                 .buttonStyle(.plain)
+                if untaggedCount > 0 {
+                    Button {
+                        selectedTag = nil
+                        untaggedOnly = true
+                    } label: {
+                        tagChip("Untagged (\(untaggedCount))", isSelected: untaggedOnly)
+                    }
+                    .buttonStyle(.plain)
+                }
                 ForEach(tagCounts) { item in
                     Button {
                         selectedTag = item.tag
+                        untaggedOnly = false
                     } label: {
                         tagChip("\(item.tag) (\(item.count))", isSelected: selectedTag == item.tag)
                     }
@@ -381,7 +408,7 @@ struct FavouritesView: View {
 
     private var displayedGroups: [FavouriteGroup] {
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil && selectedHost == nil && selectedOrientation == .all {
+        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedOrientation == .all {
             matching = groups
         } else {
             matching = groups.compactMap { group in
@@ -415,6 +442,9 @@ struct FavouritesView: View {
         guard matchesOrientation(record) else { return false }
         if let selectedHost {
             guard host(of: record.url) == selectedHost else { return false }
+        }
+        if untaggedOnly {
+            guard (group.tagsByImage[record.id] ?? []).isEmpty else { return false }
         }
         if let selectedTag {
             guard (group.tagsByImage[record.id] ?? []).contains(selectedTag) else { return false }
@@ -543,6 +573,14 @@ struct FavouritesView: View {
             }
             if !stillPresent {
                 self.selectedTag = nil
+            }
+        }
+        if untaggedOnly {
+            let stillPresent = found.contains { group in
+                group.images.contains { (group.tagsByImage[$0.id] ?? []).isEmpty }
+            }
+            if !stillPresent {
+                self.untaggedOnly = false
             }
         }
         if let selectedHost {
