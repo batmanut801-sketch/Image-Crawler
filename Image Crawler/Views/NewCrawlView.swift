@@ -9,6 +9,7 @@ struct NewCrawlView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settingsStore: SettingsStore
     @ObservedObject private var presetStore = PresetStore.shared
+    @ObservedObject private var recentStore = RecentAddressStore.shared
 
     @State private var urlText = ""
     @State private var nameText = ""
@@ -53,10 +54,34 @@ struct NewCrawlView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .lineLimit(1...6)
+                if !recentStore.addresses.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(recentStore.addresses, id: \.self) { address in
+                                Button {
+                                    applyRecent(address)
+                                } label: {
+                                    Label(address, systemImage: "clock.arrow.circlepath")
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.accentColor)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(maxWidth: 240, alignment: .leading)
+                                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
             } header: {
                 Text("Start URLs")
             } footer: {
-                Text("One address per line. Every address is crawled into the same session with the same settings.")
+                Text(recentStore.addresses.isEmpty ? "One address per line. Every address is crawled into the same session with the same settings." : "One address per line. Every address is crawled into the same session with the same settings. Tap a recent address to reuse it.")
             }
 
             Section("Session name") {
@@ -150,6 +175,17 @@ struct NewCrawlView: View {
         return presetStore.presets.first { $0.id == selectedPresetID }?.name
     }
 
+    private func applyRecent(_ address: String) {
+        let existing = urlText.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if existing.isEmpty {
+            urlText = address
+        } else if !existing.contains(address) {
+            urlText = (existing + [address]).joined(separator: "\n")
+        }
+    }
+
     private func parseStartURLs() -> [URL]? {
         var seen = Set<String>()
         var urls: [URL] = []
@@ -193,6 +229,7 @@ struct NewCrawlView: View {
         Task { @MainActor in
             do {
                 let session = try await SessionStore.create(name: sessionName, startURLs: urls, settings: settings)
+                RecentAddressStore.shared.record(urls)
                 let crawlRun = CrawlRun(startURLs: urls, sessionName: sessionName, settings: settings, database: session.database)
                 self.run = crawlRun
                 self.starting = false
