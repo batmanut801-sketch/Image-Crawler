@@ -40,6 +40,7 @@ struct GlobalRecentlyDeletedView: View {
     @State private var restoreTarget: GlobalDeletedGroup?
     @State private var nameFilter = ""
     @State private var sort: DeletedSort = .newest
+    @State private var copiedNotice: String?
 
     private var trimmedFilter: String {
         nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,6 +134,17 @@ struct GlobalRecentlyDeletedView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -159,6 +171,18 @@ struct GlobalRecentlyDeletedView: View {
                     Button("Clear all") {
                         confirmingClear = true
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyLinks()
+                        } label: {
+                            Label("Copy links", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Recently deleted actions")
                 }
             }
         }
@@ -391,6 +415,20 @@ struct GlobalRecentlyDeletedView: View {
             }
             await load()
             workingKey = nil
+        }
+    }
+
+    private func copyLinks() {
+        let urls = filteredGroups.flatMap { group in group.records.map { $0.url } }.filter { !$0.isEmpty }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        let message = urls.count == 1 ? "Copied 1 link" : "Copied \(urls.count) links"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
