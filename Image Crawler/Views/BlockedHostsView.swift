@@ -203,7 +203,11 @@ struct BlockedHostsView: View {
     private func shareHosts() {
         let hosts = blockedHosts
         guard !hosts.isEmpty else { return }
-        let text = hosts.joined(separator: "\n")
+        let lines = hosts.map { host -> String in
+            guard let entry = usage[host], entry.images > 0 else { return host }
+            return "\(host)\t\(usageText(for: host))"
+        }
+        let text = lines.joined(separator: "\n")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-hosts.txt")
         do {
             try text.write(to: fileURL, atomically: true, encoding: .utf8)
