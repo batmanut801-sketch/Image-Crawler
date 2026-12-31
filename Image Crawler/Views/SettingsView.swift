@@ -166,10 +166,11 @@ struct SettingsView: View {
                 Stepper(value: $settingsStore.settings.hostDelayMilliseconds, in: 0...5000, step: 100) {
                     valueRow("Delay per host", value: settingsStore.settings.hostDelayMilliseconds == 0 ? "Off" : "\(settingsStore.settings.hostDelayMilliseconds) ms")
                 }
+                Toggle("Open start page first", isOn: $settingsStore.settings.openStartPageFirst)
             } header: {
                 Text("Politeness")
             } footer: {
-                Text("Before the first request to a website its robots.txt is read, and pages and images it disallows are skipped. The delay waits this long between two requests to the same host.")
+                Text("Before the first request to a website its robots.txt is read, and pages and images it disallows are skipped. The delay waits this long between two requests to the same host. With Open start page first on, the first start address opens in a browser inside the app before each crawl so the site can set its cookies; tap Done there and the crawl uses them.")
             }
 
             Section {

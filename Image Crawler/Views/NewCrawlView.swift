@@ -19,6 +19,14 @@ struct NewCrawlView: View {
     @State private var starting = false
     @State private var errorMessage: String?
     @State private var run: CrawlRun?
+    @State private var firstPageRequest: FirstPageRequest?
+    @State private var pendingStart: PendingStart?
+
+    private struct PendingStart {
+        let urls: [URL]
+        let sessionName: String
+        let settings: CrawlSettings
+    }
 
     private let initialSettings: CrawlSettings?
 
@@ -41,6 +49,17 @@ struct NewCrawlView: View {
             }
             .onAppear {
                 applyDefaultPresetIfNeeded()
+            }
+            .sheet(item: $firstPageRequest, onDismiss: {
+                startPendingCrawl()
+            }) { request in
+                FirstPageBrowserView(request: request) { proceed in
+                    if !proceed {
+                        pendingStart = nil
+                        starting = false
+                    }
+                    firstPageRequest = nil
+                }
             }
         }
     }
@@ -292,6 +311,22 @@ struct NewCrawlView: View {
         let fallbackName = urls.count > 1 ? "\(firstHost) +\(urls.count - 1)" : firstHost
         let sessionName = typedName.isEmpty ? fallbackName : typedName
         let settings = settingsStore.settings
+        if let request = FirstPageRequest.make(urls: urls, settings: settings) {
+            pendingStart = PendingStart(urls: urls, sessionName: sessionName, settings: settings)
+            firstPageRequest = request
+            return
+        }
+        beginCrawl(urls: urls, sessionName: sessionName, settings: settings)
+    }
+
+    private func startPendingCrawl() {
+        guard let pending = pendingStart else { return }
+        pendingStart = nil
+        starting = true
+        beginCrawl(urls: pending.urls, sessionName: pending.sessionName, settings: pending.settings)
+    }
+
+    private func beginCrawl(urls: [URL], sessionName: String, settings: CrawlSettings) {
         Task { @MainActor in
             do {
                 let session = try await SessionStore.create(name: sessionName, startURLs: urls, settings: settings)

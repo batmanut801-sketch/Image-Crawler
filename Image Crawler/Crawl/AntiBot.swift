@@ -77,6 +77,21 @@ enum AntiBot {
     static func solve(url: URL, settings: CrawlSettings) async -> Bool {
         await ChallengeRunner.shared.solve(url: url, userAgent: settings.userAgent, timeout: settings.requestTimeout)
     }
+
+    /// Copies every cookie the in-app browser holds for these hosts into the
+    /// shared cookie store, so a crawl sends what a visit to the page handed out.
+    @discardableResult
+    static func importCookies(forHosts hosts: [String]) async -> Int {
+        let lowered = hosts.map { $0.lowercased() }.filter { !$0.isEmpty }
+        guard !lowered.isEmpty else { return 0 }
+        let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        var imported = 0
+        for cookie in cookies where lowered.contains(where: { AntiBotCookie.matches(cookie, host: $0) }) {
+            HTTPCookieStorage.shared.setCookie(cookie)
+            imported += 1
+        }
+        return imported
+    }
 }
 
 @MainActor

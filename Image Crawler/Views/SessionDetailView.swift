@@ -114,6 +114,8 @@ struct SessionDetailView: View {
     @State private var sessionSettingsOverride: CrawlSettings?
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
+    @State private var firstPageRequest: FirstPageRequest?
+    @State private var pendingRun: CrawlRun?
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var isLocked = false
@@ -562,6 +564,16 @@ struct SessionDetailView: View {
 
     private var runSheetLayer: some View {
         alertsLayerC
+        .sheet(item: $firstPageRequest, onDismiss: {
+            startPendingRun()
+        }) { request in
+            FirstPageBrowserView(request: request) { proceed in
+                if !proceed {
+                    pendingRun = nil
+                }
+                firstPageRequest = nil
+            }
+        }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             activeRun = nil
             Task { await load() }
@@ -1733,6 +1745,23 @@ struct SessionDetailView: View {
         let settings = sessionSettingsOverride ?? openSession.settings ?? settingsStore.settings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: urls, sessionName: name, settings: settings, database: openSession.database)
+        startRun(run, urls: urls, settings: settings)
+    }
+
+    private func startRun(_ run: CrawlRun, urls: [URL], settings: CrawlSettings) {
+        if let request = FirstPageRequest.make(urls: urls, settings: settings) {
+            pendingRun = run
+            firstPageRequest = request
+            return
+        }
+        activeRun = run
+        isPresentingRun = true
+        run.start()
+    }
+
+    private func startPendingRun() {
+        guard let run = pendingRun else { return }
+        pendingRun = nil
         activeRun = run
         isPresentingRun = true
         run.start()
@@ -1755,9 +1784,7 @@ struct SessionDetailView: View {
         let settings = currentSessionSettings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: urls, startDepths: depths, sessionName: name, settings: settings, database: openSession.database)
-        activeRun = run
-        isPresentingRun = true
-        run.start()
+        startRun(run, urls: urls, settings: settings)
     }
 
     private func crawlFrom(_ page: PageRecord) {
@@ -1767,9 +1794,7 @@ struct SessionDetailView: View {
         let settings = currentSessionSettings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: [url], startDepths: [url.absoluteString: page.depth], sessionName: name, settings: settings, database: openSession.database)
-        activeRun = run
-        isPresentingRun = true
-        run.start()
+        startRun(run, urls: [url], settings: settings)
     }
 
     private var lockedView: some View {

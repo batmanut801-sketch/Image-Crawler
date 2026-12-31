@@ -50,6 +50,8 @@ struct SessionsView: View {
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
     @State private var copiedNotice: String?
+    @State private var firstPageRequest: FirstPageRequest?
+    @State private var pendingRun: CrawlRun?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -452,6 +454,16 @@ struct SessionsView: View {
                 compareBase = nil
             }
         }
+        .sheet(item: $firstPageRequest, onDismiss: {
+            startPendingRun()
+        }) { request in
+            FirstPageBrowserView(request: request) { proceed in
+                if !proceed {
+                    pendingRun = nil
+                }
+                firstPageRequest = nil
+            }
+        }
         .sheet(isPresented: $showingNewCrawl, onDismiss: {
             Task { await reload() }
         }) {
@@ -709,12 +721,25 @@ struct SessionsView: View {
             guard !urls.isEmpty else { return }
             let settings = open.settings ?? settingsStore.settings
             let run = CrawlRun(startURLs: urls, sessionName: open.name, settings: settings, database: open.database)
+            if let request = FirstPageRequest.make(urls: urls, settings: settings) {
+                pendingRun = run
+                firstPageRequest = request
+                return
+            }
             activeRun = run
             isPresentingRun = true
             run.start()
         } catch {
             return
         }
+    }
+
+    private func startPendingRun() {
+        guard let run = pendingRun else { return }
+        pendingRun = nil
+        activeRun = run
+        isPresentingRun = true
+        run.start()
     }
 
     @MainActor
