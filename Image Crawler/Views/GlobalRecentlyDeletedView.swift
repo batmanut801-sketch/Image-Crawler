@@ -1,0 +1,206 @@
+//
+//  GlobalRecentlyDeletedView.swift
+//  Image Crawler
+//
+//  Images deleted from any saved session, grouped by session.
+//
+
+import SwiftUI
+import UIKit
+
+struct GlobalDeletedGroup: Identifiable {
+    let sessionID: String
+    let sessionName: String
+    let records: [DeletedImageRecord]
+
+    var id: String { sessionID }
+}
+
+struct GlobalDeletedRow: Identifiable {
+    let sessionID: String
+    let record: DeletedImageRecord
+
+    var id: String { "\(sessionID)-\(record.id)" }
+}
+
+struct GlobalRecentlyDeletedView: View {
+    @State private var groups: [GlobalDeletedGroup] = []
+    @State private var isLoading = true
+    @State private var workingKey: String?
+    @State private var confirmingClear = false
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if groups.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        ForEach(groups) { group in
+                            sessionCard(group)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+        }
+        .navigationTitle("Recently deleted")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Clear all") {
+                        confirmingClear = true
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Clear all deleted images?",
+            isPresented: $confirmingClear,
+            titleVisibility: .visible
+        ) {
+            Button("Clear all", role: .destructive) {
+                clearAll()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every deleted image from every session will be removed for good.")
+        }
+        .task { await load() }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "trash")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text("Nothing deleted")
+                .font(.headline)
+            Text("Images you delete from any saved session are kept here so you can restore them.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+    }
+
+    private func sessionCard(_ group: GlobalDeletedGroup) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(group.sessionName)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(group.records.count == 1 ? "1 deleted" : "\(group.records.count) deleted")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            ForEach(group.records) { record in
+                if record.id != group.records.first?.id {
+                    Divider()
+                }
+                row(GlobalDeletedRow(sessionID: group.sessionID, record: record))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func row(_ row: GlobalDeletedRow) -> some View {
+        let record = row.record
+        let key = row.id
+        return HStack(spacing: 12) {
+            thumbnail(record)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(record.width) × \(record.height)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                Text(ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Restore") {
+                restore(row)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(workingKey != nil)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func thumbnail(_ record: DeletedImageRecord) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(.tertiarySystemFill))
+            if let image = UIImage(data: record.thumbData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 52, height: 52)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func database(for sessionID: String) -> SessionDatabase? {
+        let url = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+        return try? SessionDatabase(fileURL: url)
+    }
+
+    private func load() async {
+        let summaries = await SessionStore.list()
+        var loaded: [GlobalDeletedGroup] = []
+        for summary in summaries {
+            guard let db = database(for: summary.id) else { continue }
+            let deleted = await db.deletedImages()
+            await db.close()
+            guard !deleted.isEmpty else { continue }
+            loaded.append(GlobalDeletedGroup(sessionID: summary.id, sessionName: summary.name, records: deleted))
+        }
+        groups = loaded
+        isLoading = false
+    }
+
+    private func restore(_ row: GlobalDeletedRow) {
+        guard workingKey == nil else { return }
+        workingKey = row.id
+        Task { @MainActor in
+            if let db = database(for: row.sessionID) {
+                await db.restoreDeletedImage(id: row.record.id)
+                await db.close()
+            }
+            await load()
+            workingKey = nil
+        }
+    }
+
+    private func clearAll() {
+        guard workingKey == nil else { return }
+        workingKey = ""
+        let sessionIDs = groups.map { $0.sessionID }
+        Task { @MainActor in
+            for sessionID in sessionIDs {
+                guard let db = database(for: sessionID) else { continue }
+                await db.clearDeletedImages()
+                await db.close()
+            }
+            await load()
+            workingKey = nil
+        }
+    }
+}

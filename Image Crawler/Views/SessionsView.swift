@@ -171,6 +171,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("All sessions overview")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalRecentlyDeletedView()
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Recently deleted")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {
