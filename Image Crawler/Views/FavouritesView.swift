@@ -43,11 +43,19 @@ struct FavouritesView: View {
         var id: String { tag }
     }
 
+    private struct FavouriteHostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
     @State private var selectedTag: String?
+    @State private var selectedHost: String?
     @State private var sort: FavouritesSort = .newest
 
     @State private var isSavingToAlbum = false
@@ -72,6 +80,9 @@ struct FavouritesView: View {
                 }
             } else {
                 VStack(spacing: 0) {
+                    if !hostCounts.isEmpty {
+                        hostFilterBar
+                    }
                     if !tagCounts.isEmpty {
                         tagFilterBar
                     }
@@ -79,11 +90,12 @@ struct FavouritesView: View {
                         ContentUnavailableView {
                             Label("No matches", systemImage: "star")
                         } description: {
-                            Text(query.isEmpty ? "No starred image carries the tag “\(selectedTag ?? "")”." : "No starred image matches “\(query)”.")
+                            Text(emptyResultsMessage)
                         } actions: {
                             Button("Clear filters") {
                                 searchText = ""
                                 selectedTag = nil
+                                selectedHost = nil
                             }
                             .buttonStyle(.borderedProminent)
                         }
@@ -202,6 +214,72 @@ struct FavouritesView: View {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
     }
 
+    private var hostCounts: [FavouriteHostCount] {
+        var counts: [String: Int] = [:]
+        for group in groups {
+            for record in group.images {
+                guard let host = host(of: record.url) else { continue }
+                counts[host, default: 0] += 1
+            }
+        }
+        return counts
+            .map { FavouriteHostCount(host: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
+    }
+
+    private func host(of urlString: String) -> String? {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host
+    }
+
+    private var emptyResultsMessage: String {
+        if !query.isEmpty && (selectedHost != nil || selectedTag != nil) {
+            return "No starred image matches the current filters and “\(query)”."
+        }
+        if !query.isEmpty {
+            return "No starred image matches “\(query)”."
+        }
+        if let selectedHost {
+            return "No starred image came from the host “\(selectedHost)”."
+        }
+        return "No starred image carries the tag “\(selectedTag ?? "")”."
+    }
+
+    private var hostFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedHost = nil
+                } label: {
+                    tagChip("All hosts", isSelected: selectedHost == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(hostCounts) { item in
+                    Button {
+                        selectedHost = item.host
+                    } label: {
+                        tagChip("\(item.host) (\(item.count))", isSelected: selectedHost == item.host)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if selectedHost != nil || selectedTag != nil || !query.isEmpty {
+                    Button {
+                        searchText = ""
+                        selectedTag = nil
+                        selectedHost = nil
+                    } label: {
+                        tagChip("Clear", isSelected: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear filters")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
     private var tagFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -240,7 +318,7 @@ struct FavouritesView: View {
 
     private var displayedGroups: [FavouriteGroup] {
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil {
+        if query.isEmpty && selectedTag == nil && selectedHost == nil {
             matching = groups
         } else {
             matching = groups.compactMap { group in
@@ -263,6 +341,9 @@ struct FavouritesView: View {
     }
 
     private func matches(_ record: ImageRecord, in group: FavouriteGroup) -> Bool {
+        if let selectedHost {
+            guard host(of: record.url) == selectedHost else { return false }
+        }
         if let selectedTag {
             guard (group.tagsByImage[record.id] ?? []).contains(selectedTag) else { return false }
         }
@@ -328,6 +409,14 @@ struct FavouritesView: View {
             }
             if !stillPresent {
                 self.selectedTag = nil
+            }
+        }
+        if let selectedHost {
+            let stillPresent = found.contains { group in
+                group.images.contains { host(of: $0.url) == selectedHost }
+            }
+            if !stillPresent {
+                self.selectedHost = nil
             }
         }
         isLoading = false
