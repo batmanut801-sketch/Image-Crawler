@@ -110,6 +110,7 @@ struct AllSessionsOverviewView: View {
     @State private var copiedNotice: String?
     @State private var confirmingClearDeleted = false
     @State private var isClearingDeleted = false
+    @State private var recentlyDeletedTarget: SessionSummary?
 
     var body: some View {
         ZStack {
@@ -182,6 +183,11 @@ struct AllSessionsOverviewView: View {
         }
         .navigationDestination(item: $hostComparison) { pair in
             CompareHostsView(first: pair.first, second: pair.second)
+        }
+        .navigationDestination(item: $recentlyDeletedTarget) { summary in
+            SessionRecentlyDeletedScreen(summary: summary) {
+                Task { await load() }
+            }
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -520,6 +526,13 @@ struct AllSessionsOverviewView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                recentlyDeletedTarget = summary
+                            } label: {
+                                Label("Recently deleted", systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }
@@ -1041,5 +1054,27 @@ struct AllSessionsOverviewView: View {
             hostSessionCounts: hostSessions
         )
         isLoading = false
+    }
+}
+
+private struct SessionRecentlyDeletedScreen: View {
+    let summary: SessionSummary
+    let onRestored: () -> Void
+
+    @State private var database: SessionDatabase?
+
+    var body: some View {
+        Group {
+            if let database {
+                RecentlyDeletedView(database: database, onRestored: onRestored)
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            guard database == nil else { return }
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            database = try? SessionDatabase(fileURL: databaseURL)
+        }
     }
 }
