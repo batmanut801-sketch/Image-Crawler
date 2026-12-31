@@ -17,6 +17,8 @@ struct CrawlSettings: Codable, Equatable {
     var includeTermsText: String = ""
     var excludeTermsText: String = ""
     var allowCrossHostImages: Bool = true
+    var skipDuplicateImages: Bool = true
+    var skipHostsText: String = ""
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
     var skipDuplicateImages: Bool = true
@@ -41,6 +43,8 @@ struct CrawlSettings: Codable, Equatable {
         includeTermsText = try container.decodeIfPresent(String.self, forKey: .includeTermsText) ?? defaults.includeTermsText
         excludeTermsText = try container.decodeIfPresent(String.self, forKey: .excludeTermsText) ?? defaults.excludeTermsText
         allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages
+        skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
+        skipHostsText = try container.decodeIfPresent(String.self, forKey: .skipHostsText) ?? defaults.skipHostsText
         minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
         skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
@@ -51,6 +55,7 @@ struct CrawlSettings: Codable, Equatable {
 
     var includeTerms: [String] { CrawlSettings.terms(from: includeTermsText) }
     var excludeTerms: [String] { CrawlSettings.terms(from: excludeTermsText) }
+    var skipHosts: [String] { CrawlSettings.terms(from: skipHostsText) }
 
     var hostDelay: TimeInterval {
         TimeInterval(max(0, hostDelayMilliseconds)) / 1000

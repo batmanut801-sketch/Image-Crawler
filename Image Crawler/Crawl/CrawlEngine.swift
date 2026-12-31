@@ -402,6 +402,9 @@ enum CrawlEngine {
         if !extensionName.isEmpty && skippedImageExtensions.contains(extensionName) {
             return false
         }
+        if isHostBlocked(url, settings: settings) {
+            return false
+        }
         if !settings.allowCrossHostImages && !allowedHosts.contains(normalizedHost(of: url)) {
             return false
         }
@@ -410,6 +413,20 @@ enum CrawlEngine {
             return false
         }
         return true
+    }
+
+    private static func isHostBlocked(_ url: URL, settings: CrawlSettings) -> Bool {
+        let hosts = settings.skipHosts
+        guard !hosts.isEmpty else { return false }
+        let host = normalizedHost(of: url)
+        guard !host.isEmpty else { return false }
+        for entry in hosts {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !blocked.isEmpty && (host == blocked || host.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
     }
 
     private static func matchesTerms(_ loweredURL: String, includes: [String], excludes: [String]) -> Bool {

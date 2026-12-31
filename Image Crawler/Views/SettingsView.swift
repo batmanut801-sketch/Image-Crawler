@@ -63,10 +63,13 @@ struct SettingsView: View {
                 Stepper(value: $settingsStore.settings.minImageSide, in: 0...4000, step: 50) {
                     valueRow("Min image side", value: settingsStore.settings.minImageSide == 0 ? "Off" : "\(settingsStore.settings.minImageSide) px")
                 }
+                TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settingsStore.settings.skipHostsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
             } header: {
                 Text("Images")
             } footer: {
-                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again.")
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored.")
             }
 
             Section {
