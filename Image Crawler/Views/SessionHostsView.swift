@@ -23,6 +23,7 @@ struct SessionHostsView: View {
     @State private var totalImages = 0
     @State private var isLoading = true
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
 
     var body: some View {
         ZStack {
@@ -54,7 +55,40 @@ struct SessionHostsView: View {
         }
         .navigationTitle("Hosts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !hosts.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareHosts()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share host list")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func shareHosts() {
+        guard !hosts.isEmpty else { return }
+        var lines: [String] = [
+            "Image Crawler — hosts for \(summary.name.isEmpty ? "Untitled" : summary.name)",
+            ""
+        ]
+        for item in hosts {
+            lines.append("\(item.host)\t\(item.count) \(item.count == 1 ? "image" : "images")\t\(percentText(item.count))")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-hosts.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var summaryCard: some View {
