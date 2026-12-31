@@ -25,6 +25,7 @@ struct AllSessionsOverview {
     let favouriteCounts: [String: Int]
     let hostCounts: [SessionStats.HostCount]
     let hostStorageBytes: [String: Int]
+    let hostSessionCounts: [String: Int]
 }
 
 enum SessionRanking: String, CaseIterable, Identifiable {
@@ -84,6 +85,9 @@ struct AllSessionsOverviewView: View {
     @State private var hostFilter = ""
     @State private var hostSort: HostsSort = .mostImages
     @State private var shareFile: SharePayload?
+    @State private var compareHostBase: HostComparisonStats?
+    @State private var pendingHostComparison: HostComparison?
+    @State private var hostComparison: HostComparison?
 
     var body: some View {
         ZStack {
@@ -122,8 +126,22 @@ struct AllSessionsOverviewView: View {
                 }
             }
         }
+        .navigationDestination(item: $hostComparison) { pair in
+            CompareHostsView(first: pair.first, second: pair.second)
+        }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $compareHostBase, onDismiss: {
+            if let pending = pendingHostComparison {
+                pendingHostComparison = nil
+                hostComparison = pending
+            }
+        }) { base in
+            CompareHostPicker(base: base, hosts: hostComparisonStats(overview)) { other in
+                pendingHostComparison = HostComparison(first: base, second: other)
+                compareHostBase = nil
+            }
         }
         .task { await load() }
     }
@@ -501,6 +519,15 @@ struct AllSessionsOverviewView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            if overview.hostCounts.count > 1 {
+                                Button {
+                                    compareHostBase = hostStats(entry, overview: overview)
+                                } label: {
+                                    Label("Compare with…", systemImage: "rectangle.split.2x1")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -508,6 +535,20 @@ struct AllSessionsOverviewView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(cardBackground)
+    }
+
+    private func hostStats(_ entry: SessionStats.HostCount, overview: AllSessionsOverview) -> HostComparisonStats {
+        HostComparisonStats(
+            host: entry.host,
+            images: entry.imageCount,
+            bytes: overview.hostStorageBytes[entry.host] ?? 0,
+            sessions: overview.hostSessionCounts[entry.host] ?? 0
+        )
+    }
+
+    private func hostComparisonStats(_ overview: AllSessionsOverview?) -> [HostComparisonStats] {
+        guard let overview else { return [] }
+        return overview.hostCounts.map { hostStats($0, overview: overview) }
     }
 
     private func topHosts(_ overview: AllSessionsOverview) -> [SessionStats.HostCount] {
@@ -618,6 +659,7 @@ struct AllSessionsOverviewView: View {
         var duplicates = 0
         var hosts: [String: Int] = [:]
         var hostBytes: [String: Int] = [:]
+        var hostSessions: [String: Int] = [:]
         var favourites: [String: Int] = [:]
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
@@ -655,6 +697,9 @@ struct AllSessionsOverviewView: View {
             }
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
+                if count > 0 {
+                    hostSessions[host, default: 0] += 1
+                }
             }
             for (host, bytes) in sessionHostBytes {
                 hostBytes[host, default: 0] += bytes
@@ -698,7 +743,8 @@ struct AllSessionsOverviewView: View {
             rankedSessions: ranked,
             favouriteCounts: favourites,
             hostCounts: sortedHosts,
-            hostStorageBytes: hostBytes
+            hostStorageBytes: hostBytes,
+            hostSessionCounts: hostSessions
         )
         isLoading = false
     }
