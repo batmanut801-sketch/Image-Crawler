@@ -178,6 +178,9 @@ struct AllSessionsOverviewView: View {
         if overview.blockedHostCount > 0 {
             lines.append("Blocked hosts\t\(overview.blockedHostCount)")
         }
+        if overview.totalDeleted > 0 {
+            lines.append("Recently deleted\t\(overview.totalDeleted) · \(byteText(overview.totalDeletedBytes))")
+        }
         lines.append("")
         lines.append("Sessions ranked by \(sort.rawValue.lowercased())")
         let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts)
