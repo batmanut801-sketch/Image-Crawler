@@ -29,6 +29,7 @@ struct AllSessionsOverview {
 enum SessionRanking: String, CaseIterable, Identifiable {
     case images = "Most images"
     case storage = "Largest storage"
+    case favourites = "Most favourites"
     case name = "Name A–Z"
 
     var id: String { rawValue }
@@ -37,11 +38,12 @@ enum SessionRanking: String, CaseIterable, Identifiable {
         switch self {
         case .images: return "Sessions by images"
         case .storage: return "Sessions by storage"
+        case .favourites: return "Sessions by favourites"
         case .name: return "Sessions by name"
         }
     }
 
-    func sorted(_ sessions: [SessionSummary]) -> [SessionSummary] {
+    func sorted(_ sessions: [SessionSummary], favourites: [String: Int] = [:]) -> [SessionSummary] {
         switch self {
         case .images:
             return sessions.sorted {
@@ -54,6 +56,14 @@ enum SessionRanking: String, CaseIterable, Identifiable {
                 $0.storageBytes != $1.storageBytes
                     ? $0.storageBytes > $1.storageBytes
                     : $0.createdAt > $1.createdAt
+            }
+        case .favourites:
+            return sessions.sorted { lhs, rhs in
+                let left = favourites[lhs.id] ?? 0
+                let right = favourites[rhs.id] ?? 0
+                if left != right { return left > right }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
             }
         case .name:
             return sessions.sorted {
@@ -126,7 +136,7 @@ struct AllSessionsOverviewView: View {
             "",
             "Sessions ranked by \(sort.rawValue.lowercased())"
         ]
-        let ranked = sort.sorted(overview.rankedSessions)
+        let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts)
         if ranked.isEmpty {
             lines.append("No sessions saved yet.")
         } else {
@@ -278,7 +288,7 @@ struct AllSessionsOverviewView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let matching = sort.sorted(overview.rankedSessions).filter { matchesFilter($0) }
+                let matching = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts).filter { matchesFilter($0) }
                 if matching.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No session name matches “\(trimmedFilter)”.")
@@ -291,13 +301,13 @@ struct AllSessionsOverviewView: View {
                         .controlSize(.small)
                     }
                 } else {
-                    let maxValue = matching.map { barValue(for: $0) }.max() ?? 1
+                    let maxValue = matching.map { barValue(for: $0, starred: overview.favouriteCounts[$0.id] ?? 0) }.max() ?? 1
                     ForEach(matching) { summary in
                         NavigationLink(value: summary) {
                             HStack(spacing: 8) {
                                 HostBarRow(
                                     host: summary.name,
-                                    count: barValue(for: summary),
+                                    count: barValue(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0),
                                     maxCount: max(maxValue, 1),
                                     valueText: valueText(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0)
                                 )
@@ -353,10 +363,12 @@ struct AllSessionsOverviewView: View {
         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func barValue(for summary: SessionSummary) -> Int {
+    private func barValue(for summary: SessionSummary, starred: Int) -> Int {
         switch sort {
         case .storage:
             return summary.storageBytes
+        case .favourites:
+            return starred
         case .images, .name:
             return summary.imageCount
         }
@@ -367,7 +379,7 @@ struct AllSessionsOverviewView: View {
         switch sort {
         case .storage:
             base = byteText(summary.storageBytes)
-        case .images, .name:
+        case .images, .favourites, .name:
             base = "\(summary.imageCount)"
         }
         return "\(base) · ★ \(starred)"
