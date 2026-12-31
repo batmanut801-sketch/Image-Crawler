@@ -150,6 +150,14 @@ struct HostImagesView: View {
                     }
                     .accessibilityLabel("Copy links")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareLinks()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share links")
+                }
             }
         }
         .alert("Save to album", isPresented: $showingAlbumAlert) {
@@ -484,6 +492,24 @@ struct HostImagesView: View {
                 isExportingArchive = false
                 archiveError = error.localizedDescription
             }
+        }
+    }
+
+    private func shareLinks() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var blocks: [String] = []
+        for group in listed {
+            let urls = group.images.map { $0.url }.joined(separator: "\n")
+            blocks.append("\(group.summary.name)\n\(urls)")
+        }
+        let text = blocks.joined(separator: "\n\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
