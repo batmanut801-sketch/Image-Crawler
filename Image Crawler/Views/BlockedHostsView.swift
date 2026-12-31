@@ -16,6 +16,7 @@ struct BlockedHostsView: View {
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
     @State private var usage: [String: BlockedHostUsage] = [:]
+    @State private var showClearConfirmation = false
 
     private struct BlockedHostUsage {
         var images = 0
@@ -82,6 +83,7 @@ struct BlockedHostsView: View {
                         .scrollContentBackground(.hidden)
                         .listRowSpacing(10)
                     }
+                    clearAllButton
                 }
             }
         }
@@ -113,9 +115,47 @@ struct BlockedHostsView: View {
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
         }
+        .confirmationDialog(
+            "Unblock all blocked hosts?",
+            isPresented: $showClearConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Clear all", role: .destructive) {
+                clearAllHosts()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(clearConfirmationMessage)
+        }
         .task {
             await loadUsage()
         }
+    }
+
+    private var clearAllButton: some View {
+        Button(role: .destructive) {
+            showClearConfirmation = true
+        } label: {
+            Label("Clear all", systemImage: "trash")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private var clearConfirmationMessage: String {
+        let count = blockedHosts.count
+        return count == 1
+            ? "This removes 1 host from Skip image hosts so future crawls take its images again."
+            : "This removes all \(count) hosts from Skip image hosts so future crawls take their images again."
+    }
+
+    private func clearAllHosts() {
+        settingsStore.settings.skipHostsText = ""
+        searchText = ""
+        usage = [:]
     }
 
     private func shareHosts() {
