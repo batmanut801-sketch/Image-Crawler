@@ -25,6 +25,7 @@ struct SessionTagsView: View {
     @State private var renamingTag: SessionTagCount?
     @State private var renameText = ""
     @State private var tagToDelete: SessionTagCount?
+    @State private var sharePayload: SharePayload?
 
     var body: some View {
         ZStack {
@@ -45,6 +46,21 @@ struct SessionTagsView: View {
         }
         .navigationTitle("Tags")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !tags.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareTags()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share tags")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
         .alert("Rename tag", isPresented: renameAlertBinding, presenting: renamingTag) { item in
             TextField("New label", text: $renameText)
@@ -131,6 +147,21 @@ struct SessionTagsView: View {
     private func load() async {
         tags = await loadTags()
         isLoading = false
+    }
+
+    private func shareTags() {
+        guard !tags.isEmpty else { return }
+        let lines = tags.map { item in
+            "\(item.tag) — \(item.count) \(item.count == 1 ? "image" : "images")"
+        }
+        let text = lines.joined(separator: "\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-tags.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func loadTags() async -> [SessionTagCount] {
