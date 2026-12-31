@@ -80,6 +80,7 @@ struct AllSessionsOverviewView: View {
     @State private var isLoading = true
     @State private var sort: SessionRanking = .images
     @State private var nameFilter = ""
+    @State private var hostFilter = ""
     @State private var shareFile: SharePayload?
 
     var body: some View {
@@ -442,12 +443,63 @@ struct AllSessionsOverviewView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let maxCount = overview.topHosts.map { $0.imageCount }.max() ?? 1
-                ForEach(overview.topHosts) { entry in
-                    HostBarRow(host: entry.host, count: entry.imageCount, maxCount: max(maxCount, 1))
+                hostFilterField
+                let matching = overview.topHosts.filter { matchesHostFilter($0) }
+                if matching.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("No host matches “\(trimmedHostFilter)”.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Clear") {
+                            hostFilter = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                } else {
+                    let maxCount = matching.map { $0.imageCount }.max() ?? 1
+                    ForEach(matching) { entry in
+                        HostBarRow(host: entry.host, count: entry.imageCount, maxCount: max(maxCount, 1))
+                    }
                 }
             }
         }
+    }
+
+    private var trimmedHostFilter: String {
+        hostFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func matchesHostFilter(_ entry: SessionStats.HostCount) -> Bool {
+        let needle = trimmedHostFilter
+        guard !needle.isEmpty else { return true }
+        return entry.host.localizedCaseInsensitiveContains(needle)
+    }
+
+    private var hostFilterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Filter hosts by name", text: $hostFilter)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !hostFilter.isEmpty {
+                Button {
+                    hostFilter = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear host filter")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var columnDivider: some View {
