@@ -114,6 +114,12 @@ struct SettingsView: View {
                 Stepper(value: $settingsStore.settings.minImageSide, in: 0...4000, step: 50) {
                     valueRow("Min image side", value: settingsStore.settings.minImageSide == 0 ? "Off" : "\(settingsStore.settings.minImageSide) px")
                 }
+                Stepper(value: $settingsStore.settings.minImageWidth, in: 0...8000, step: 50) {
+                    valueRow("Min image width", value: settingsStore.settings.minImageWidth == 0 ? "Off" : "\(settingsStore.settings.minImageWidth) px")
+                }
+                Stepper(value: $settingsStore.settings.minImageHeight, in: 0...8000, step: 50) {
+                    valueRow("Min image height", value: settingsStore.settings.minImageHeight == 0 ? "Off" : "\(settingsStore.settings.minImageHeight) px")
+                }
                 TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settingsStore.settings.skipHostsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -127,7 +133,7 @@ struct SettingsView: View {
             } header: {
                 Text("Images")
             } footer: {
-                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. Allowed image hosts, when set, takes images only from the listed hosts and their subdomains, and an empty field allows every host; a host on the skip list is still skipped. The format toggles check the downloaded file's actual type, and switched-off formats are skipped.")
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. Allowed image hosts, when set, takes images only from the listed hosts and their subdomains, and an empty field allows every host; a host on the skip list is still skipped. The format toggles check the downloaded file's actual type, and switched-off formats are skipped. The minimum width and height are checked after each image has been downloaded, once its real pixel dimensions are known, and an image smaller than either is skipped.")
             }
 
             Section {

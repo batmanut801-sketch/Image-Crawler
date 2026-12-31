@@ -435,6 +435,12 @@ enum CrawlEngine {
             if settings.minImageSide > 0 && (info.width < settings.minImageSide || info.height < settings.minImageSide) {
                 return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
             }
+            if settings.minImageWidth > 0 && info.width < settings.minImageWidth {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
+            if settings.minImageHeight > 0 && info.height < settings.minImageHeight {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
             let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
             let headerMime = (http.mimeType ?? "").lowercased()
             let mime = headerMime.isEmpty ? (info.typeIdentifier ?? "image") : headerMime

@@ -29,6 +29,8 @@ struct CrawlSettings: Codable, Equatable {
     var allowWebP: Bool = true
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
+    var minImageWidth: Int = 0
+    var minImageHeight: Int = 0
     var timeLimitMinutes: Int = 0
     var dataLimitMegabytes: Int = 0
     var respectRobotsTxt: Bool = true
@@ -64,6 +66,8 @@ struct CrawlSettings: Codable, Equatable {
         allowWebP = try container.decodeIfPresent(Bool.self, forKey: .allowWebP) ?? defaults.allowWebP
         minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
+        minImageWidth = try container.decodeIfPresent(Int.self, forKey: .minImageWidth) ?? defaults.minImageWidth
+        minImageHeight = try container.decodeIfPresent(Int.self, forKey: .minImageHeight) ?? defaults.minImageHeight
         respectRobotsTxt = try container.decodeIfPresent(Bool.self, forKey: .respectRobotsTxt) ?? defaults.respectRobotsTxt
         timeLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .timeLimitMinutes) ?? defaults.timeLimitMinutes
         dataLimitMegabytes = try container.decodeIfPresent(Int.self, forKey: .dataLimitMegabytes) ?? defaults.dataLimitMegabytes
