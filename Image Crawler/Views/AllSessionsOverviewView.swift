@@ -13,6 +13,7 @@ struct AllSessionsOverview {
     let totalBytes: Int
     let duplicatesSkipped: Int
     let rankedSessions: [SessionSummary]
+    let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
 }
 
@@ -217,7 +218,7 @@ struct AllSessionsOverviewView: View {
                                     host: summary.name,
                                     count: barValue(for: summary),
                                     maxCount: max(maxValue, 1),
-                                    valueText: valueText(for: summary)
+                                    valueText: valueText(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0)
                                 )
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
@@ -280,13 +281,15 @@ struct AllSessionsOverviewView: View {
         }
     }
 
-    private func valueText(for summary: SessionSummary) -> String {
+    private func valueText(for summary: SessionSummary, starred: Int) -> String {
+        let base: String
         switch sort {
         case .storage:
-            return byteText(summary.storageBytes)
+            base = byteText(summary.storageBytes)
         case .images, .name:
-            return "\(summary.imageCount)"
+            base = "\(summary.imageCount)"
         }
+        return "\(base) · ★ \(starred)"
     }
 
     private func hostsCard(_ overview: AllSessionsOverview) -> some View {
@@ -350,16 +353,19 @@ struct AllSessionsOverviewView: View {
         var totalBytes = 0
         var duplicates = 0
         var hosts: [String: Int] = [:]
+        var favourites: [String: Int] = [:]
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let stats = await database.stats()
             let sessionHosts = await database.hostCounts()
+            let sessionFavourites = await database.favouriteCount()
             await database.close()
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
+            favourites[summary.id] = sessionFavourites
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
             }
@@ -377,6 +383,7 @@ struct AllSessionsOverviewView: View {
             totalBytes: totalBytes,
             duplicatesSkipped: duplicates,
             rankedSessions: ranked,
+            favouriteCounts: favourites,
             topHosts: Array(topHosts)
         )
         isLoading = false
