@@ -32,6 +32,7 @@ struct SessionDetailView: View {
     @State private var browserTarget: BrowserTarget?
 
     @State private var isSelecting = false
+    @State private var searchText = ""
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var notice: String?
@@ -46,6 +47,7 @@ struct SessionDetailView: View {
         }
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
         .toolbar {
             if canContinue && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -133,12 +135,16 @@ struct SessionDetailView: View {
                 case .images:
                     if records.isEmpty {
                         ContentUnavailableView("No images", systemImage: "photo.on.rectangle", description: Text("This crawl did not save any images."))
+                    } else if filteredRecords.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
                     } else {
                         imagesTab
                     }
                 case .pages:
                     if pages.isEmpty {
                         ContentUnavailableView("No pages", systemImage: "doc.text", description: Text("This crawl did not record any pages."))
+                    } else if filteredPages.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
                     } else {
                         pagesTab
                     }
@@ -165,10 +171,28 @@ struct SessionDetailView: View {
         .padding(.vertical, 10)
     }
 
+    private var normalizedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredRecords: [ImageRecord] {
+        let query = normalizedQuery
+        guard !query.isEmpty else { return records }
+        return records.filter { record in
+            record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
+        }
+    }
+
+    private var filteredPages: [PageRecord] {
+        let query = normalizedQuery
+        guard !query.isEmpty else { return pages }
+        return pages.filter { $0.url.lowercased().contains(query) }
+    }
+
     private var imagesTab: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(records) { record in
+                ForEach(filteredRecords) { record in
                     Button {
                         if isSelecting {
                             toggleSelection(record.id)
@@ -194,7 +218,7 @@ struct SessionDetailView: View {
     private var pagesTab: some View {
         ScrollView {
             LazyVStack(spacing: 8) {
-                ForEach(pages) { page in
+                ForEach(filteredPages) { page in
                     Button {
                         open(page)
                     } label: {
