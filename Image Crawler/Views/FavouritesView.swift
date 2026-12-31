@@ -604,6 +604,17 @@ struct FavouritesView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
+    private var selectionSizeText: String {
+        let chosen = selection
+        var bytes = 0
+        for group in groups {
+            for record in group.images where chosen.contains(SelectionKey(sessionID: group.summary.id, imageID: record.id)) {
+                bytes += record.byteSize
+            }
+        }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
     private var selectionBar: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
@@ -623,10 +634,20 @@ struct FavouritesView: View {
 
                 Spacer(minLength: 4)
 
-                Text("\(selection.count) selected")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(selection.count) selected")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if !selection.isEmpty {
+                        Text(selectionSizeText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
             }
 
             HStack(spacing: 8) {
