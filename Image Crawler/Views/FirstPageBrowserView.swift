@@ -11,18 +11,17 @@ import WebKit
 
 struct FirstPageRequest: Identifiable {
     let id = UUID()
-    let urls: [URL]
+    let url: URL
+    let hosts: [String]
     let userAgent: String
-
-    var hosts: [String] {
-        urls.compactMap { $0.host?.lowercased() }.filter { !$0.isEmpty }
-    }
 
     /// A request for the first page gate, or nil when the setting is off or
     /// there is no address to open.
     static func make(urls: [URL], settings: CrawlSettings) -> FirstPageRequest? {
         guard settings.openStartPageFirst, let first = urls.first else { return nil }
-        return FirstPageRequest(urls: [first], userAgent: settings.userAgent)
+        var seen = Set<String>()
+        let hosts = urls.compactMap { $0.host?.lowercased() }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        return FirstPageRequest(url: first, hosts: hosts, userAgent: settings.userAgent)
     }
 }
 
@@ -32,6 +31,7 @@ struct FirstPageBrowserView: View {
 
     @State private var isLoading = true
     @State private var isFinishing = false
+    @State private var holder = FirstPageWebHolder()
 
     var body: some View {
         NavigationStack {
@@ -42,13 +42,13 @@ struct FirstPageBrowserView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                FirstPageWebView(url: request.urls[0], userAgent: request.userAgent, isLoading: $isLoading)
+                FirstPageWebView(url: request.url, userAgent: request.userAgent, holder: holder, isLoading: $isLoading)
                 if isLoading {
                     ProgressView()
                         .padding(.vertical, 8)
                 }
             }
-            .navigationTitle(request.urls[0].host ?? "Start page")
+            .navigationTitle(request.url.host ?? "Start page")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -72,17 +72,33 @@ struct FirstPageBrowserView: View {
         guard !isFinishing else { return }
         isFinishing = true
         let hosts = request.hosts
+        let webView = holder.webView
         Task { @MainActor in
-            _ = await AntiBot.importCookies(forHosts: hosts)
+            // Pages that set their cookies from JavaScript keep them out of the
+            // web view's cookie store for a moment, so read document.cookie too.
+            var scriptCookies = ""
+            if let webView,
+               let value = try? await webView.evaluateJavaScript("document.cookie"),
+               let text = value as? String {
+                scriptCookies = text
+            }
+            _ = await AntiBot.importCookies(forHosts: hosts, documentCookie: scriptCookies)
             isFinishing = false
             onFinish(true)
         }
     }
 }
 
+/// Keeps a reference to the browser's web view so its page can be asked for
+/// the cookies it set in JavaScript when the crawl is about to start.
+final class FirstPageWebHolder {
+    weak var webView: WKWebView?
+}
+
 private struct FirstPageWebView: UIViewRepresentable {
     let url: URL
     let userAgent: String
+    let holder: FirstPageWebHolder
     @Binding var isLoading: Bool
 
     func makeCoordinator() -> Coordinator {
@@ -93,6 +109,7 @@ private struct FirstPageWebView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         let view = WKWebView(frame: .zero, configuration: configuration)
+        holder.webView = view
         view.customUserAgent = userAgent
         view.navigationDelegate = context.coordinator
         var request = URLRequest(url: url)

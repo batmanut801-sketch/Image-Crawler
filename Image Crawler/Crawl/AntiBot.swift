@@ -79,16 +79,25 @@ enum AntiBot {
     }
 
     /// Copies every cookie the in-app browser holds for these hosts into the
-    /// shared cookie store, so a crawl sends what a visit to the page handed out.
+    /// shared cookie store, together with the cookies the page set through
+    /// JavaScript, so a crawl sends what a visit to the page handed out.
     @discardableResult
-    static func importCookies(forHosts hosts: [String]) async -> Int {
+    static func importCookies(forHosts hosts: [String], documentCookie: String = "") async -> Int {
         let lowered = hosts.map { $0.lowercased() }.filter { !$0.isEmpty }
         guard !lowered.isEmpty else { return 0 }
-        let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        HTTPCookieStorage.shared.cookieAcceptPolicy = .always
         var imported = 0
+        let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
         for cookie in cookies where lowered.contains(where: { AntiBotCookie.matches(cookie, host: $0) }) {
             HTTPCookieStorage.shared.setCookie(cookie)
             imported += 1
+        }
+        for pair in AntiBotCookie.pairs(in: documentCookie) {
+            for host in lowered {
+                guard let cookie = AntiBotCookie.cookie(name: pair.name, value: pair.value, host: host) else { continue }
+                HTTPCookieStorage.shared.setCookie(cookie)
+                imported += 1
+            }
         }
         return imported
     }
@@ -168,6 +177,28 @@ private enum AntiBotCookie {
         let domain = cookie.domain.lowercased().hasPrefix(".") ? String(cookie.domain.lowercased().dropFirst()) : cookie.domain.lowercased()
         guard !domain.isEmpty else { return false }
         return name == domain || name.hasSuffix("." + domain)
+    }
+
+    /// The name and value of every cookie in a document.cookie string.
+    static func pairs(in header: String) -> [(name: String, value: String)] {
+        header.split(separator: ";").compactMap { part in
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let equals = trimmed.firstIndex(of: "=") else { return nil }
+            let name = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
+            let value = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return nil }
+            return (name: name, value: value)
+        }
+    }
+
+    /// A host-only cookie for this host, sent to it and nothing else.
+    static func cookie(name: String, value: String, host: String) -> HTTPCookie? {
+        HTTPCookie(properties: [
+            .name: name,
+            .value: value,
+            .domain: host,
+            .path: "/"
+        ])
     }
 
     static func isClearance(_ cookie: HTTPCookie, host: String) -> Bool {
