@@ -273,7 +273,18 @@ struct SessionOverviewView: View {
             } else {
                 let maxCount = stats.topHosts.map { $0.imageCount }.max() ?? 1
                 ForEach(stats.topHosts) { entry in
-                    HostBarRow(host: entry.host, count: entry.imageCount, maxCount: maxCount)
+                    NavigationLink {
+                        SessionHostsView(summary: summary, database: database)
+                    } label: {
+                        HStack(spacing: 8) {
+                            HostBarRow(host: entry.host, count: entry.imageCount, maxCount: maxCount)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
