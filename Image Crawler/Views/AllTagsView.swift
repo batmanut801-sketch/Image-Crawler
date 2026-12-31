@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct GlobalTagSession: Identifiable {
     let summary: SessionSummary
@@ -38,6 +39,7 @@ struct AllTagsView: View {
     @State private var searchText = ""
     @State private var sort: AllTagsSort = .mostImages
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -94,6 +96,13 @@ struct AllTagsView: View {
                             LazyVStack(spacing: 12) {
                                 ForEach(filteredGroups) { group in
                                     tagCard(group)
+                                        .contextMenu {
+                                            Button {
+                                                copyTag(group.tag)
+                                            } label: {
+                                                Label("Copy tag", systemImage: "doc.on.doc")
+                                            }
+                                        }
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -101,6 +110,17 @@ struct AllTagsView: View {
                         }
                     }
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("All tags")
@@ -236,6 +256,19 @@ struct AllTagsView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func copyTag(_ tag: String) {
+        guard !tag.isEmpty else { return }
+        UIPasteboard.general.string = tag
+        let message = "Tag copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func load() async {
