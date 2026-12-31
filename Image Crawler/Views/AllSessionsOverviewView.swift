@@ -97,6 +97,8 @@ struct AllSessionsOverviewView: View {
     @State private var pendingHostComparison: HostComparison?
     @State private var hostComparison: HostComparison?
     @State private var copiedNotice: String?
+    @State private var confirmingClearDeleted = false
+    @State private var isClearingDeleted = false
 
     var body: some View {
         ZStack {
@@ -133,7 +135,27 @@ struct AllSessionsOverviewView: View {
                     }
                     .accessibilityLabel("Share overview")
                 }
+                if overview.totalDeleted > 0 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Clear deleted") {
+                            confirmingClearDeleted = true
+                        }
+                        .disabled(isClearingDeleted)
+                    }
+                }
             }
+        }
+        .confirmationDialog(
+            "Clear deleted images?",
+            isPresented: $confirmingClearDeleted,
+            titleVisibility: .visible
+        ) {
+            Button("Clear deleted", role: .destructive) {
+                clearAllDeleted()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(clearDeletedMessage)
         }
         .navigationDestination(item: $hostComparison) { pair in
             CompareHostsView(first: pair.first, second: pair.second)
@@ -361,6 +383,39 @@ struct AllSessionsOverviewView: View {
 
     private func deletedSessionsText(_ sessions: Int) -> String {
         return sessions == 1 ? "In 1 session" : "In \(sessions) sessions"
+    }
+
+    private var clearDeletedMessage: String {
+        guard let overview else { return "" }
+        let images = overview.totalDeleted == 1 ? "1 deleted image" : "\(overview.totalDeleted) deleted images"
+        let sessions = overview.totalDeletedSessions == 1 ? "1 session" : "\(overview.totalDeletedSessions) sessions"
+        return "Removes \(images) across \(sessions) for good."
+    }
+
+    private func clearAllDeleted() {
+        guard !isClearingDeleted else { return }
+        isClearingDeleted = true
+        Task { @MainActor in
+            let summaries = await SessionStore.list()
+            for summary in summaries {
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                if await database.deletedCount() > 0 {
+                    await database.clearDeletedImages()
+                }
+                await database.close()
+            }
+            await load()
+            isClearingDeleted = false
+            let message = "Deleted images cleared"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
     }
 
     private func sessionsCard(_ overview: AllSessionsOverview) -> some View {
