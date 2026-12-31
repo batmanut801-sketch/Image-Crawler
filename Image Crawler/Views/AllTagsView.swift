@@ -29,6 +29,7 @@ struct AllTagsView: View {
     @State private var groups: [GlobalTagGroup] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var sharePayload: SharePayload?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -81,7 +82,40 @@ struct AllTagsView: View {
         }
         .navigationTitle("All tags")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareTags()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share tags")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func shareTags() {
+        guard !groups.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — all tags", ""]
+        for group in groups {
+            lines.append("\(group.tag) — \(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
+            for entry in group.sessions {
+                lines.append("  \(entry.summary.name): \(entry.count)")
+            }
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("all-tags.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var emptyState: some View {
