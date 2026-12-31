@@ -9,12 +9,14 @@ import UIKit
 struct SessionOverviewView: View {
     let summary: SessionSummary
     let database: SessionDatabase
+    var onOpenTag: ((String) -> Void)? = nil
 
     @Environment(\.appAccentColor) private var accent
 
     @State private var stats: SessionStats?
     @State private var topPages: [PageRecord] = []
     @State private var largestImage: ImageRecord?
+    @State private var topTags: [SessionTagCount] = []
     @State private var favouriteCount = 0
     @State private var deletedCount = 0
     @State private var viewerRequest: ViewerRequest?
@@ -41,6 +43,7 @@ struct SessionOverviewView: View {
                         hostsCard(stats)
                         topPagesCard
                         formatCard(stats)
+                        topTagsCard
                         largestCard
                     }
                     .padding(16)
@@ -425,6 +428,32 @@ struct SessionOverviewView: View {
         }
     }
 
+    private var topTagsCard: some View {
+        card(title: "Top tags") {
+            if topTags.isEmpty {
+                Text("No tagged images yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                let maxCount = topTags.map { $0.count }.max() ?? 1
+                ForEach(topTags) { item in
+                    Button {
+                        onOpenTag?(item.tag)
+                    } label: {
+                        HStack(spacing: 8) {
+                            HostBarRow(host: item.tag, count: item.count, maxCount: maxCount)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
     private var largestCard: some View {
         card(title: "Largest image") {
             if let largest = largestImage {
@@ -522,6 +551,15 @@ struct SessionOverviewView: View {
         note = (await database.meta("note")) ?? ""
         let records = await database.records()
         largestImage = records.max { $0.byteSize < $1.byteSize }
+        topTags = Array(
+            (await database.tagCounts())
+                .map { SessionTagCount(tag: $0.tag, count: $0.count) }
+                .sorted { lhs, rhs in
+                    if lhs.count != rhs.count { return lhs.count > rhs.count }
+                    return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+                }
+                .prefix(5)
+        )
         favouriteCount = await database.favouriteCount()
         deletedCount = (await database.deletedImages()).count
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0

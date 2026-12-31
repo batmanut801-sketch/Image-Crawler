@@ -168,6 +168,7 @@ struct SessionDetailView: View {
     @State private var sessionNote = ""
     @State private var showingRecentlyDeleted = false
     @State private var showingTags = false
+    @State private var showingOverview = false
     @State private var showingHosts = false
     @State private var showingNewCrawl = false
     @State private var notice: String?
@@ -212,8 +213,8 @@ struct SessionDetailView: View {
         .toolbar {
             if let database, !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SessionOverviewView(summary: summary, database: database)
+                    Button {
+                        showingOverview = true
                     } label: {
                         Image(systemName: "chart.bar")
                     }
@@ -354,6 +355,13 @@ struct SessionDetailView: View {
             if let database {
                 RecentlyDeletedView(database: database, onRestored: {
                     Task { await reloadRecords() }
+                })
+            }
+        }
+        .navigationDestination(isPresented: $showingOverview) {
+            if let database {
+                SessionOverviewView(summary: summary, database: database, onOpenTag: { tag in
+                    openGallery(tag: tag)
                 })
             }
         }
@@ -722,6 +730,7 @@ struct SessionDetailView: View {
         isAdjustingGallery = false
         tagFilter = .tag(tag)
         showingTags = false
+        showingOverview = false
     }
 
     private func openPages(host: String) {
