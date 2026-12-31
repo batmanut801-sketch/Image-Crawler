@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionsView: View {
     enum SessionSort: String, CaseIterable, Identifiable {
@@ -36,6 +37,7 @@ struct SessionsView: View {
     @State private var isExportingArchive = false
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
+    @State private var copiedNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -150,6 +152,11 @@ struct SessionsView: View {
                                 Label("Continue", systemImage: "arrow.clockwise")
                             }
                             Button {
+                                copyName(session.name)
+                            } label: {
+                                Label("Copy name", systemImage: "doc.on.doc")
+                            }
+                            Button {
                                 Task { await togglePinned(session) }
                             } label: {
                                 Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
@@ -179,6 +186,17 @@ struct SessionsView: View {
         .overlay {
             if isExportingArchive {
                 packingOverlay
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
@@ -444,6 +462,19 @@ struct SessionsView: View {
             }
             .padding(24)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func copyName(_ name: String) {
+        guard !name.isEmpty else { return }
+        UIPasteboard.general.string = name
+        let message = "Name copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
