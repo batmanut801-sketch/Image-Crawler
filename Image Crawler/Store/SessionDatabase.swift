@@ -200,6 +200,65 @@ actor SessionDatabase {
         return result
     }
 
+    func searchImages(query: String) -> [ImageRecord] {
+        guard let handle else { return [] }
+        let pattern = "%\(SessionDatabase.likeEscaped(query))%"
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images WHERE url LIKE ? ESCAPE '\\' OR IFNULL(source_page, '') LIKE ? ESCAPE '\\' ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, pattern, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 2, pattern, -1, sqliteTransient)
+        var result: [ImageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let source = SessionDatabase.columnText(statement, 2) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 3))
+            let width = Int(sqlite3_column_int64(statement, 4))
+            let height = Int(sqlite3_column_int64(statement, 5))
+            let thumb = SessionDatabase.columnBlob(statement, 6)
+            let createdAt = sqlite3_column_double(statement, 7)
+            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+        }
+        return result
+    }
+
+    func searchPages(query: String) -> [PageRecord] {
+        guard let handle else { return [] }
+        let pattern = "%\(SessionDatabase.likeEscaped(query))%"
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT p.url, p.depth, p.status, p.crawled_at, p.title,
+                   (SELECT COUNT(*) FROM images i WHERE i.source_page = p.url) AS image_count
+            FROM pages p
+            WHERE p.url LIKE ? ESCAPE '\\' OR IFNULL(p.title, '') LIKE ? ESCAPE '\\'
+            ORDER BY p.depth ASC, p.crawled_at ASC;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, pattern, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 2, pattern, -1, sqliteTransient)
+        var result: [PageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let url = SessionDatabase.columnText(statement, 0) ?? ""
+            let depth = Int(sqlite3_column_int64(statement, 1))
+            let status = Int(sqlite3_column_int64(statement, 2))
+            let crawledAt = sqlite3_column_double(statement, 3)
+            let title = SessionDatabase.columnText(statement, 4)
+            let imageCount = Int(sqlite3_column_int64(statement, 5))
+            result.append(PageRecord(url: url, depth: depth, status: status, imageCount: imageCount, crawledAt: crawledAt, title: title))
+        }
+        return result
+    }
+
+    private static func likeEscaped(_ value: String) -> String {
+        var escaped = value.replacingOccurrences(of: "\\", with: "\\\\")
+        escaped = escaped.replacingOccurrences(of: "%", with: "\\%")
+        escaped = escaped.replacingOccurrences(of: "_", with: "\\_")
+        return escaped
+    }
+
     func images(sourcePage: String) -> [ImageRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?

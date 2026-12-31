@@ -44,6 +44,14 @@ struct SessionsView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("Crawls")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalSearchView()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel("Search")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingNewCrawl = true
