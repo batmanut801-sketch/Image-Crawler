@@ -187,6 +187,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Duplicate images")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllTagsView()
+                } label: {
+                    Image(systemName: "tag")
+                }
+                .accessibilityLabel("All tags")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {
