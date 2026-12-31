@@ -105,7 +105,17 @@ struct LiveCrawlView: View {
         if run.settings.hostDelayMilliseconds > 0 {
             return "\(run.settings.hostDelayMilliseconds) ms / host"
         }
+        if run.settings.respectRobotsTxt, let declared = run.robotsCrawlDelay, declared > 0 {
+            return "robots.txt delay \(formattedDelay(declared))"
+        }
         return "No delay"
+    }
+
+    private func formattedDelay(_ seconds: TimeInterval) -> String {
+        if seconds >= 1 {
+            return seconds == seconds.rounded() ? "\(Int(seconds)) s" : String(format: "%.1f s", seconds)
+        }
+        return "\(Int((seconds * 1000).rounded())) ms"
     }
 
     private func statusBadge(icon: String, text: String) -> some View {

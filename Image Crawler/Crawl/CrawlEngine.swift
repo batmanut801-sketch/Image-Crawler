@@ -15,6 +15,7 @@ struct CrawlProgress: Sendable {
     var imagesQueued: Int
     var currentDepth: Int
     var blockedByRobots: Int
+    var robotsCrawlDelay: TimeInterval?
 }
 
 struct CrawlSummary: Sendable {
@@ -71,6 +72,7 @@ enum CrawlEngine {
         let errorDescription: String?
         var blocked: Bool = false
         var title: String? = nil
+        var crawlDelay: TimeInterval? = nil
     }
 
     private struct ImageResult: Sendable {
@@ -78,6 +80,7 @@ enum CrawlEngine {
         let record: ImageRecord?
         let errorDescription: String?
         var blocked: Bool = false
+        var crawlDelay: TimeInterval? = nil
     }
 
     private enum WorkResult: Sendable {
@@ -123,9 +126,10 @@ enum CrawlEngine {
         var imagesSaved = 0
         var currentDepth = 0
         var blockedByRobots = 0
+        var robotsDelaySeen: TimeInterval?
         var lastError: String?
 
-        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0)))
+        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil)))
 
         await withTaskGroup(of: WorkResult.self) { group in
             group.addTask {
@@ -140,6 +144,9 @@ enum CrawlEngine {
                     currentDepth = max(currentDepth, page.depth)
                     if page.blocked {
                         blockedByRobots += 1
+                    }
+                    if let delay = page.crawlDelay {
+                        robotsDelaySeen = max(robotsDelaySeen ?? 0, delay)
                     }
                     await database.recordPage(url: page.url.absoluteString, depth: page.depth, status: page.status, imagesFound: page.images.count, title: page.title)
                     if let error = page.errorDescription, !page.blocked {
@@ -173,17 +180,20 @@ enum CrawlEngine {
                         }
                     }
 
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen)))
 
                 case .image(let image):
                     if image.blocked {
                         blockedByRobots += 1
                     }
+                    if let delay = image.crawlDelay {
+                        robotsDelaySeen = max(robotsDelaySeen ?? 0, delay)
+                    }
                     if let record = image.record {
                         imagesSaved += 1
                         await onEvent(.image(record))
                     }
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen)))
                 }
             }
         }
@@ -208,15 +218,22 @@ enum CrawlEngine {
     ) async -> PageResult {
         await limiter.acquire()
         let host = url.host ?? ""
-        await pacer.waitTurn(host: host, minimumInterval: settings.hostDelay)
+        var crawlDelay: TimeInterval?
+        var effectiveDelay = settings.hostDelay
         if settings.respectRobotsTxt {
-            let allowed = await robots.isAllowed(url, session: session, userAgent: settings.userAgent)
-            if !allowed {
+            let policy = await robots.policy(for: url, session: session, userAgent: settings.userAgent)
+            crawlDelay = policy.crawlDelay
+            if effectiveDelay <= 0, let declared = policy.crawlDelay {
+                effectiveDelay = declared
+            }
+            if !policy.allowed {
                 await limiter.release()
-                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "Blocked by robots.txt", blocked: true)
+                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "Blocked by robots.txt", blocked: true, crawlDelay: crawlDelay)
             }
         }
-        let result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, baseHost: baseHost, pathScope: pathScope)
+        await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        var result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, baseHost: baseHost, pathScope: pathScope)
+        result.crawlDelay = crawlDelay
         await limiter.release()
         return result
     }
@@ -283,15 +300,22 @@ enum CrawlEngine {
         }
         await limiter.acquire()
         let host = url.host ?? ""
-        await pacer.waitTurn(host: host, minimumInterval: settings.hostDelay)
+        var crawlDelay: TimeInterval?
+        var effectiveDelay = settings.hostDelay
         if settings.respectRobotsTxt {
-            let allowed = await robots.isAllowed(url, session: session, userAgent: settings.userAgent)
-            if !allowed {
+            let policy = await robots.policy(for: url, session: session, userAgent: settings.userAgent)
+            crawlDelay = policy.crawlDelay
+            if effectiveDelay <= 0, let declared = policy.crawlDelay {
+                effectiveDelay = declared
+            }
+            if !policy.allowed {
                 await limiter.release()
-                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Blocked by robots.txt", blocked: true)
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Blocked by robots.txt", blocked: true, crawlDelay: crawlDelay)
             }
         }
-        let result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
+        await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
+        result.crawlDelay = crawlDelay
         await limiter.release()
         return result
     }
