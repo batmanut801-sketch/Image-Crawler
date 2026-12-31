@@ -17,6 +17,19 @@ struct SessionNoteEntry: Identifiable {
 struct SessionNotesView: View {
     @State private var entries: [SessionNoteEntry] = []
     @State private var isLoading = true
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredEntries: [SessionNoteEntry] {
+        guard !query.isEmpty else { return entries }
+        return entries.filter { entry in
+            entry.summary.name.lowercased().contains(query)
+                || entry.note.lowercased().contains(query)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -26,20 +39,67 @@ struct SessionNotesView: View {
             } else if entries.isEmpty {
                 emptyState
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(entries) { entry in
-                            noteCard(entry)
+                VStack(spacing: 0) {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredEntries.isEmpty {
+                        VStack(spacing: 12) {
+                            Text("No note matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                            Button("Clear search") {
+                                searchText = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 32)
+                        Spacer(minLength: 0)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(filteredEntries) { entry in
+                                    noteCard(entry)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
                 }
             }
         }
         .navigationTitle("Session notes")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search notes", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private var emptyState: some View {
