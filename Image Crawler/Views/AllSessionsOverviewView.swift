@@ -15,6 +15,7 @@ struct AllSessionsOverview {
     let totalFavourites: Int
     let crossSessionDuplicateGroups: Int
     let crossSessionExtraCopies: Int
+    let crossSessionDuplicatedBytes: Int
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let topHosts: [SessionStats.HostCount]
@@ -193,6 +194,19 @@ struct AllSessionsOverviewView: View {
                 }
                 Spacer(minLength: 8)
                 Text("\(overview.crossSessionDuplicateGroups)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "externaldrive")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Duplicated storage across sessions")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                Text(byteText(overview.crossSessionDuplicatedBytes))
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
@@ -394,6 +408,8 @@ struct AllSessionsOverviewView: View {
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
         var hashCopies: [String: Int] = [:]
+        var hashTotalBytes: [String: Int] = [:]
+        var hashLargestBytes: [String: Int] = [:]
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -411,6 +427,8 @@ struct AllSessionsOverviewView: View {
             for item in hashed {
                 hashSessions[item.hash, default: []].insert(summary.id)
                 hashCopies[item.hash, default: 0] += 1
+                hashTotalBytes[item.hash, default: 0] += item.record.byteSize
+                hashLargestBytes[item.hash] = max(hashLargestBytes[item.hash] ?? 0, item.record.byteSize)
             }
             for (host, count) in sessionHosts {
                 hosts[host, default: 0] += count
@@ -420,6 +438,11 @@ struct AllSessionsOverviewView: View {
         let repeatedHashes = hashSessions.filter { $0.value.count > 1 }
         let extraCopies = repeatedHashes.keys.reduce(0) { partial, hash in
             partial + max(0, (hashCopies[hash] ?? 1) - 1)
+        }
+        let duplicatedBytes = repeatedHashes.keys.reduce(0) { partial, hash in
+            let total = hashTotalBytes[hash] ?? 0
+            let kept = hashLargestBytes[hash] ?? 0
+            return partial + max(0, total - kept)
         }
 
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
@@ -436,6 +459,7 @@ struct AllSessionsOverviewView: View {
             totalFavourites: totalFavourites,
             crossSessionDuplicateGroups: repeatedHashes.count,
             crossSessionExtraCopies: extraCopies,
+            crossSessionDuplicatedBytes: duplicatedBytes,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             topHosts: Array(topHosts)
