@@ -17,6 +17,7 @@ struct AllSessionsOverview {
     let crossSessionExtraCopies: Int
     let crossSessionDuplicatedBytes: Int
     let notedSessionCount: Int
+    let totalTags: Int
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
@@ -224,6 +225,18 @@ struct AllSessionsOverviewView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Text("\(overview.notedSessionCount)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "tag")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Distinct tags")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(overview.totalTags)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
@@ -469,6 +482,7 @@ struct AllSessionsOverviewView: View {
         var hashTotalBytes: [String: Int] = [:]
         var hashLargestBytes: [String: Int] = [:]
         var notedSessions = 0
+        var tags = Set<String>()
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -477,8 +491,10 @@ struct AllSessionsOverviewView: View {
             let sessionHosts = await database.hostCounts()
             let sessionFavourites = await database.favouriteCount()
             let hashed = await database.hashedImages()
+            let sessionTags = await database.allTags()
             let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             await database.close()
+            tags.formUnion(sessionTags)
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
@@ -529,6 +545,7 @@ struct AllSessionsOverviewView: View {
             crossSessionExtraCopies: extraCopies,
             crossSessionDuplicatedBytes: duplicatedBytes,
             notedSessionCount: notedSessions,
+            totalTags: tags.count,
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
