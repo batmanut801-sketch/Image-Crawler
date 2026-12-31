@@ -18,6 +18,7 @@ struct SessionDetailView: View {
 
     enum GallerySort: String, CaseIterable, Identifiable {
         case newest = "Newest"
+        case oldest = "Oldest first"
         case largestFile = "Largest file"
         case largestDimensions = "Largest dimensions"
 
@@ -623,6 +624,8 @@ struct SessionDetailView: View {
         switch gallerySort {
         case .newest:
             return items.sorted { $0.createdAt != $1.createdAt ? $0.createdAt > $1.createdAt : $0.id > $1.id }
+        case .oldest:
+            return items.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }
         case .largestFile:
             return items.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
         case .largestDimensions:
