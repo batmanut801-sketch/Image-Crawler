@@ -195,6 +195,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("All tags")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    SessionNotesView()
+                } label: {
+                    Image(systemName: "note.text")
+                }
+                .accessibilityLabel("Session notes")
+            }
             if !sessions.isEmpty {
                 if isEditingList {
                     ToolbarItem(placement: .topBarTrailing) {
