@@ -673,6 +673,11 @@ struct FavouritesView: View {
                         } label: {
                             Label("Open session", systemImage: "photo.on.rectangle")
                         }
+                        Button {
+                            copyImageLink(record)
+                        } label: {
+                            Label("Copy link", systemImage: "link")
+                        }
                         Button(role: .destructive) {
                             Task { await unfavourite(record, in: group) }
                         } label: {
@@ -803,6 +808,11 @@ struct FavouritesView: View {
             }
         }
         .padding(6)
+    }
+
+    private func copyImageLink(_ record: ImageRecord) {
+        UIPasteboard.general.string = record.url
+        showNotice("Link copied")
     }
 
     private func copySelectedLinks() {
