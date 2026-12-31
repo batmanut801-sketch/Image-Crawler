@@ -84,6 +84,14 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("Search")
             }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    FavouritesView()
+                } label: {
+                    Image(systemName: "star")
+                }
+                .accessibilityLabel("Favourites")
+            }
             if !sessions.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

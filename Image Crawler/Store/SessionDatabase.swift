@@ -228,6 +228,28 @@ actor SessionDatabase {
         return result
     }
 
+    func favouriteImages() -> [ImageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE favourite = 1 ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [ImageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let source = SessionDatabase.columnText(statement, 2) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 3))
+            let width = Int(sqlite3_column_int64(statement, 4))
+            let height = Int(sqlite3_column_int64(statement, 5))
+            let thumb = SessionDatabase.columnBlob(statement, 6)
+            let createdAt = sqlite3_column_double(statement, 7)
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            result.append(ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite))
+        }
+        return result
+    }
+
     func setFavourite(ids: [Int64], value: Bool) {
         guard let handle, !ids.isEmpty else { return }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
