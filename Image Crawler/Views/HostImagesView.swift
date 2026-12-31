@@ -35,6 +35,15 @@ struct HostImagesView: View {
     @State private var selectedSessionID: String?
     @State private var selectedFormat: String?
     @State private var sort: HostImagesSort = .newest
+    @State private var tagTarget: TagTarget?
+    @State private var tagText = ""
+
+    private struct TagTarget: Identifiable {
+        let record: ImageRecord
+        let sessionID: String
+
+        var id: Int64 { record.id }
+    }
     @State private var viewerRequest: ViewerRequest?
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
@@ -249,6 +258,20 @@ struct HostImagesView: View {
             }
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert("Tag image", isPresented: Binding(
+            get: { tagTarget != nil },
+            set: { isOn in
+                if !isOn { tagTarget = nil }
+            }
+        )) {
+            TextField("Comma separated labels", text: $tagText)
+            Button("Save") {
+                saveTags()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are stored with the image in its session. Leave empty to remove tags.")
         }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -465,6 +488,11 @@ struct HostImagesView: View {
                         } label: {
                             Label("Copy link", systemImage: "doc.on.doc")
                         }
+                        Button {
+                            openTagPrompt(for: record, in: group)
+                        } label: {
+                            Label("Tag image", systemImage: "tag")
+                        }
                     }
                 }
             }
@@ -633,6 +661,38 @@ struct HostImagesView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func openTagPrompt(for record: ImageRecord, in group: HostSessionImages) {
+        let sessionID = group.summary.id
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            let existing = await database.tags(for: record.id)
+            await database.close()
+            tagText = existing.joined(separator: ", ")
+            tagTarget = TagTarget(record: record, sessionID: sessionID)
+        }
+    }
+
+    private func saveTags() {
+        guard let target = tagTarget else { return }
+        let tags = CrawlSettings.terms(from: tagText)
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: target.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            await database.setTags(ids: [target.record.id], tags: tags)
+            await database.close()
+            let message = tags.isEmpty ? "Removed tags" : "Saved tags"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+            await load()
         }
     }
 
