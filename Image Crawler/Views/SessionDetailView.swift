@@ -1221,10 +1221,20 @@ struct SessionDetailView: View {
 
                 Spacer(minLength: 4)
 
-                Text("\(selection.count) selected")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(selection.count) selected")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if !selection.isEmpty {
+                        Text(selectionTotalsText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
             }
 
             if isWorking {
@@ -1401,6 +1411,14 @@ struct SessionDetailView: View {
         return counts
             .map { SelectionTagCount(tag: $0.key, count: $0.value) }
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+    }
+
+    private var selectionTotalsText: String {
+        let chosen = records.filter { selection.contains($0.id) }
+        let bytes = chosen.reduce(0) { $0 + $1.byteSize }
+        let imageText = "\(chosen.count) \(chosen.count == 1 ? "image" : "images")"
+        let sizeText = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(imageText) · \(sizeText)"
     }
 
     private var removeTagAlertTitle: String {
