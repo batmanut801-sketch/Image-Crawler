@@ -276,6 +276,10 @@ enum CrawlEngine {
         pacer: HostPacer,
         database: SessionDatabase
     ) async -> ImageResult {
+        // A continued session already holds this image: leave it untouched.
+        if await database.hasImage(url: url.absoluteString) {
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+        }
         await limiter.acquire()
         let host = url.host ?? ""
         await pacer.waitTurn(host: host, minimumInterval: settings.hostDelay)

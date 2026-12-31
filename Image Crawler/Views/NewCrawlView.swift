@@ -137,7 +137,7 @@ struct NewCrawlView: View {
         let settings = settingsStore.settings
         Task { @MainActor in
             do {
-                let session = try await SessionStore.create(name: sessionName, startURL: url.absoluteString)
+                let session = try await SessionStore.create(name: sessionName, startURL: url.absoluteString, settings: settings)
                 let crawlRun = CrawlRun(startURL: url, sessionName: sessionName, settings: settings, database: session.database)
                 self.run = crawlRun
                 self.starting = false

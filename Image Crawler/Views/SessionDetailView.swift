@@ -16,10 +16,14 @@ struct SessionDetailView: View {
     }
 
     let summary: SessionSummary
+    @EnvironmentObject private var settingsStore: SettingsStore
 
     @State private var records: [ImageRecord] = []
     @State private var pages: [PageRecord] = []
     @State private var database: SessionDatabase?
+    @State private var openSession: OpenSession?
+    @State private var activeRun: CrawlRun?
+    @State private var isPresentingRun = false
     @State private var isLoading = true
     @State private var loadError: String?
     @State private var mode: ViewMode = .images
@@ -43,6 +47,16 @@ struct SessionDetailView: View {
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if canContinue && !isSelecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        continueCrawl()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Continue crawl")
+                }
+            }
             if mode == .images && !records.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isSelecting ? "Done" : "Select") {
@@ -78,6 +92,20 @@ struct SessionDetailView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(isPresented: $isPresentingRun, onDismiss: {
+            Task { await load() }
+        }) {
+            if let activeRun {
+                NavigationStack {
+                    LiveCrawlView(run: activeRun, onDone: {
+                        isPresentingRun = false
+                    })
+                }
+                .onDisappear {
+                    activeRun.stop()
+                }
+            }
         }
     }
 
@@ -260,6 +288,20 @@ struct SessionDetailView: View {
         !records.isEmpty && selection.count == records.count
     }
 
+    private var canContinue: Bool {
+        guard let openSession, let url = URL(string: openSession.startURL) else { return false }
+        return url.scheme == "http" || url.scheme == "https"
+    }
+
+    private func continueCrawl() {
+        guard let openSession, let url = URL(string: openSession.startURL), url.scheme == "http" || url.scheme == "https" else { return }
+        let settings = openSession.settings ?? settingsStore.settings
+        let run = CrawlRun(startURL: url, sessionName: openSession.name, settings: settings, database: openSession.database)
+        activeRun = run
+        isPresentingRun = true
+        run.start()
+    }
+
     private var orderedSelectionIDs: [Int64] {
         records.filter { selection.contains($0.id) }.map { $0.id }
     }
@@ -387,6 +429,7 @@ struct SessionDetailView: View {
     private func load() async {
         do {
             let session = try await SessionStore.openExisting(id: summary.id)
+            openSession = session
             database = session.database
             records = await session.database.records()
             pages = await session.database.pages()

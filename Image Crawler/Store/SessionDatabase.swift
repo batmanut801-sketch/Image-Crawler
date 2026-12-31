@@ -297,6 +297,15 @@ actor SessionDatabase {
         }
     }
 
+    func hasImage(url: String) -> Bool {
+        guard let handle else { return false }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT 1 FROM images WHERE url = ? LIMIT 1;", -1, &statement, nil) == SQLITE_OK, let statement else { return false }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
+        return sqlite3_step(statement) == SQLITE_ROW
+    }
+
     private func hashExists(_ hash: String) -> Bool {
         guard let handle else { return false }
         var statement: OpaquePointer?

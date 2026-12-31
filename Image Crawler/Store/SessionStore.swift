@@ -12,6 +12,7 @@ struct OpenSession {
     let createdAt: Date
     let directory: URL
     let database: SessionDatabase
+    let settings: CrawlSettings?
 }
 
 enum SessionStore {
@@ -27,7 +28,8 @@ enum SessionStore {
     }
 
     /// Creates a fresh session folder holding its own database, ready for a crawl.
-    static func create(name: String, startURL: String) async throws -> OpenSession {
+    /// The crawl settings are stored with the session so it can be continued later.
+    static func create(name: String, startURL: String, settings: CrawlSettings) async throws -> OpenSession {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
         let id = UUID().uuidString
@@ -38,7 +40,10 @@ enum SessionStore {
         await database.setMeta("name", name)
         await database.setMeta("start_url", startURL)
         await database.setMeta("created_at", String(created.timeIntervalSince1970))
-        return OpenSession(id: id, name: name, startURL: startURL, createdAt: created, directory: directory, database: database)
+        if let data = try? JSONEncoder().encode(settings), let json = String(data: data, encoding: .utf8) {
+            await database.setMeta("settings", json)
+        }
+        return OpenSession(id: id, name: name, startURL: startURL, createdAt: created, directory: directory, database: database, settings: settings)
     }
 
     /// Opens a session that already exists on disk, reading its metadata from the database.
@@ -49,7 +54,11 @@ enum SessionStore {
         let startURL = (await database.meta("start_url")) ?? ""
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let created = createdSeconds > 0 ? Date(timeIntervalSince1970: createdSeconds) : Date()
-        return OpenSession(id: id, name: name, startURL: startURL, createdAt: created, directory: directory, database: database)
+        var settings: CrawlSettings?
+        if let json = await database.meta("settings"), let data = json.data(using: .utf8) {
+            settings = try? JSONDecoder().decode(CrawlSettings.self, from: data)
+        }
+        return OpenSession(id: id, name: name, startURL: startURL, createdAt: created, directory: directory, database: database, settings: settings)
     }
 
     static func list() async -> [SessionSummary] {
