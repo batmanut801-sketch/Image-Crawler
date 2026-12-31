@@ -31,6 +31,7 @@ struct DuplicateImagesView: View {
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
+    @State private var copiedNotice: String?
 
     private let tileColumns = [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)]
 
@@ -84,6 +85,16 @@ struct DuplicateImagesView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+            }
+        }
         .navigationTitle("Duplicate images")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search duplicates")
@@ -114,6 +125,16 @@ struct DuplicateImagesView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    copyLinks(group)
+                } label: {
+                    Label("Copy links", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .padding(16)
@@ -152,6 +173,23 @@ struct DuplicateImagesView: View {
         }
         .frame(width: 96, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private func copyLinks(_ group: DuplicateGroup) {
+        let links = group.copies.map { $0.record.url }
+        guard !links.isEmpty else { return }
+        UIPasteboard.general.string = links.joined(separator: "\n")
+        showNotice("Copied \(links.count) \(links.count == 1 ? "link" : "links")")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func open(_ copy: DuplicateCopy, in group: DuplicateGroup) {
