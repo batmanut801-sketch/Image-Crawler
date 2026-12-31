@@ -596,15 +596,21 @@ struct SessionDetailView: View {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
     }
 
-    private var tagFilterOptions: [TagFilterOption] {
-        [.all, .anyTag] + availableTags.map { TagFilterOption.tag($0) }
+    private var tagCounts: [String: Int] {
+        var counts: [String: Int] = [:]
+        for record in records {
+            for tag in tagsByImage[record.id] ?? [] {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts
     }
 
-    private func tagFilterLabel(for option: TagFilterOption) -> String {
-        switch option {
+    private var tagFilterPlaceholder: String {
+        switch tagFilter {
         case .all: return "All images"
         case .anyTag: return "Any tag"
-        case .tag(let tag): return tag
+        case .tag(let tag): return "#\(tag)"
         }
     }
 
@@ -685,12 +691,21 @@ struct SessionDetailView: View {
             HStack {
                 Text("Tag")
                 Spacer()
-                Picker("Tag", selection: $tagFilter) {
-                    ForEach(tagFilterOptions, id: \.self) { option in
-                        Text(tagFilterLabel(for: option)).tag(option)
+                Menu {
+                    Button("All images") {
+                        tagFilter = .all
                     }
+                    Button("Any tag") {
+                        tagFilter = .anyTag
+                    }
+                    ForEach(availableTags, id: \.self) { tag in
+                        Button("\(tag) (\(tagCounts[tag] ?? 0))") {
+                            tagFilter = .tag(tag)
+                        }
+                    }
+                } label: {
+                    Text(tagFilterPlaceholder)
                 }
-                .pickerStyle(.menu)
             }
 
             if !imageHostCounts.isEmpty {
