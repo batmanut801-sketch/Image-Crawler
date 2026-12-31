@@ -59,6 +59,7 @@ struct AllSessionsOverviewView: View {
     @State private var overview: AllSessionsOverview?
     @State private var isLoading = true
     @State private var sort: SessionRanking = .images
+    @State private var nameFilter = ""
     @State private var shareFile: SharePayload?
 
     var body: some View {
@@ -189,26 +190,76 @@ struct AllSessionsOverviewView: View {
                 }
                 .accessibilityLabel("Sort sessions")
             }
+            filterField
             if overview.rankedSessions.isEmpty {
                 Text("No sessions saved yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let ranked = sort.sorted(overview.rankedSessions)
-                let maxValue = ranked.map { barValue(for: $0) }.max() ?? 1
-                ForEach(ranked) { summary in
-                    HostBarRow(
-                        host: summary.name,
-                        count: barValue(for: summary),
-                        maxCount: max(maxValue, 1),
-                        valueText: valueText(for: summary)
-                    )
+                let matching = sort.sorted(overview.rankedSessions).filter { matchesFilter($0) }
+                if matching.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("No session name matches “\(trimmedFilter)”.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Clear") {
+                            nameFilter = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                } else {
+                    let maxValue = matching.map { barValue(for: $0) }.max() ?? 1
+                    ForEach(matching) { summary in
+                        HostBarRow(
+                            host: summary.name,
+                            count: barValue(for: summary),
+                            maxCount: max(maxValue, 1),
+                            valueText: valueText(for: summary)
+                        )
+                    }
                 }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(cardBackground)
+    }
+
+    private var trimmedFilter: String {
+        nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func matchesFilter(_ summary: SessionSummary) -> Bool {
+        let needle = trimmedFilter
+        guard !needle.isEmpty else { return true }
+        return summary.name.localizedCaseInsensitiveContains(needle)
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Filter sessions by name", text: $nameFilter)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !nameFilter.isEmpty {
+                Button {
+                    nameFilter = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear filter")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func barValue(for summary: SessionSummary) -> Int {
