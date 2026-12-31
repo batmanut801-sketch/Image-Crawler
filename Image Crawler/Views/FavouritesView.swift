@@ -91,6 +91,7 @@ struct FavouritesView: View {
     @State private var isSelecting = false
     @State private var selection: Set<SelectionKey> = []
     @State private var confirmingUnfavourite = false
+    @State private var confirmingClearSelectionTags = false
     @State private var searchText = ""
     @State private var selectedTag: String?
     @State private var untaggedOnly = false
@@ -330,6 +331,18 @@ struct FavouritesView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Their star will be removed in their own sessions.")
+        }
+        .confirmationDialog(
+            selection.count == 1 ? "Clear tags from 1 image?" : "Clear tags from \(selection.count) images?",
+            isPresented: $confirmingClearSelectionTags,
+            titleVisibility: .visible
+        ) {
+            Button("Clear tags", role: .destructive) {
+                clearTagsFromSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(selection.count == 1 ? "1 image will lose all its tags." : "\(selection.count) images will lose all their tags.")
         }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -866,6 +879,16 @@ struct FavouritesView: View {
                 .accessibilityLabel("Tag selected favourites")
 
                 Button {
+                    confirmingClearSelectionTags = true
+                } label: {
+                    Image(systemName: "tag.slash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+                .accessibilityLabel("Clear tags from selected favourites")
+
+                Button {
                     copySelectedLinks()
                 } label: {
                     Image(systemName: "doc.on.doc")
@@ -1052,6 +1075,22 @@ struct FavouritesView: View {
                 await database.close()
             }
             showNotice(chosen.count == 1 ? "Tagged 1 image" : "Tagged \(chosen.count) images")
+            await load()
+        }
+    }
+
+    private func clearTagsFromSelection() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+        Task { @MainActor in
+            for (sessionID, keys) in bySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                await database.setTags(ids: keys.map { $0.imageID }, tags: [])
+                await database.close()
+            }
+            showNotice(chosen.count == 1 ? "Cleared tags from 1 image" : "Cleared tags from \(chosen.count) images")
             await load()
         }
     }
