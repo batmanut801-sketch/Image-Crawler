@@ -12,6 +12,7 @@ struct FavouriteGroup: Identifiable {
     let summary: SessionSummary
     let images: [ImageRecord]
     let tagsByImage: [Int64: [String]]
+    let formatsByImage: [Int64: String]
 
     var id: String { summary.id }
 }
@@ -50,6 +51,13 @@ struct FavouritesView: View {
         var id: String { host }
     }
 
+    private struct FavouriteFormatCount: Identifiable {
+        let format: String
+        let count: Int
+
+        var id: String { format }
+    }
+
     private struct TagTarget: Identifiable {
         let record: ImageRecord
         let group: FavouriteGroup
@@ -72,6 +80,7 @@ struct FavouritesView: View {
     @State private var selectedTag: String?
     @State private var untaggedOnly = false
     @State private var selectedHost: String?
+    @State private var selectedFormat: String?
     @State private var selectedOrientation: SessionDetailView.OrientationFilter = .all
     @State private var sort: FavouritesSort = .newest
 
@@ -106,6 +115,9 @@ struct FavouritesView: View {
                     if !hostCounts.isEmpty {
                         hostFilterBar
                     }
+                    if !formatCounts.isEmpty {
+                        formatFilterBar
+                    }
                     if !tagCounts.isEmpty || untaggedCount > 0 {
                         tagFilterBar
                     }
@@ -121,6 +133,7 @@ struct FavouritesView: View {
                                 selectedTag = nil
                                 untaggedOnly = false
                                 selectedHost = nil
+                                selectedFormat = nil
                                 selectedOrientation = .all
                             }
                             .buttonStyle(.borderedProminent)
@@ -317,13 +330,26 @@ struct FavouritesView: View {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
     }
 
+    private var formatCounts: [FavouriteFormatCount] {
+        var counts: [String: Int] = [:]
+        for group in groups {
+            for record in group.images {
+                let format = group.formatsByImage[record.id] ?? "Other"
+                counts[format, default: 0] += 1
+            }
+        }
+        return counts
+            .map { FavouriteFormatCount(format: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.format < $1.format }
+    }
+
     private func host(of urlString: String) -> String? {
         guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
         return host
     }
 
     private var emptyResultsMessage: String {
-        let hasFilter = selectedHost != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all
+        let hasFilter = selectedHost != nil || selectedFormat != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all
         if !query.isEmpty && hasFilter {
             return "No starred image matches the current filters and “\(query)”."
         }
@@ -332,6 +358,9 @@ struct FavouritesView: View {
         }
         if let selectedHost {
             return "No starred image came from the host “\(selectedHost)”."
+        }
+        if let selectedFormat {
+            return "No starred image is \(selectedFormat)."
         }
         if selectedOrientation != .all {
             return selectedOrientation == .portrait
@@ -361,18 +390,43 @@ struct FavouritesView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if selectedHost != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !query.isEmpty {
+                if selectedHost != nil || selectedFormat != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !query.isEmpty {
                     Button {
                         searchText = ""
                         selectedTag = nil
                         untaggedOnly = false
                         selectedHost = nil
+                        selectedFormat = nil
                         selectedOrientation = .all
                     } label: {
                         tagChip("Clear", isSelected: false)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear filters")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private var formatFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedFormat = nil
+                } label: {
+                    tagChip("All formats", isSelected: selectedFormat == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(formatCounts) { item in
+                    Button {
+                        selectedFormat = item.format
+                    } label: {
+                        tagChip("\(item.format) (\(item.count))", isSelected: selectedFormat == item.format)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
@@ -448,13 +502,13 @@ struct FavouritesView: View {
 
     private var displayedGroups: [FavouriteGroup] {
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedOrientation == .all {
+        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && selectedOrientation == .all {
             matching = groups
         } else {
             matching = groups.compactMap { group in
                 let matched = group.images.filter { matches($0, in: group) }
                 guard !matched.isEmpty else { return nil }
-                return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+                return FavouriteGroup(summary: group.summary, images: matched, tagsByImage: group.tagsByImage, formatsByImage: group.formatsByImage)
             }
         }
         switch sort {
@@ -482,6 +536,9 @@ struct FavouritesView: View {
         guard matchesOrientation(record) else { return false }
         if let selectedHost {
             guard host(of: record.url) == selectedHost else { return false }
+        }
+        if let selectedFormat {
+            guard (group.formatsByImage[record.id] ?? "Other") == selectedFormat else { return false }
         }
         if untaggedOnly {
             guard (group.tagsByImage[record.id] ?? []).isEmpty else { return false }
@@ -700,7 +757,7 @@ struct FavouritesView: View {
             guard existing.id == group.id else { return existing }
             let remaining = existing.images.filter { $0.id != record.id }
             guard !remaining.isEmpty else { return nil }
-            return FavouriteGroup(summary: existing.summary, images: remaining, tagsByImage: existing.tagsByImage)
+            return FavouriteGroup(summary: existing.summary, images: remaining, tagsByImage: existing.tagsByImage, formatsByImage: existing.formatsByImage)
         }
         showNotice("Removed from favourites")
         await load()
@@ -748,9 +805,10 @@ struct FavouritesView: View {
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let starred = await database.favouriteImages()
             let tagsByImage = await database.allImageTags()
+            let formatsByImage = await database.imageFormats()
             await database.close()
             if !starred.isEmpty {
-                found.append(FavouriteGroup(summary: summary, images: starred, tagsByImage: tagsByImage))
+                found.append(FavouriteGroup(summary: summary, images: starred, tagsByImage: tagsByImage, formatsByImage: formatsByImage))
             }
         }
         groups = found
@@ -784,6 +842,14 @@ struct FavouritesView: View {
             }
             if !stillPresent {
                 self.selectedHost = nil
+            }
+        }
+        if let selectedFormat {
+            let stillPresent = found.contains { group in
+                group.images.contains { (group.formatsByImage[$0.id] ?? "Other") == selectedFormat }
+            }
+            if !stillPresent {
+                self.selectedFormat = nil
             }
         }
         if selectedOrientation != .all {
