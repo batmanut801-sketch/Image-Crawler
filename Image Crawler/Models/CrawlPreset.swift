@@ -40,6 +40,13 @@ final class PresetStore: ObservableObject {
         persist()
     }
 
+    func rename(id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = presets.firstIndex(where: { $0.id == id }) else { return }
+        presets[index].name = trimmed
+        persist()
+    }
+
     func delete(at offsets: IndexSet) {
         let ids = Set(offsets.map { presets[$0].id })
         presets.removeAll { ids.contains($0.id) }

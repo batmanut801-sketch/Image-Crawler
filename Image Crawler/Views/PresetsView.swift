@@ -11,6 +11,9 @@ struct PresetsView: View {
 
     @State private var showingNamePrompt = false
     @State private var presetName = ""
+    @State private var showingRenamePrompt = false
+    @State private var renameTarget: CrawlPreset?
+    @State private var renameText = ""
 
     var body: some View {
         Group {
@@ -21,6 +24,13 @@ struct PresetsView: View {
                     ForEach(presetStore.presets) { preset in
                         PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
                             .contextMenu {
+                                Button {
+                                    renameTarget = preset
+                                    renameText = preset.name
+                                    showingRenamePrompt = true
+                                } label: {
+                                    Label("Rename", systemImage: "pencil")
+                                }
                                 if presetStore.defaultPresetID == preset.id {
                                     Button {
                                         presetStore.setDefault(nil)
@@ -59,6 +69,20 @@ struct PresetsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Saves the current crawl settings under this name.")
+        }
+        .alert("Rename preset", isPresented: $showingRenamePrompt) {
+            TextField("Preset name", text: $renameText)
+            Button("Save") {
+                if let target = renameTarget {
+                    presetStore.rename(id: target.id, to: renameText)
+                }
+                renameTarget = nil
+            }
+            Button("Cancel", role: .cancel) {
+                renameTarget = nil
+            }
+        } message: {
+            Text("The preset keeps its settings and default marking.")
         }
     }
 
