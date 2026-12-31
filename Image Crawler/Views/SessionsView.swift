@@ -416,16 +416,18 @@ struct SessionsView: View {
             NewCrawlView()
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
+            activeRun = nil
             Task { await reload() }
         }) {
             if let activeRun {
+                let run = activeRun
                 NavigationStack {
-                    LiveCrawlView(run: activeRun, onDone: {
+                    LiveCrawlView(run: run, onDone: {
                         isPresentingRun = false
                     })
                 }
                 .onDisappear {
-                    activeRun.stop()
+                    run.stop()
                 }
             }
         }
@@ -655,7 +657,7 @@ struct SessionsView: View {
 
     @MainActor
     private func continueSession(_ session: SessionSummary) async {
-        guard !isPresentingRun, activeRun == nil else { return }
+        guard !isPresentingRun else { return }
         do {
             let open = try await SessionStore.openExisting(id: session.id)
             let urls = open.startURLs.filter { url in

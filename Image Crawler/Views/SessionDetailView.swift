@@ -557,16 +557,18 @@ struct SessionDetailView: View {
     private var runSheetLayer: some View {
         alertsLayerC
         .sheet(isPresented: $isPresentingRun, onDismiss: {
+            activeRun = nil
             Task { await load() }
         }) {
             if let activeRun {
+                let run = activeRun
                 NavigationStack {
-                    LiveCrawlView(run: activeRun, onDone: {
+                    LiveCrawlView(run: run, onDone: {
                         isPresentingRun = false
                     })
                 }
                 .onDisappear {
-                    activeRun.stop()
+                    run.stop()
                 }
             }
         }
