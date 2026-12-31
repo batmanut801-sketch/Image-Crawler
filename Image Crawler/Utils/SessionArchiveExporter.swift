@@ -19,6 +19,11 @@ struct ImageExportRecord: Sendable {
     let height: Int
 }
 
+struct FavouriteArchiveSource: Sendable {
+    let sessionID: String
+    let sessionName: String
+}
+
 enum ArchiveExportError: Error, LocalizedError {
     case empty
     case failed(String)
@@ -103,6 +108,90 @@ enum SessionArchiveExporter {
 
         let archiveName = cleanedName.isEmpty ? "\(archivePrefix)-session.zip" : "\(archivePrefix)-\(cleanedName).zip"
         let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(archiveName)
+        let folderToZip = stagingDir
+        try await Task.detached(priority: .userInitiated) {
+            try zipItem(at: folderToZip, to: destinationURL)
+        }.value
+        return destinationURL
+    }
+
+    /// Packs every starred image across all given sessions into one archive,
+    /// with a manifest grouped by session.
+    static func exportFavourites(sessions: [FavouriteArchiveSource]) async throws -> URL {
+        let fileManager = FileManager.default
+        let workDir = fileManager.temporaryDirectory.appendingPathComponent("export-favourites-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = workDir.appendingPathComponent("favourites", isDirectory: true)
+        let imagesDir = stagingDir.appendingPathComponent("images", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+        } catch {
+            throw ArchiveExportError.failed("Could not prepare the export folder.")
+        }
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        var sessionSections: [String] = []
+        var exportedCount = 0
+        var totalStarred = 0
+        for source in sessions {
+            let databaseURL = SessionStore.directory(for: source.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let starred = await database.favouriteImages()
+            let tagsByImage = await database.allImageTags()
+            guard !starred.isEmpty else {
+                await database.close()
+                continue
+            }
+            totalStarred += starred.count
+            let cleaned = sanitizedName(source.sessionName)
+            let sessionStem = cleaned.isEmpty ? "session" : cleaned
+            var blocks: [String] = []
+            for record in starred {
+                guard let data = await database.imageData(id: record.id), !data.isEmpty else { continue }
+                let fileName = "\(sessionStem)-\(record.id).\(fileExtension(forMime: record.mime))"
+                let fileURL = imagesDir.appendingPathComponent(fileName)
+                do {
+                    try data.write(to: fileURL)
+                } catch {
+                    continue
+                }
+                exportedCount += 1
+                let imageTags = tagsByImage[record.id] ?? []
+                var lines: [String] = []
+                lines.append("#\(record.id)  images/\(fileName)")
+                lines.append("  Address: \(record.url)")
+                lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+                lines.append("  Dimensions: \(record.width) × \(record.height)")
+                lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+                lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                blocks.append(lines.joined(separator: "\n"))
+            }
+            await database.close()
+            guard !blocks.isEmpty else { continue }
+            let title = source.sessionName.isEmpty ? "Untitled" : source.sessionName
+            sessionSections.append("Session: \(title)\n\n" + blocks.joined(separator: "\n\n"))
+        }
+        guard totalStarred > 0 else {
+            throw ArchiveExportError.failed("There are no starred images to export.")
+        }
+        guard exportedCount > 0 else {
+            throw ArchiveExportError.failed("None of your starred images could be read.")
+        }
+
+        var manifest: [String] = [
+            "Image Crawler favourites export",
+            "Exported: \(formattedDate(Date()))",
+            "Images: \(exportedCount) of \(totalStarred)",
+            ""
+        ]
+        manifest.append(sessionSections.joined(separator: "\n\n"))
+        let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
+        do {
+            try manifest.joined(separator: "\n").appending("\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+        } catch {
+            throw ArchiveExportError.failed("Could not write the manifest.")
+        }
+
+        let destinationURL = fileManager.temporaryDirectory.appendingPathComponent("favourites.zip")
         let folderToZip = stagingDir
         try await Task.detached(priority: .userInitiated) {
             try zipItem(at: folderToZip, to: destinationURL)

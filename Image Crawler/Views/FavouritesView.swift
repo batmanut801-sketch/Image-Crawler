@@ -54,6 +54,8 @@ struct FavouritesView: View {
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
     @State private var sharePayload: SharePayload?
+    @State private var isExportingArchive = false
+    @State private var archiveError: String?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -98,7 +100,19 @@ struct FavouritesView: View {
                     }
                 }
             }
+            if isExportingArchive {
+                Color.black.opacity(0.25).ignoresSafeArea()
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text("Packing archive…")
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .navigationTitle("Favourites")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
@@ -125,6 +139,15 @@ struct FavouritesView: View {
                     .accessibilityLabel("Share favourites")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportFavouritesArchive()
+                    } label: {
+                        Image(systemName: "doc.zipper")
+                    }
+                    .disabled(isExportingArchive)
+                    .accessibilityLabel("Export archive")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     if isSavingToAlbum {
                         ProgressView()
                     } else {
@@ -142,6 +165,16 @@ struct FavouritesView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert("Export archive", isPresented: Binding(
+            get: { archiveError != nil },
+            set: { isOn in
+                if !isOn { archiveError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(archiveError ?? "")
         }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -316,6 +349,25 @@ struct FavouritesView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    // MARK: - Export as a zip archive
+
+    private func exportFavouritesArchive() {
+        guard !groups.isEmpty, !isExportingArchive else { return }
+        let sources = groups.map { FavouriteArchiveSource(sessionID: $0.summary.id, sessionName: $0.summary.name) }
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.exportFavourites(sessions: sources)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
         }
     }
 
