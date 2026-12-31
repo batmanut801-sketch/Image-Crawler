@@ -144,6 +144,9 @@ struct SessionOverviewView: View {
         lines.append("Images: \(stats.imageCount)")
         lines.append("Storage: \(byteText(stats.totalBytes))")
         lines.append("Pages: \(stats.pageCount)")
+        if deletedCount > 0 {
+            lines.append("Recently deleted: \(deletedCount) · \(byteText(deletedBytes))")
+        }
         lines.append("")
 
         lines.append("Page results")
