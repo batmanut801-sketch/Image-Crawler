@@ -11,6 +11,7 @@ import UIKit
 struct GlobalTagSession: Identifiable {
     let summary: SessionSummary
     let count: Int
+    let storageBytes: Int
 
     var id: String { summary.id }
 }
@@ -23,6 +24,10 @@ struct GlobalTagGroup: Identifiable {
 
     var totalImages: Int {
         sessions.reduce(0) { $0 + $1.count }
+    }
+
+    var totalStorageBytes: Int {
+        sessions.reduce(0) { $0 + $1.storageBytes }
     }
 }
 
@@ -338,7 +343,7 @@ struct AllTagsView: View {
                         .font(.headline)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
+                    Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(byteText(group.totalStorageBytes)) · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
@@ -380,6 +385,10 @@ struct AllTagsView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, bytes)), countStyle: .file)
     }
 
     private var renameAlertBinding: Binding<Bool> {
@@ -453,9 +462,10 @@ struct AllTagsView: View {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let counts = await database.tagCounts()
+            let storageByTag = await database.tagStorageBytes()
             await database.close()
             for entry in counts where entry.count > 0 {
-                byTag[entry.tag, default: []].append(GlobalTagSession(summary: summary, count: entry.count))
+                byTag[entry.tag, default: []].append(GlobalTagSession(summary: summary, count: entry.count, storageBytes: storageByTag[entry.tag] ?? 0))
             }
         }
         let found = byTag.map { tag, sessions in

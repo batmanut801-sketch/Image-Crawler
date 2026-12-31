@@ -833,6 +833,23 @@ actor SessionDatabase {
         return result
     }
 
+    /// Every tag in the session with how many bytes its images take up.
+    func tagStorageBytes() -> [String: Int] {
+        guard let handle else { return [:] }
+        var statement: OpaquePointer?
+        let sql = "SELECT it.tag, SUM(IFNULL(i.byte_size, 0)) FROM image_tags it JOIN images i ON i.id = it.image_id GROUP BY it.tag;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var totals: [String: Int] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let tag = SessionDatabase.columnText(statement, 0) {
+                totals[tag] = max(0, Int(sqlite3_column_int64(statement, 1)))
+            }
+        }
+        return totals
+    }
+
     /// Renames a tag on every image carrying it, merging into an existing tag of the new name.
     func renameTag(_ old: String, to new: String) -> Int {
         guard let handle else { return 0 }
