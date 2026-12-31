@@ -27,6 +27,7 @@ struct ImageViewer: View {
     @State private var showingInfo = false
     @State private var showingTagPrompt = false
     @State private var tagText = ""
+    @State private var toastMessage: String?
     @State private var browserTarget: BrowserTarget?
 
     init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
@@ -61,7 +62,21 @@ struct ImageViewer: View {
             closeButton
         }
         .overlay(alignment: .topLeading) {
-            tagButton
+            HStack(spacing: 10) {
+                tagButton
+                copyButton
+            }
+        }
+        .overlay(alignment: .top) {
+            if let toastMessage {
+                Text(toastMessage)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.65), in: Capsule())
+                    .padding(.top, 70)
+            }
         }
         .overlay(alignment: .bottom) {
             bottomBar
@@ -101,6 +116,44 @@ struct ImageViewer: View {
         }
         .padding(16)
         .accessibilityLabel("Tag image")
+    }
+
+    private var copyButton: some View {
+        Button {
+            copyCurrentImage()
+        } label: {
+            Image(systemName: "photo.on.rectangle")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .padding(10)
+                .background(Color.black.opacity(0.45), in: Circle())
+        }
+        .padding(.top, 16)
+        .padding(.bottom, 16)
+        .padding(.trailing, 16)
+        .accessibilityLabel("Copy image")
+    }
+
+    private func copyCurrentImage() {
+        guard let record = currentRecord else { return }
+        Task { @MainActor in
+            guard let data = await database.imageData(id: record.id), let image = UIImage(data: data) else {
+                showToast("Could not load the image")
+                return
+            }
+            UIPasteboard.general.image = image
+            showToast("Copied 1 image")
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if toastMessage == message {
+                toastMessage = nil
+            }
+        }
     }
 
     private func openTagPrompt() {

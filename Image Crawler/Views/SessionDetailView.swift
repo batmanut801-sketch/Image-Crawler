@@ -824,6 +824,16 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Copy links")
 
                     Button {
+                        copySelectedImages()
+                    } label: {
+                        Image(systemName: "photo.on.rectangle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Copy images")
+
+                    Button {
                         saveSelected()
                     } label: {
                         Image(systemName: "square.and.arrow.down")
@@ -921,6 +931,39 @@ struct SessionDetailView: View {
         let chosen = records.filter { selection.contains($0.id) }
         guard chosen.count == 2 else { return }
         comparePair = ComparePair(first: chosen[0], second: chosen[1])
+    }
+
+    private func copySelectedImages() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = orderedSelectionIDs
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            var images: [UIImage] = []
+            for id in ids {
+                if let data = await database.imageData(id: id), let image = UIImage(data: data) {
+                    images.append(image)
+                }
+            }
+            isWorking = false
+            guard !images.isEmpty else {
+                notice = "Could not load the selected images."
+                return
+            }
+            if images.count == 1 {
+                UIPasteboard.general.image = images[0]
+            } else {
+                UIPasteboard.general.images = images
+            }
+            let message = "Copied \(images.count) \(images.count == 1 ? "image" : "images")"
+            notice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if notice == message {
+                    notice = nil
+                }
+            }
+        }
     }
 
     private func copySelectedLinks() {
