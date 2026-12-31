@@ -1119,6 +1119,18 @@ actor SessionDatabase {
         }
     }
 
+    /// Removes one deleted image for good, so it can no longer be restored.
+    @discardableResult
+    func removeDeletedImage(id: Int64) -> Bool {
+        guard let handle else { return false }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM deleted_images WHERE id = ?;", -1, &statement, nil) == SQLITE_OK, let stmt = statement else { return false }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int64(stmt, 1, id)
+        sqlite3_step(stmt)
+        return sqlite3_changes(handle) > 0
+    }
+
     func hasImage(url: String) -> Bool {
         guard let handle else { return false }
         var statement: OpaquePointer?

@@ -27,6 +27,14 @@ struct RecentlyDeletedView: View {
     @State private var searchText = ""
     @State private var sort: DeletedSort = .newest
     @State private var showRestoreAllConfirmation = false
+    @State private var removeTarget: DeletedImageRecord?
+
+    private var removeDialogBinding: Binding<Bool> {
+        Binding(
+            get: { removeTarget != nil },
+            set: { showing in if !showing { removeTarget = nil } }
+        )
+    }
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -143,6 +151,19 @@ struct RecentlyDeletedView: View {
         } message: {
             Text(restoreAllMessage)
         }
+        .confirmationDialog(
+            "Remove image for good?",
+            isPresented: removeDialogBinding,
+            titleVisibility: .visible,
+            presenting: removeTarget
+        ) { record in
+            Button("Remove for good", role: .destructive) {
+                removeForGood(record)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This image is removed from this session's deleted list and cannot be restored afterwards.")
+        }
         .task { await load() }
     }
 
@@ -214,6 +235,13 @@ struct RecentlyDeletedView: View {
             .disabled(workingID != nil || isRestoringAll)
         }
         .padding(.vertical, 2)
+        .contextMenu {
+            Button(role: .destructive) {
+                removeTarget = record
+            } label: {
+                Label("Remove for good", systemImage: "trash.slash")
+            }
+        }
     }
 
     private func thumbnail(_ record: DeletedImageRecord) -> some View {
@@ -261,6 +289,17 @@ struct RecentlyDeletedView: View {
             records = await database.deletedImages()
             isRestoringAll = false
             searchText = ""
+            onRestored()
+        }
+    }
+
+    private func removeForGood(_ record: DeletedImageRecord) {
+        guard workingID == nil else { return }
+        workingID = record.id
+        Task { @MainActor in
+            await database.removeDeletedImage(id: record.id)
+            records = await database.deletedImages()
+            workingID = nil
             onRestored()
         }
     }
