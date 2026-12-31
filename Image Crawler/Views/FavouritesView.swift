@@ -32,6 +32,7 @@ struct FavouritesView: View {
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
+    @State private var sharePayload: SharePayload?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -63,6 +64,14 @@ struct FavouritesView: View {
         .toolbar {
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareFavourites()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share favourites")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     if isSavingToAlbum {
                         ProgressView()
                     } else {
@@ -72,6 +81,9 @@ struct FavouritesView: View {
                     }
                 }
             }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .alert("Save to album", isPresented: $showingAlbumAlert) {
             Button("OK", role: .cancel) {}
@@ -135,6 +147,25 @@ struct FavouritesView: View {
         }
         groups = found
         isLoading = false
+    }
+
+    // MARK: - Share as a link list
+
+    private func shareFavourites() {
+        guard !groups.isEmpty else { return }
+        var blocks: [String] = []
+        for group in groups {
+            let urls = group.images.map { $0.url }.joined(separator: "\n")
+            blocks.append("\(group.summary.name)\n\(urls)")
+        }
+        let text = blocks.joined(separator: "\n\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("favourites-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     // MARK: - Save to Photos album
