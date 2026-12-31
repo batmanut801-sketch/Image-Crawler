@@ -83,6 +83,9 @@ struct SettingsView: View {
                 TextField("Skip image hosts, e.g. ads.example.com, tracker.net", text: $settingsStore.settings.skipHostsText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                TextField("Allowed image hosts, e.g. images.example.com", text: $settingsStore.settings.allowedImageHostsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                 Toggle("Download JPEG", isOn: $settingsStore.settings.allowJPEG)
                 Toggle("Download PNG", isOn: $settingsStore.settings.allowPNG)
                 Toggle("Download GIF", isOn: $settingsStore.settings.allowGIF)
@@ -90,7 +93,7 @@ struct SettingsView: View {
             } header: {
                 Text("Images")
             } footer: {
-                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. The format toggles check the downloaded file's actual type, and switched-off formats are skipped.")
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain. With duplicate skipping on, an image whose content matches one already saved in the session is not stored again. Skip image hosts is a comma separated list matched against the image's host name, and images from those hosts are ignored. Allowed image hosts, when set, takes images only from the listed hosts and their subdomains, and an empty field allows every host; a host on the skip list is still skipped. The format toggles check the downloaded file's actual type, and switched-off formats are skipped.")
             }
 
             Section {

@@ -467,6 +467,9 @@ enum CrawlEngine {
         if isHostBlocked(url, settings: settings) {
             return false
         }
+        if !isHostAllowed(url, settings: settings) {
+            return false
+        }
         if !settings.allowCrossHostImages && !allowedHosts.contains(normalizedHost(of: url)) {
             return false
         }
@@ -485,6 +488,20 @@ enum CrawlEngine {
         for entry in hosts {
             let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
             if !blocked.isEmpty && (host == blocked || host.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isHostAllowed(_ url: URL, settings: CrawlSettings) -> Bool {
+        let allowed = settings.allowedImageHosts
+        guard !allowed.isEmpty else { return true }
+        let host = normalizedHost(of: url)
+        guard !host.isEmpty else { return false }
+        for entry in allowed {
+            let wanted = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !wanted.isEmpty && (host == wanted || host.hasSuffix("." + wanted)) {
                 return true
             }
         }

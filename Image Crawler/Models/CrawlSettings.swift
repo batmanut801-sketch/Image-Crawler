@@ -22,6 +22,7 @@ struct CrawlSettings: Codable, Equatable {
     var allowCrossHostImages: Bool = true
     var skipDuplicateImages: Bool = true
     var skipHostsText: String = ""
+    var allowedImageHostsText: String = ""
     var allowJPEG: Bool = true
     var allowPNG: Bool = true
     var allowGIF: Bool = true
@@ -55,6 +56,7 @@ struct CrawlSettings: Codable, Equatable {
         allowCrossHostImages = try container.decodeIfPresent(Bool.self, forKey: .allowCrossHostImages) ?? defaults.allowCrossHostImages
         skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
         skipHostsText = try container.decodeIfPresent(String.self, forKey: .skipHostsText) ?? defaults.skipHostsText
+        allowedImageHostsText = try container.decodeIfPresent(String.self, forKey: .allowedImageHostsText) ?? defaults.allowedImageHostsText
         allowJPEG = try container.decodeIfPresent(Bool.self, forKey: .allowJPEG) ?? defaults.allowJPEG
         allowPNG = try container.decodeIfPresent(Bool.self, forKey: .allowPNG) ?? defaults.allowPNG
         allowGIF = try container.decodeIfPresent(Bool.self, forKey: .allowGIF) ?? defaults.allowGIF
@@ -70,6 +72,7 @@ struct CrawlSettings: Codable, Equatable {
     var includeTerms: [String] { CrawlSettings.terms(from: includeTermsText) }
     var excludeTerms: [String] { CrawlSettings.terms(from: excludeTermsText) }
     var skipHosts: [String] { CrawlSettings.terms(from: skipHostsText) }
+    var allowedImageHosts: [String] { CrawlSettings.terms(from: allowedImageHostsText) }
 
     func allowsImageFormat(_ format: ImageFormat) -> Bool {
         switch format {
