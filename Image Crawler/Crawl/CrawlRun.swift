@@ -1,0 +1,90 @@
+//
+//  CrawlRun.swift
+//  Image Crawler
+//
+//  Drives one live crawl session and publishes gallery updates to SwiftUI.
+//
+
+import Foundation
+import Combine
+
+@MainActor
+final class CrawlRun: ObservableObject {
+    enum Phase: Equatable {
+        case running
+        case finished
+        case stopped
+
+        var title: String {
+            switch self {
+            case .running: return "Crawling…"
+            case .finished: return "Finished"
+            case .stopped: return "Stopped"
+            }
+        }
+    }
+
+    let startURL: URL
+    let sessionName: String
+    let settings: CrawlSettings
+    let database: SessionDatabase
+
+    @Published var images: [ImageRecord] = []
+    @Published var phase: Phase = .running
+    @Published var pagesCrawled = 0
+    @Published var pagesQueued = 1
+    @Published var imagesQueued = 0
+    @Published var currentDepth = 0
+    @Published var lastError: String?
+    @Published var selectedImage: ImageRecord?
+
+    private var task: Task<Void, Never>?
+
+    init(startURL: URL, sessionName: String, settings: CrawlSettings, database: SessionDatabase) {
+        self.startURL = startURL
+        self.sessionName = sessionName
+        self.settings = settings
+        self.database = database
+    }
+
+    var isRunning: Bool {
+        phase == .running
+    }
+
+    func start() {
+        guard task == nil else { return }
+        task = Task { [weak self] in
+            guard let self else { return }
+            await CrawlEngine.run(startURL: self.startURL, settings: self.settings, database: self.database) { [weak self] event in
+                guard let self else { return }
+                await self.handle(event)
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+    }
+
+    private func handle(_ event: CrawlEvent) {
+        switch event {
+        case .progress(let progress):
+            pagesCrawled = progress.pagesCrawled
+            pagesQueued = progress.pagesQueued
+            imagesQueued = progress.imagesQueued
+            currentDepth = progress.currentDepth
+        case .page(_, _, let error):
+            if let error {
+                lastError = error
+            }
+        case .image(let record):
+            images.append(record)
+        case .finished(let summary):
+            if let error = summary.lastError {
+                lastError = error
+            }
+            phase = summary.cancelled ? .stopped : .finished
+            task = nil
+        }
+    }
+}

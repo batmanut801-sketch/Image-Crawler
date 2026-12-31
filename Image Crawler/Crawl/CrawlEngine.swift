@@ -1,0 +1,394 @@
+//
+//  CrawlEngine.swift
+//  Image Crawler
+//
+//  A parallel breadth-first crawler built on structured concurrency. One task
+//  group holds every page fetch and image download; a shared limiter keeps the
+//  number of in-flight requests at the configured number of threads.
+//
+
+import Foundation
+
+struct CrawlProgress: Sendable {
+    var pagesCrawled: Int
+    var pagesQueued: Int
+    var imagesQueued: Int
+    var currentDepth: Int
+}
+
+struct CrawlSummary: Sendable {
+    var pagesCrawled: Int
+    var imagesSaved: Int
+    var cancelled: Bool
+    var lastError: String?
+}
+
+enum CrawlEvent: Sendable {
+    case progress(CrawlProgress)
+    case page(url: String, depth: Int, error: String?)
+    case image(ImageRecord)
+    case finished(CrawlSummary)
+}
+
+/// A FIFO counting semaphore for async code.
+actor AsyncLimiter {
+    private let limit: Int
+    private var active = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int) {
+        self.limit = max(1, limit)
+    }
+
+    func acquire() async {
+        if active < limit {
+            active += 1
+        } else {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                waiters.append(continuation)
+            }
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            active = max(0, active - 1)
+        } else {
+            let next = waiters.removeFirst()
+            next.resume()
+        }
+    }
+}
+
+enum CrawlEngine {
+    private struct PageResult: Sendable {
+        let url: URL
+        let depth: Int
+        let status: Int
+        let links: [URL]
+        let images: [URL]
+        let errorDescription: String?
+    }
+
+    private struct ImageResult: Sendable {
+        let url: String
+        let record: ImageRecord?
+        let errorDescription: String?
+    }
+
+    private enum WorkResult: Sendable {
+        case page(PageResult)
+        case image(ImageResult)
+    }
+
+    private static let skippedLinkExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "gif", "webp", "svg", "ico", "bmp", "avif", "tif", "tiff",
+        "pdf", "zip", "rar", "7z", "gz", "tar",
+        "mp3", "mp4", "m4a", "m4v", "mov", "avi", "mkv", "wav", "ogg", "flac",
+        "css", "js", "json", "xml", "rss", "atom",
+        "woff", "woff2", "ttf", "otf", "eot",
+        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "exe", "dmg", "apk", "ics", "vcf"
+    ]
+
+    private static let skippedImageExtensions: Set<String> = [
+        "html", "htm", "css", "js", "json", "xml", "pdf", "zip", "mp4", "mp3", "mov", "doc", "docx"
+    ]
+
+    // MARK: - Entry point
+
+    static func run(
+        startURL: URL,
+        settings: CrawlSettings,
+        database: SessionDatabase,
+        onEvent: @escaping @Sendable (CrawlEvent) async -> Void
+    ) async {
+        let limiter = AsyncLimiter(limit: max(1, min(settings.concurrency, 32)))
+        let session = makeSession(timeout: settings.requestTimeout)
+        defer { session.finishTasksAndInvalidate() }
+
+        let baseHost = normalizedHost(of: startURL)
+        let pathScope = scopePrefix(for: startURL)
+
+        var seenPages: Set<String> = [startURL.absoluteString]
+        var seenImages = Set<String>()
+        var pagesQueued = 1
+        var pagesCrawled = 0
+        var imagesQueued = 0
+        var imagesSaved = 0
+        var currentDepth = 0
+        var lastError: String?
+
+        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: 1, imagesQueued: 0, currentDepth: 0)))
+
+        await withTaskGroup(of: WorkResult.self) { group in
+            group.addTask {
+                let result = await fetchPage(url: startURL, depth: 0, settings: settings, session: session, limiter: limiter, baseHost: baseHost, pathScope: pathScope)
+                return .page(result)
+            }
+
+            while let work = await group.next() {
+                switch work {
+                case .page(let page):
+                    pagesCrawled += 1
+                    currentDepth = max(currentDepth, page.depth)
+                    await database.recordPage(url: page.url.absoluteString, depth: page.depth, status: page.status, imagesFound: page.images.count)
+                    if let error = page.errorDescription {
+                        lastError = "\(page.url.absoluteString) — \(error)"
+                    }
+                    await onEvent(.page(url: page.url.absoluteString, depth: page.depth, error: page.errorDescription))
+
+                    if page.depth < settings.maxDepth {
+                        for link in page.links {
+                            if Task.isCancelled || pagesQueued >= settings.maxPages { break }
+                            if seenPages.insert(link.absoluteString).inserted {
+                                pagesQueued += 1
+                                let nextDepth = page.depth + 1
+                                group.addTask {
+                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, baseHost: baseHost, pathScope: pathScope)
+                                    return .page(result)
+                                }
+                            }
+                        }
+                    }
+
+                    for imageURL in page.images {
+                        if Task.isCancelled || imagesQueued >= settings.maxImages { break }
+                        if seenImages.insert(imageURL.absoluteString).inserted {
+                            imagesQueued += 1
+                            let sourcePage = page.url.absoluteString
+                            group.addTask {
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, database: database)
+                                return .image(result)
+                            }
+                        }
+                    }
+
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth)))
+
+                case .image(let image):
+                    if let record = image.record {
+                        imagesSaved += 1
+                        await onEvent(.image(record))
+                    }
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth)))
+                }
+            }
+        }
+
+        await database.setMeta("finished_at", String(Date().timeIntervalSince1970))
+        await database.setMeta("image_count", String(imagesSaved))
+        await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled, lastError: lastError)))
+    }
+
+    // MARK: - Pages
+
+    private static func fetchPage(
+        url: URL,
+        depth: Int,
+        settings: CrawlSettings,
+        session: URLSession,
+        limiter: AsyncLimiter,
+        baseHost: String,
+        pathScope: String
+    ) async -> PageResult {
+        await limiter.acquire()
+        let result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, baseHost: baseHost, pathScope: pathScope)
+        await limiter.release()
+        return result
+    }
+
+    private static func fetchPageBody(
+        url: URL,
+        depth: Int,
+        settings: CrawlSettings,
+        session: URLSession,
+        baseHost: String,
+        pathScope: String
+    ) async -> PageResult {
+        if Task.isCancelled {
+            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+        }
+        var request = URLRequest(url: url)
+        request.setValue(settings.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = settings.requestTimeout
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: "No response")
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return PageResult(url: url, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "HTTP \(http.statusCode)")
+            }
+            let finalURL = http.url ?? url
+            let mime = (http.mimeType ?? "").lowercased()
+            if !mime.isEmpty && !mime.contains("html") && !mime.contains("xml") {
+                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: nil)
+            }
+            guard data.count <= 8_000_000 else {
+                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
+            }
+            let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
+            let links = parsed.links.filter { acceptLink($0, settings: settings, baseHost: baseHost, pathScope: pathScope) }
+            let images = parsed.imageURLs.filter { acceptImage($0, settings: settings, baseHost: baseHost) }
+            return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil)
+        } catch {
+            if Task.isCancelled {
+                return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+            }
+            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Images
+
+    private static func downloadImage(
+        url: URL,
+        sourcePage: String,
+        settings: CrawlSettings,
+        session: URLSession,
+        limiter: AsyncLimiter,
+        database: SessionDatabase
+    ) async -> ImageResult {
+        await limiter.acquire()
+        let result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
+        await limiter.release()
+        return result
+    }
+
+    private static func downloadImageBody(
+        url: URL,
+        sourcePage: String,
+        settings: CrawlSettings,
+        session: URLSession,
+        database: SessionDatabase
+    ) async -> ImageResult {
+        if Task.isCancelled {
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+        }
+        var request = URLRequest(url: url)
+        request.setValue(settings.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.6", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = settings.requestTimeout
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "No response")
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "HTTP \(http.statusCode)")
+            }
+            guard data.count <= 30_000_000 else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Image too large")
+            }
+            guard data.count >= max(settings.minImageBytes, 0) else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
+            guard let info = ImageDecoding.inspect(data: data) else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: "Not an image")
+            }
+            if settings.minImageSide > 0 && (info.width < settings.minImageSide || info.height < settings.minImageSide) {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
+            let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+            let headerMime = (http.mimeType ?? "").lowercased()
+            let mime = headerMime.isEmpty ? (info.typeIdentifier ?? "image") : headerMime
+            guard let imageID = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, data: data, thumb: thumb) else {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
+            let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)
+            return ImageResult(url: url.absoluteString, record: record, errorDescription: nil)
+        } catch {
+            if Task.isCancelled {
+                return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+            }
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Filtering
+
+    private static func acceptLink(_ url: URL, settings: CrawlSettings, baseHost: String, pathScope: String) -> Bool {
+        let extensionName = url.pathExtension.lowercased()
+        if !extensionName.isEmpty && skippedLinkExtensions.contains(extensionName) {
+            return false
+        }
+        if settings.sameHostOnly && normalizedHost(of: url) != baseHost {
+            return false
+        }
+        if settings.stayInsideStartFolder && !url.path.hasPrefix(pathScope) {
+            return false
+        }
+        return matchesTerms(url.absoluteString.lowercased(), includes: settings.includeTerms, excludes: settings.excludeTerms)
+    }
+
+    private static func acceptImage(_ url: URL, settings: CrawlSettings, baseHost: String) -> Bool {
+        let extensionName = url.pathExtension.lowercased()
+        if !extensionName.isEmpty && skippedImageExtensions.contains(extensionName) {
+            return false
+        }
+        if !settings.allowCrossHostImages && normalizedHost(of: url) != baseHost {
+            return false
+        }
+        let lowered = url.absoluteString.lowercased()
+        for term in settings.excludeTerms where lowered.contains(term) {
+            return false
+        }
+        return true
+    }
+
+    private static func matchesTerms(_ loweredURL: String, includes: [String], excludes: [String]) -> Bool {
+        for term in excludes where loweredURL.contains(term) {
+            return false
+        }
+        if includes.isEmpty { return true }
+        for term in includes where loweredURL.contains(term) {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Helpers
+
+    private static func normalizedHost(of url: URL) -> String {
+        var host = (url.host ?? "").lowercased()
+        if host.hasPrefix("www.") {
+            host = String(host.dropFirst(4))
+        }
+        return host
+    }
+
+    private static func scopePrefix(for startURL: URL) -> String {
+        var directory = startURL.deletingLastPathComponent().path
+        if directory.isEmpty {
+            directory = "/"
+        }
+        if !directory.hasSuffix("/") {
+            directory += "/"
+        }
+        return directory
+    }
+
+    private static func decodeText(_ data: Data) -> String {
+        if let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        if let text = String(data: data, encoding: .isoLatin1) {
+            return text
+        }
+        return ""
+    }
+
+    private static func makeSession(timeout: Double) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = max(3, timeout)
+        configuration.timeoutIntervalForResource = max(30, timeout * 2)
+        configuration.httpMaximumConnectionsPerHost = 8
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }
+}

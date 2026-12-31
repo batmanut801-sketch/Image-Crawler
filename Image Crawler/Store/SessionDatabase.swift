@@ -1,0 +1,252 @@
+//
+//  SessionDatabase.swift
+//  Image Crawler
+//
+//  Each crawl session owns one SQLite file. A writer actor serialises access so
+//  the crawler's worker tasks can save images while the gallery reads them.
+//
+
+import Foundation
+import SQLite3
+
+private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+enum DatabaseError: Error, LocalizedError {
+    case open(String)
+    case query(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .open(let message): return "Could not open the session database: \(message)"
+        case .query(let message): return "Database error: \(message)"
+        }
+    }
+}
+
+actor SessionDatabase {
+    private nonisolated(unsafe) var handle: OpaquePointer?
+    let fileURL: URL
+
+    init(fileURL: URL) throws {
+        self.fileURL = fileURL
+        var opened: OpaquePointer?
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let result = sqlite3_open_v2(fileURL.path, &opened, flags, nil)
+        guard result == SQLITE_OK, let opened else {
+            if let opened { sqlite3_close(opened) }
+            throw DatabaseError.open("code \(result)")
+        }
+        sqlite3_busy_timeout(opened, 5000)
+        do {
+            try SessionDatabase.bootstrap(opened)
+        } catch {
+            sqlite3_close(opened)
+            throw error
+        }
+        self.handle = opened
+    }
+
+    deinit {
+        if let handle {
+            sqlite3_close(handle)
+        }
+    }
+
+    // MARK: - Schema
+
+    private static func bootstrap(_ handle: OpaquePointer) throws {
+        try run(handle, "PRAGMA journal_mode=WAL;")
+        try run(handle, "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);")
+        try run(handle, """
+            CREATE TABLE IF NOT EXISTS images(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT NOT NULL UNIQUE,
+                source_page TEXT,
+                mime TEXT,
+                byte_size INTEGER,
+                width INTEGER,
+                height INTEGER,
+                thumb BLOB,
+                created_at REAL
+            );
+            """)
+        try run(handle, "CREATE TABLE IF NOT EXISTS image_data(image_id INTEGER PRIMARY KEY, data BLOB NOT NULL);")
+        try run(handle, """
+            CREATE TABLE IF NOT EXISTS pages(
+                url TEXT PRIMARY KEY,
+                depth INTEGER,
+                status INTEGER,
+                images_found INTEGER,
+                crawled_at REAL
+            );
+            """)
+    }
+
+    private static func run(_ handle: OpaquePointer, _ sql: String) throws {
+        var errorPointer: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(handle, sql, nil, nil, &errorPointer) != SQLITE_OK {
+            var message = "unknown error"
+            if let errorPointer {
+                message = String(cString: errorPointer)
+                sqlite3_free(errorPointer)
+            }
+            throw DatabaseError.query(message)
+        }
+    }
+
+    // MARK: - Meta
+
+    func setMeta(_ key: String, _ value: String) {
+        guard let handle else { return }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?);", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, key, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 2, value, -1, sqliteTransient)
+        sqlite3_step(statement)
+    }
+
+    func meta(_ key: String) -> String? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT value FROM meta WHERE key = ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, key, -1, sqliteTransient)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return SessionDatabase.columnText(statement, 0)
+    }
+
+    // MARK: - Images
+
+    /// Stores an image and returns its new id, or nil when the URL was already saved.
+    func insertImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, data: Data, thumb: Data) -> Int64? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        let sql = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, thumb, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?);"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 2, sourcePage, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 3, mime, -1, sqliteTransient)
+        sqlite3_bind_int64(statement, 4, Int64(byteSize))
+        sqlite3_bind_int64(statement, 5, Int64(width))
+        sqlite3_bind_int64(statement, 6, Int64(height))
+        thumb.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(statement, 7, buffer.baseAddress, Int32(thumb.count), sqliteTransient)
+        }
+        sqlite3_bind_double(statement, 8, Date().timeIntervalSince1970)
+        guard sqlite3_step(statement) == SQLITE_DONE else { return nil }
+        guard sqlite3_changes(handle) > 0 else { return nil }
+        let imageID = sqlite3_last_insert_rowid(handle)
+
+        var blobStatement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "INSERT OR REPLACE INTO image_data(image_id, data) VALUES(?, ?);", -1, &blobStatement, nil) == SQLITE_OK,
+              let blobStatement else { return imageID }
+        defer { sqlite3_finalize(blobStatement) }
+        sqlite3_bind_int64(blobStatement, 1, imageID)
+        data.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(blobStatement, 2, buffer.baseAddress, Int32(data.count), sqliteTransient)
+        }
+        sqlite3_step(blobStatement)
+        return imageID
+    }
+
+    func records() -> [ImageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at FROM images ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [ImageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let sourcePage = SessionDatabase.columnText(statement, 2) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 3))
+            let width = Int(sqlite3_column_int64(statement, 4))
+            let height = Int(sqlite3_column_int64(statement, 5))
+            let thumb = SessionDatabase.columnBlob(statement, 6)
+            let createdAt = sqlite3_column_double(statement, 7)
+            result.append(ImageRecord(id: id, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt))
+        }
+        return result
+    }
+
+    func imageData(id: Int64) -> Data? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT data FROM image_data WHERE image_id = ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, id)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return SessionDatabase.columnBlob(statement, 0)
+    }
+
+    func imageCount() -> Int {
+        scalar("SELECT COUNT(*) FROM images;")
+    }
+
+    func pageCount() -> Int {
+        scalar("SELECT COUNT(*) FROM pages;")
+    }
+
+    func coverThumb() -> Data? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT thumb FROM images ORDER BY id ASC LIMIT 1;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return SessionDatabase.columnBlob(statement, 0)
+    }
+
+    // MARK: - Pages
+
+    func recordPage(url: String, depth: Int, status: Int, imagesFound: Int) {
+        guard let handle else { return }
+        var statement: OpaquePointer?
+        let sql = "INSERT OR REPLACE INTO pages(url, depth, status, images_found, crawled_at) VALUES(?, ?, ?, ?, ?);"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
+        sqlite3_bind_int64(statement, 2, Int64(depth))
+        sqlite3_bind_int64(statement, 3, Int64(status))
+        sqlite3_bind_int64(statement, 4, Int64(imagesFound))
+        sqlite3_bind_double(statement, 5, Date().timeIntervalSince1970)
+        sqlite3_step(statement)
+    }
+
+    // MARK: - Lifecycle
+
+    func close() {
+        if let handle {
+            sqlite3_close(handle)
+            self.handle = nil
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func scalar(_ sql: String) -> Int {
+        guard let handle else { return 0 }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    private static func columnText(_ statement: OpaquePointer?, _ index: Int32) -> String? {
+        guard let text = sqlite3_column_text(statement, index) else { return nil }
+        return String(cString: text)
+    }
+
+    private static func columnBlob(_ statement: OpaquePointer?, _ index: Int32) -> Data {
+        let count = Int(sqlite3_column_bytes(statement, index))
+        guard count > 0, let pointer = sqlite3_column_blob(statement, index) else { return Data() }
+        return Data(bytes: pointer, count: count)
+    }
+}

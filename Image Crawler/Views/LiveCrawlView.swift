@@ -1,0 +1,201 @@
+//
+//  LiveCrawlView.swift
+//  Image Crawler
+//
+
+import SwiftUI
+
+struct LiveCrawlView: View {
+    @ObservedObject var run: CrawlRun
+    let onDone: () -> Void
+
+    private let columns = [GridItem(.adaptive(minimum: 108), spacing: 4, alignment: .top)]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if run.images.isEmpty {
+                emptyState
+            } else {
+                gallery
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(run.sessionName)
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            bottomBar
+        }
+        .sheet(item: $run.selectedImage) { record in
+            ImageViewer(record: record, database: run.database)
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                if run.isRunning {
+                    ProgressView()
+                } else {
+                    Image(systemName: run.phase == .finished ? "checkmark.circle.fill" : "stop.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(run.phase == .finished ? Color.green : Color.orange)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(run.phase.title)
+                        .font(.headline)
+                    Text(run.startURL.absoluteString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                statChip(title: "Pages", value: "\(run.pagesCrawled)/\(run.pagesQueued)")
+                statChip(title: "Depth", value: "\(run.currentDepth)")
+                statChip(title: "Images", value: "\(run.images.count)")
+            }
+
+            if let lastError = run.lastError, run.isRunning {
+                Text(lastError)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private func statChip(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title.uppercased())
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.headline)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            Spacer()
+            if run.isRunning {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Looking for images…")
+                    .font(.headline)
+                Text("Pages are fetched in parallel and every image is saved the moment it is found.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else if run.phase == .stopped {
+                Image(systemName: "stop.circle")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("Crawl stopped")
+                    .font(.headline)
+                Text("No images were saved before it stopped.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text("No images found")
+                    .font(.headline)
+                Text("Try a greater depth or fewer URL filters in settings.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var gallery: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(run.images) { record in
+                    Button {
+                        run.selectedImage = record
+                    } label: {
+                        GalleryThumb(record: record)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            if run.isRunning {
+                Button(role: .destructive) {
+                    run.stop()
+                } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 30)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Button {
+                    onDone()
+                } label: {
+                    Label("Done", systemImage: "checkmark")
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 30)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+}
+
+struct GalleryThumb: View {
+    let record: ImageRecord
+
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if let image = ThumbnailCache.shared.image(for: record) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    ZStack {
+                        Color(.tertiarySystemFill)
+                        Image(systemName: "photo")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.width)
+            .clipped()
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}

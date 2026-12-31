@@ -1,0 +1,96 @@
+//
+//  SettingsView.swift
+//  Image Crawler
+//
+
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject private var settingsStore: SettingsStore
+
+    var body: some View {
+        Form {
+            Section {
+                Stepper(value: $settingsStore.settings.maxDepth, in: 0...10, step: 1) {
+                    valueRow("Max link depth", value: "\(settingsStore.settings.maxDepth)")
+                }
+                Toggle("Limit to same website", isOn: $settingsStore.settings.sameHostOnly)
+                Toggle("Stay inside start folder", isOn: $settingsStore.settings.stayInsideStartFolder)
+            } header: {
+                Text("URL depth & scope")
+            } footer: {
+                Text("Depth 0 crawls only the start page. Each extra level follows the links found on the pages before it. Staying inside the start folder keeps pages within the folder of the start URL.")
+            }
+
+            Section {
+                Stepper(value: $settingsStore.settings.maxPages, in: 1...5000, step: 10) {
+                    valueRow("Max pages", value: "\(settingsStore.settings.maxPages)")
+                }
+                Stepper(value: $settingsStore.settings.maxImages, in: 1...5000, step: 10) {
+                    valueRow("Max images", value: "\(settingsStore.settings.maxImages)")
+                }
+                Stepper(value: $settingsStore.settings.concurrency, in: 1...32, step: 1) {
+                    valueRow("Parallel connections", value: "\(settingsStore.settings.concurrency)")
+                }
+                Stepper(value: $settingsStore.settings.requestTimeout, in: 3...60, step: 1) {
+                    valueRow("Request timeout", value: "\(Int(settingsStore.settings.requestTimeout)) s")
+                }
+            } header: {
+                Text("Crawler limits")
+            } footer: {
+                Text("Parallel connections is how many pages and images are fetched at the same time.")
+            }
+
+            Section {
+                TextField("Only URLs containing, e.g. gallery, photo", text: $settingsStore.settings.includeTermsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                TextField("Skip URLs containing, e.g. login, share", text: $settingsStore.settings.excludeTermsText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("URL filters")
+            } footer: {
+                Text("Comma separated terms. When “only” terms are set, a page is crawled only if its address contains one of them. Pages and images containing a “skip” term are ignored.")
+            }
+
+            Section {
+                Toggle("Images from other hosts", isOn: $settingsStore.settings.allowCrossHostImages)
+                Stepper(value: $settingsStore.settings.minImageBytes, in: 0...5_000_000, step: 1024) {
+                    valueRow("Min image size", value: "\(settingsStore.settings.minImageBytes / 1024) KB")
+                }
+                Stepper(value: $settingsStore.settings.minImageSide, in: 0...4000, step: 50) {
+                    valueRow("Min image side", value: settingsStore.settings.minImageSide == 0 ? "Off" : "\(settingsStore.settings.minImageSide) px")
+                }
+            } header: {
+                Text("Images")
+            } footer: {
+                Text("Allowing images from other hosts lets pages pull images hosted on a CDN or a different domain.")
+            }
+
+            Section("Request") {
+                TextField("User-Agent", text: $settingsStore.settings.userAgent)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+
+            Section {
+                Button("Reset to defaults", role: .destructive) {
+                    settingsStore.resetToDefaults()
+                }
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func valueRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+    }
+}

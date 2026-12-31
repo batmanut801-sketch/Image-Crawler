@@ -1,0 +1,42 @@
+//
+//  ImageDecoding.swift
+//  Image Crawler
+//
+//  ImageIO helpers: figure out whether downloaded bytes really are an image,
+//  read its pixel size and build a small thumbnail for the gallery grid.
+//
+
+import Foundation
+import ImageIO
+import UIKit
+
+struct ImageInfo {
+    let width: Int
+    let height: Int
+    let typeIdentifier: String?
+}
+
+enum ImageDecoding {
+    static func inspect(data: Data) -> ImageInfo? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        guard CGImageSourceGetCount(source) > 0 else { return nil }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0 else { return nil }
+        return ImageInfo(width: width, height: height, typeIdentifier: CGImageSourceGetType(source) as String?)
+    }
+
+    static func thumbnailData(from data: Data, maxPixel: Int = 360) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: false
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: cgImage)
+        return image.jpegData(compressionQuality: 0.7)
+    }
+}
