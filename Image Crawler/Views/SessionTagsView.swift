@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionTagCount: Identifiable {
     let tag: String
@@ -36,6 +37,7 @@ struct SessionTagsView: View {
     @State private var tagToDelete: SessionTagCount?
     @State private var sharePayload: SharePayload?
     @State private var searchText = ""
+    @State private var copiedNotice: String?
 
     var body: some View {
         ZStack {
@@ -59,10 +61,28 @@ struct SessionTagsView: View {
                 List {
                     ForEach(visibleTags) { item in
                         row(item)
+                            .contextMenu {
+                                Button {
+                                    copyTag(item.tag)
+                                } label: {
+                                    Label("Copy tag", systemImage: "doc.on.doc")
+                                }
+                            }
                     }
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Tags")
@@ -207,6 +227,19 @@ struct SessionTagsView: View {
     private func load() async {
         tags = await loadTags()
         isLoading = false
+    }
+
+    private func copyTag(_ tag: String) {
+        guard !tag.isEmpty else { return }
+        UIPasteboard.general.string = tag
+        let message = "Tag copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func shareTags() {
