@@ -72,6 +72,7 @@ struct SessionDetailView: View {
     @State private var mode: ViewMode = .images
     @State private var selected: ImageRecord?
     @State private var selectedPage: PageRecord?
+    @State private var comparePair: ComparePair?
     @State private var browserTarget: BrowserTarget?
 
     @State private var isSelecting = false
@@ -198,6 +199,11 @@ struct SessionDetailView: View {
         .navigationDestination(item: $selectedPage) { page in
             if let database {
                 PageDetailView(page: page, database: database)
+            }
+        }
+        .navigationDestination(item: $comparePair) { pair in
+            if let database {
+                CompareView(first: pair.first, second: pair.second, database: database)
             }
         }
         .sheet(item: $selected, onDismiss: {
@@ -718,7 +724,7 @@ struct SessionDetailView: View {
             if isWorking {
                 ProgressView()
             } else {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Button {
                         starSelected()
                     } label: {
@@ -758,6 +764,16 @@ struct SessionDetailView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(selection.isEmpty)
                     .accessibilityLabel("Share")
+
+                    Button {
+                        startCompare()
+                    } label: {
+                        Image(systemName: "rectangle.split.2x1")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.count != 2)
+                    .accessibilityLabel("Compare selected images")
 
                     Button(role: .destructive) {
                         confirmingDelete = true
@@ -809,6 +825,12 @@ struct SessionDetailView: View {
 
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
+    }
+
+    private func startCompare() {
+        let chosen = records.filter { selection.contains($0.id) }
+        guard chosen.count == 2 else { return }
+        comparePair = ComparePair(first: chosen[0], second: chosen[1])
     }
 
     private func copySelectedLinks() {
