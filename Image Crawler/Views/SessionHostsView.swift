@@ -28,6 +28,8 @@ struct SessionHostsView: View {
     let database: SessionDatabase
     var onOpenHost: ((String) -> Void)? = nil
 
+    @EnvironmentObject private var settingsStore: SettingsStore
+
     @State private var hosts: [HostCount] = []
     @State private var totalImages = 0
     @State private var isLoading = true
@@ -258,6 +260,11 @@ struct SessionHostsView: View {
                 } label: {
                     Label("Copy host", systemImage: "doc.on.doc")
                 }
+                Button {
+                    blockHost(item.host)
+                } label: {
+                    Label("Block host", systemImage: "hand.raised.slash")
+                }
             }
         } else {
             row
@@ -267,6 +274,11 @@ struct SessionHostsView: View {
                         copyHost(item.host)
                     } label: {
                         Label("Copy host", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        blockHost(item.host)
+                    } label: {
+                        Label("Block host", systemImage: "hand.raised.slash")
                     }
                 }
         }
@@ -309,6 +321,24 @@ struct SessionHostsView: View {
         guard !host.isEmpty else { return }
         UIPasteboard.general.string = host
         let message = "Host copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func blockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        var hosts = CrawlSettings.terms(from: settingsStore.settings.skipHostsText)
+        if !hosts.contains(name) {
+            hosts.append(name)
+            settingsStore.settings.skipHostsText = hosts.joined(separator: ", ")
+        }
+        let message = "\(name) blocked"
         copiedNotice = message
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
