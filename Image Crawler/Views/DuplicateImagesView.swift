@@ -32,6 +32,17 @@ struct DuplicateImagesView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
     @State private var copiedNotice: String?
+    @State private var deleteTarget: DuplicateCopy?
+    @State private var workingCopyID: String?
+
+    private var deleteDialogBinding: Binding<Bool> {
+        Binding(
+            get: { deleteTarget != nil },
+            set: { isOn in
+                if !isOn { deleteTarget = nil }
+            }
+        )
+    }
 
     private let tileColumns = [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)]
 
@@ -102,6 +113,19 @@ struct DuplicateImagesView: View {
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
+        .confirmationDialog(
+            "Delete this copy?",
+            isPresented: deleteDialogBinding,
+            titleVisibility: .visible,
+            presenting: deleteTarget
+        ) { copy in
+            Button("Delete", role: .destructive) {
+                delete(copy)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { copy in
+            Text("It is removed from “\(copy.sessionName)” and kept in that session's Recently deleted list.")
+        }
     }
 
     private func groupCard(_ group: DuplicateGroup) -> some View {
@@ -124,6 +148,13 @@ struct DuplicateImagesView: View {
                         tile(copy)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            deleteTarget = copy
+                        } label: {
+                            Label("Delete from \(copy.sessionName)", systemImage: "trash")
+                        }
+                    }
                 }
             }
             HStack {
@@ -173,6 +204,21 @@ struct DuplicateImagesView: View {
         }
         .frame(width: 96, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private func delete(_ copy: DuplicateCopy) {
+        guard workingCopyID == nil else { return }
+        workingCopyID = copy.id
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: copy.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            if let database = try? SessionDatabase(fileURL: databaseURL) {
+                _ = await database.deleteImages(ids: [copy.record.id])
+                await database.close()
+            }
+            await load()
+            workingCopyID = nil
+            showNotice("Removed from \(copy.sessionName)")
+        }
     }
 
     private func copyLinks(_ group: DuplicateGroup) {
