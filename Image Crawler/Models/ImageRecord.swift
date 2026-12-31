@@ -67,6 +67,7 @@ struct SessionSummary: Identifiable, Hashable {
     var hasNote: Bool = false
     var noteText: String = ""
     var favouriteCount: Int = 0
+    var deletedCount: Int = 0
 
     var host: String {
         URL(string: startURL)?.host ?? startURL

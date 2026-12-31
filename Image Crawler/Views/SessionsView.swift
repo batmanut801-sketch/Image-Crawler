@@ -639,6 +639,11 @@ struct SessionRow: View {
                         Label("\(summary.favouriteCount)", systemImage: "star")
                             .accessibilityLabel("\(summary.favouriteCount) starred")
                     }
+                    if summary.deletedCount > 0 {
+                        Text("·")
+                        Label("\(summary.deletedCount)", systemImage: "trash")
+                            .accessibilityLabel("\(summary.deletedCount) recently deleted")
+                    }
                     Text("·")
                     Text(ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file))
                     Text("·")

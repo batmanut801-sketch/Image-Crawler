@@ -96,6 +96,7 @@ enum SessionStore {
             let pinned = (await database.meta("pinned")) == "1"
             let note = ((await database.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let favourites = await database.favouriteCount()
+            let deleted = await database.deletedCount()
             await database.close()
             summaries.append(SessionSummary(
                 id: entry.lastPathComponent,
@@ -109,7 +110,8 @@ enum SessionStore {
                 storageBytes: storage,
                 hasNote: !note.isEmpty,
                 noteText: note,
-                favouriteCount: favourites
+                favouriteCount: favourites,
+                deletedCount: deleted
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }
