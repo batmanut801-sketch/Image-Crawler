@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionHostsView: View {
     private struct HostCount: Identifiable {
@@ -21,6 +22,7 @@ struct SessionHostsView: View {
     @State private var hosts: [HostCount] = []
     @State private var totalImages = 0
     @State private var isLoading = true
+    @State private var copiedNotice: String?
 
     var body: some View {
         ZStack {
@@ -37,6 +39,17 @@ struct SessionHostsView: View {
                     }
                     .padding(16)
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Hosts")
@@ -86,6 +99,14 @@ struct SessionHostsView: View {
                     maxCount: maxCount,
                     valueText: "\(item.count) · \(percentText(item.count))"
                 )
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button {
+                        copyHost(item.host)
+                    } label: {
+                        Label("Copy host", systemImage: "doc.on.doc")
+                    }
+                }
             }
         }
         .padding(16)
@@ -111,6 +132,19 @@ struct SessionHostsView: View {
         let percent = Int((Double(count) / Double(totalImages) * 100).rounded())
         if percent == 0 && count > 0 { return "<1%" }
         return "\(percent)%"
+    }
+
+    private func copyHost(_ host: String) {
+        guard !host.isEmpty else { return }
+        UIPasteboard.general.string = host
+        let message = "Host copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func load() async {
