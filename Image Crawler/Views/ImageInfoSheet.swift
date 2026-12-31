@@ -18,6 +18,7 @@ struct ImageInfoSheet: View {
     @State private var copiedTitle: String?
     @State private var tags: [String] = []
     @State private var tagsLoaded = false
+    @State private var newTagText = ""
 
     var body: some View {
         NavigationStack {
@@ -32,23 +33,48 @@ struct ImageInfoSheet: View {
                     if !tagsLoaded {
                         ProgressView()
                     } else if tags.isEmpty {
-                        Text("No tags yet. Use the tag button in the viewer to add labels.")
+                        Text("No tags yet. Add one below.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(tags, id: \.self) { tag in
-                                    Text(tag)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(accent)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(accent.opacity(0.15), in: Capsule())
+                                    HStack(spacing: 4) {
+                                        Text(tag)
+                                            .font(.caption.weight(.medium))
+                                            .foregroundStyle(accent)
+                                        Button {
+                                            removeTag(tag)
+                                        } label: {
+                                            Image(systemName: "xmark")
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(accent)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Remove \(tag)")
+                                    }
+                                    .padding(.leading, 10)
+                                    .padding(.trailing, 7)
+                                    .padding(.vertical, 5)
+                                    .background(accent.opacity(0.15), in: Capsule())
                                 }
                             }
                             .padding(.vertical, 2)
                         }
+                    }
+                    HStack(spacing: 8) {
+                        TextField("Add tags, comma separated", text: $newTagText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit {
+                                addTags()
+                            }
+                        Button("Add") {
+                            addTags()
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(newTagText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -66,6 +92,25 @@ struct ImageInfoSheet: View {
                 tags = await database.tags(for: record.id)
                 tagsLoaded = true
             }
+        }
+    }
+
+    private func addTags() {
+        let added = CrawlSettings.terms(from: newTagText)
+        guard !added.isEmpty else { return }
+        let merged = tags + added
+        newTagText = ""
+        Task { @MainActor in
+            await database.setTags(ids: [record.id], tags: merged)
+            tags = await database.tags(for: record.id)
+        }
+    }
+
+    private func removeTag(_ tag: String) {
+        let remaining = tags.filter { $0 != tag }
+        Task { @MainActor in
+            await database.setTags(ids: [record.id], tags: remaining)
+            tags = await database.tags(for: record.id)
         }
     }
 
