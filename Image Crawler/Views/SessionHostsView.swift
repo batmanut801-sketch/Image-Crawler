@@ -8,6 +8,13 @@
 import SwiftUI
 import UIKit
 
+enum HostsSort: String, CaseIterable, Identifiable {
+    case mostImages = "Most images"
+    case largestStorage = "Largest storage"
+
+    var id: String { rawValue }
+}
+
 struct SessionHostsView: View {
     private struct HostCount: Identifiable {
         let host: String
@@ -26,14 +33,25 @@ struct SessionHostsView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var searchText = ""
+    @State private var sort: HostsSort = .mostImages
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private var filteredHosts: [HostCount] {
-        guard !query.isEmpty else { return hosts }
-        return hosts.filter { $0.host.lowercased().contains(query) }
+        let matched: [HostCount]
+        if query.isEmpty {
+            matched = hosts
+        } else {
+            matched = hosts.filter { $0.host.lowercased().contains(query) }
+        }
+        guard sort == .largestStorage else { return matched }
+        return matched.sorted { lhs, rhs in
+            if lhs.bytes != rhs.bytes { return lhs.bytes > rhs.bytes }
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            return lhs.host.localizedCaseInsensitiveCompare(rhs.host) == .orderedAscending
+        }
     }
 
     var body: some View {
@@ -77,6 +95,18 @@ struct SessionHostsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !hosts.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(HostsSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort hosts")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareHosts()
@@ -188,12 +218,12 @@ struct SessionHostsView: View {
             Text("Image hosts")
                 .font(.headline)
             let shown = filteredHosts
-            let maxCount = shown.map { $0.count }.max() ?? 1
+            let maxCount = shown.map { barValue(for: $0) }.max() ?? 1
             ForEach(shown) { item in
                 HostBarRow(
                     host: item.host,
-                    count: item.count,
-                    maxCount: maxCount,
+                    count: barValue(for: item),
+                    maxCount: max(maxCount, 1),
                     valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))"
                 )
                 .contentShape(Rectangle())
@@ -229,6 +259,15 @@ struct SessionHostsView: View {
         let percent = Int((Double(count) / Double(totalImages) * 100).rounded())
         if percent == 0 && count > 0 { return "<1%" }
         return "\(percent)%"
+    }
+
+    private func barValue(for item: HostCount) -> Int {
+        switch sort {
+        case .mostImages:
+            return item.count
+        case .largestStorage:
+            return item.bytes
+        }
     }
 
     private func byteText(_ bytes: Int) -> String {
