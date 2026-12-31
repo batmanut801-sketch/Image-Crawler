@@ -15,6 +15,8 @@ struct SessionSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var settings: CrawlSettings
     @State private var isSaving = false
+    @State private var showingPresetPrompt = false
+    @State private var presetName = ""
 
     init(database: SessionDatabase, initialSettings: CrawlSettings, onSaved: @escaping (CrawlSettings) -> Void) {
         self.database = database
@@ -107,6 +109,17 @@ struct SessionSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
+
+            Section {
+                Button {
+                    presetName = ""
+                    showingPresetPrompt = true
+                } label: {
+                    Label("Save as preset", systemImage: "bookmark")
+                }
+            } footer: {
+                Text("Stores these settings as a named preset in the Presets screen. The session's own saved settings are not changed.")
+            }
         }
         .navigationTitle("Session settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -117,6 +130,15 @@ struct SessionSettingsView: View {
                 }
                 .disabled(isSaving)
             }
+        }
+        .alert("Save preset", isPresented: $showingPresetPrompt) {
+            TextField("Preset name", text: $presetName)
+            Button("Save") {
+                PresetStore.shared.add(name: presetName, settings: settings)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saves the session's settings under this name.")
         }
     }
 
