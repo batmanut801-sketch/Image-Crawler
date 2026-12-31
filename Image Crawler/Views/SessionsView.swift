@@ -799,8 +799,8 @@ struct SessionRow: View {
                     }
                     if summary.deletedCount > 0 {
                         Text("·")
-                        Label("\(summary.deletedCount)", systemImage: "trash")
-                            .accessibilityLabel("\(summary.deletedCount) recently deleted")
+                        Label("\(summary.deletedCount) · \(ByteCountFormatter.string(fromByteCount: Int64(summary.deletedBytes), countStyle: .file))", systemImage: "trash")
+                            .accessibilityLabel("\(summary.deletedCount) recently deleted, \(ByteCountFormatter.string(fromByteCount: Int64(summary.deletedBytes), countStyle: .file))")
                     }
                     Text("·")
                     Text(ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file))
