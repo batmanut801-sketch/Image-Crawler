@@ -11,6 +11,7 @@ struct SessionOverviewView: View {
 
     @State private var stats: SessionStats?
     @State private var isLoading = true
+    @State private var shareFile: SharePayload?
 
     var body: some View {
         ZStack {
@@ -33,7 +34,83 @@ struct SessionOverviewView: View {
         }
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if stats != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportSummary()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share summary")
+                }
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private func exportSummary() {
+        guard let stats else { return }
+        let cleanedName = summary.name
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+        let fileName = cleanedName.isEmpty ? "crawl-summary.txt" : "crawl-summary-\(cleanedName).txt"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try summaryText(stats).write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func summaryText(_ stats: SessionStats) -> String {
+        var lines: [String] = []
+        lines.append("Image Crawler — \(summary.name)")
+        if !summary.startURL.isEmpty {
+            lines.append("Start: \(summary.startURL)")
+        }
+        lines.append("Crawled: \(summary.createdAt.formatted(date: .abbreviated, time: .shortened))")
+        lines.append("")
+
+        lines.append("Totals")
+        lines.append("Images: \(stats.imageCount)")
+        lines.append("Storage: \(byteText(stats.totalBytes))")
+        lines.append("Pages: \(stats.pageCount)")
+        lines.append("")
+
+        lines.append("Page results")
+        lines.append("2xx success: \(stats.status2xx)")
+        lines.append("3xx redirect: \(stats.status3xx)")
+        lines.append("4xx client error: \(stats.status4xx)")
+        lines.append("5xx server error: \(stats.status5xx)")
+        lines.append("No response: \(stats.statusNone)")
+        lines.append("")
+
+        lines.append("By link depth")
+        lines.append("Depth\tPages\tImages")
+        if stats.depthRows.isEmpty {
+            lines.append("(no pages crawled)")
+        } else {
+            for row in stats.depthRows {
+                lines.append("\(row.depth)\t\(row.pageCount)\t\(row.imageCount)")
+            }
+        }
+        lines.append("")
+
+        lines.append("Top image hosts")
+        if stats.topHosts.isEmpty {
+            lines.append("(no images downloaded)")
+        } else {
+            for entry in stats.topHosts {
+                lines.append("\(entry.host): \(entry.imageCount)")
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Cards
