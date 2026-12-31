@@ -50,6 +50,13 @@ struct SessionDetailView: View {
         var id: String { host }
     }
 
+    private struct ImageHostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
     enum ThumbnailSize: String, CaseIterable, Identifiable {
         case small = "Small"
         case medium = "Medium"
@@ -105,6 +112,7 @@ struct SessionDetailView: View {
     @State private var pinchColumnWidth: CGFloat?
     @State private var gallerySort: GallerySort = .newest
     @State private var tagFilter: TagFilterOption = .all
+    @State private var imageHostFilter: String?
     @State private var tagsByImage: [Int64: [String]] = [:]
     @State private var availableTags: [String] = []
     @State private var showingSelectionTagPrompt = false
@@ -509,6 +517,9 @@ struct SessionDetailView: View {
             if minWidth > 0 && record.width < minWidth { return false }
             if minHeight > 0 && record.height < minHeight { return false }
             if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
+            if let imageHostFilter {
+                guard SessionDetailView.host(of: record.url) == imageHostFilter else { return false }
+            }
             return true
         }
         switch gallerySort {
@@ -544,7 +555,21 @@ struct SessionDetailView: View {
         if minSizeKB > 0 {
             parts.append("≥ \(minSizeKB) KB")
         }
+        if let imageHostFilter {
+            parts.append(imageHostFilter)
+        }
         return parts.joined(separator: " · ")
+    }
+
+    private var imageHostCounts: [ImageHostCount] {
+        var counts: [String: Int] = [:]
+        for record in records {
+            guard let host = SessionDetailView.host(of: record.url) else { continue }
+            counts[host, default: 0] += 1
+        }
+        return counts
+            .map { ImageHostCount(host: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
     }
 
     private var tagFilterOptions: [TagFilterOption] {
@@ -583,6 +608,16 @@ struct SessionDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Filter and sort")
+                if imageHostFilter != nil {
+                    Button {
+                        imageHostFilter = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear host filter")
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -627,6 +662,20 @@ struct SessionDetailView: View {
                     }
                 }
                 .pickerStyle(.menu)
+            }
+
+            if !imageHostCounts.isEmpty {
+                HStack {
+                    Text("Host")
+                    Spacer()
+                    Picker("Host", selection: $imageHostFilter) {
+                        Text("All hosts").tag(String?.none)
+                        ForEach(imageHostCounts) { item in
+                            Text("\(item.host) (\(item.count))").tag(String?.some(item.host))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
             }
 
             HStack {
@@ -1085,7 +1134,7 @@ struct SessionDetailView: View {
     }
 
     private var filtersActive: Bool {
-        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || imageHostFilter != nil
     }
 
     private var allShownSelected: Bool {
