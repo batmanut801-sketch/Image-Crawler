@@ -11,6 +11,7 @@ struct CrawlSettings: Codable, Equatable {
     var maxPages: Int = 120
     var maxPagesPerHost: Int = 0
     var maxImages: Int = 400
+    var maxImagesPerPage: Int = 0
     var concurrency: Int = 6
     var requestTimeout: Double = 15
     var sameHostOnly: Bool = true
@@ -43,6 +44,7 @@ struct CrawlSettings: Codable, Equatable {
         maxPages = try container.decodeIfPresent(Int.self, forKey: .maxPages) ?? defaults.maxPages
         maxPagesPerHost = try container.decodeIfPresent(Int.self, forKey: .maxPagesPerHost) ?? defaults.maxPagesPerHost
         maxImages = try container.decodeIfPresent(Int.self, forKey: .maxImages) ?? defaults.maxImages
+        maxImagesPerPage = try container.decodeIfPresent(Int.self, forKey: .maxImagesPerPage) ?? defaults.maxImagesPerPage
         concurrency = try container.decodeIfPresent(Int.self, forKey: .concurrency) ?? defaults.concurrency
         requestTimeout = try container.decodeIfPresent(Double.self, forKey: .requestTimeout) ?? defaults.requestTimeout
         sameHostOnly = try container.decodeIfPresent(Bool.self, forKey: .sameHostOnly) ?? defaults.sameHostOnly

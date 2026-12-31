@@ -206,10 +206,13 @@ enum CrawlEngine {
                         }
                     }
 
+                    var imagesFromPage = 0
                     for imageURL in page.images {
                         if Task.isCancelled || stoppedByTimeLimit || imagesQueued >= settings.maxImages { break }
+                        if settings.maxImagesPerPage > 0 && imagesFromPage >= settings.maxImagesPerPage { break }
                         if seenImages.insert(imageURL.absoluteString).inserted {
                             imagesQueued += 1
+                            imagesFromPage += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
                                 let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline)
