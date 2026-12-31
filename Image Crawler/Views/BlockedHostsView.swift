@@ -17,10 +17,18 @@ struct BlockedHostsView: View {
     @State private var copiedNotice: String?
     @State private var usage: [String: BlockedHostUsage] = [:]
     @State private var showClearConfirmation = false
+    @State private var sort: BlockedHostsSort = .newest
 
     private struct BlockedHostUsage {
         var images = 0
         var sessions = 0
+    }
+
+    private enum BlockedHostsSort: String, CaseIterable, Identifiable {
+        case newest = "Newest added"
+        case mostImages = "Most images"
+
+        var id: String { rawValue }
     }
 
     private var blockedHosts: [String] {
@@ -33,8 +41,18 @@ struct BlockedHostsView: View {
     }
 
     private var filteredHosts: [String] {
-        guard !query.isEmpty else { return blockedHosts }
-        return blockedHosts.filter { $0.lowercased().contains(query) }
+        let searched = query.isEmpty ? blockedHosts : blockedHosts.filter { $0.lowercased().contains(query) }
+        switch sort {
+        case .newest:
+            return searched
+        case .mostImages:
+            return searched.sorted { lhs, rhs in
+                let left = usage[lhs]?.images ?? 0
+                let right = usage[rhs]?.images ?? 0
+                if left != right { return left > right }
+                return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+            }
+        }
     }
 
     var body: some View {
@@ -102,6 +120,18 @@ struct BlockedHostsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !blockedHosts.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(BlockedHostsSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort blocked hosts")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareHosts()
