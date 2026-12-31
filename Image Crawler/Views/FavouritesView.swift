@@ -86,6 +86,7 @@ struct FavouritesView: View {
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+    @State private var openSessionSummary: SessionSummary?
     @State private var isSelecting = false
     @State private var selection: Set<SelectionKey> = []
     @State private var confirmingUnfavourite = false
@@ -302,6 +303,9 @@ struct FavouritesView: View {
             Task { await load() }
         }) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .navigationDestination(item: $openSessionSummary) { summary in
+            SessionDetailView(summary: summary)
         }
     }
 
@@ -630,6 +634,11 @@ struct FavouritesView: View {
                             openTagPrompt(record, in: group)
                         } label: {
                             Label("Tag image", systemImage: "tag")
+                        }
+                        Button {
+                            openSessionSummary = group.summary
+                        } label: {
+                            Label("Open session", systemImage: "photo.on.rectangle")
                         }
                         Button(role: .destructive) {
                             Task { await unfavourite(record, in: group) }
