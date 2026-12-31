@@ -29,6 +29,9 @@ struct HostImagesView: View {
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
+    @State private var isExportingArchive = false
+    @State private var archiveError: String?
+    @State private var sharePayload: SharePayload?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -104,7 +107,11 @@ struct HostImagesView: View {
                     }
                 }
             }
+            if isExportingArchive {
+                packingOverlay
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .overlay(alignment: .bottom) {
             if let copiedNotice {
                 Text(copiedNotice)
@@ -128,6 +135,15 @@ struct HostImagesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportArchive()
+                    } label: {
+                        Image(systemName: "doc.zipper")
+                    }
+                    .disabled(isExportingArchive)
+                    .accessibilityLabel("Export archive")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         copyLinks()
                     } label: {
                         Image(systemName: "doc.on.doc")
@@ -141,11 +157,40 @@ struct HostImagesView: View {
         } message: {
             Text(albumMessage)
         }
+        .alert("Export archive", isPresented: Binding(
+            get: { archiveError != nil },
+            set: { isOn in
+                if !isOn { archiveError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                archiveError = nil
+            }
+        } message: {
+            Text(archiveError ?? "")
+        }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
         }) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Packing archive…")
+                    .font(.footnote.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -416,6 +461,30 @@ struct HostImagesView: View {
             }
         }
         return found
+    }
+
+    private func exportArchive() {
+        let listed = filteredGroups
+        guard !listed.isEmpty, !isExportingArchive else { return }
+        let sources = listed.map { group in
+            SelectedFavouriteArchiveSource(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                imageIDs: group.images.map { $0.id }
+            )
+        }
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.exportHostImages(host: host, sessions: sources)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
+        }
     }
 
     private func copyLinks() {
