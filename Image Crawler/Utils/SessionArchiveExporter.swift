@@ -1,0 +1,156 @@
+//
+//  SessionArchiveExporter.swift
+//  Image Crawler
+//
+//  Packs every image of one session into a .zip archive with a plain-text
+//  manifest beside the images.
+//
+
+import Foundation
+import UniformTypeIdentifiers
+
+struct ImageExportRecord: Sendable {
+    let id: Int64
+    let url: String
+    let sourcePage: String
+    let mime: String
+    let byteSize: Int
+    let width: Int
+    let height: Int
+}
+
+enum ArchiveExportError: Error, LocalizedError {
+    case empty
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .empty:
+            return "This session has no images to export."
+        case .failed(let message):
+            return message
+        }
+    }
+}
+
+enum SessionArchiveExporter {
+    static func export(sessionName: String, database: SessionDatabase) async throws -> URL {
+        let records = await database.exportRecords()
+        guard !records.isEmpty else { throw ArchiveExportError.empty }
+        let tagsByImage = await database.allImageTags()
+
+        let fileManager = FileManager.default
+        let cleanedName = sanitizedName(sessionName)
+        let folderName = cleanedName.isEmpty ? "session" : cleanedName
+        let workDir = fileManager.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = workDir.appendingPathComponent(folderName, isDirectory: true)
+        let imagesDir = stagingDir.appendingPathComponent("images", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+        } catch {
+            throw ArchiveExportError.failed("Could not prepare the export folder.")
+        }
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        var blocks: [String] = []
+        var exportedCount = 0
+        for record in records {
+            guard let data = await database.imageData(id: record.id), !data.isEmpty else { continue }
+            let fileName = "\(record.id).\(fileExtension(forMime: record.mime))"
+            let fileURL = imagesDir.appendingPathComponent(fileName)
+            do {
+                try data.write(to: fileURL)
+            } catch {
+                continue
+            }
+            exportedCount += 1
+
+            let imageTags = tagsByImage[record.id] ?? []
+            var lines: [String] = []
+            lines.append("#\(record.id)  images/\(fileName)")
+            lines.append("  Address: \(record.url)")
+            lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+            lines.append("  Dimensions: \(record.width) × \(record.height)")
+            lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+            lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+            blocks.append(lines.joined(separator: "\n"))
+        }
+        guard exportedCount > 0 else {
+            throw ArchiveExportError.failed("None of this session's images could be read.")
+        }
+
+        var manifest: [String] = [
+            "Image Crawler session export",
+            "Session: \(sessionName.isEmpty ? "Untitled" : sessionName)",
+            "Exported: \(formattedDate(Date()))",
+            "Images: \(exportedCount) of \(records.count)",
+            ""
+        ]
+        manifest.append(blocks.joined(separator: "\n\n"))
+        let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
+        do {
+            try manifest.joined(separator: "\n").appending("\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+        } catch {
+            throw ArchiveExportError.failed("Could not write the manifest.")
+        }
+
+        let archiveName = cleanedName.isEmpty ? "crawl-session.zip" : "crawl-\(cleanedName).zip"
+        let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(archiveName)
+        let folderToZip = stagingDir
+        try await Task.detached(priority: .userInitiated) {
+            try zipItem(at: folderToZip, to: destinationURL)
+        }.value
+        return destinationURL
+    }
+
+    private static func zipItem(at folderURL: URL, to destinationURL: URL) throws {
+        let coordinator = NSFileCoordinator()
+        var coordinatorError: NSError?
+        var copyError: Error?
+        var copied = false
+        coordinator.coordinate(readingItemAt: folderURL, options: [.forUploading], error: &coordinatorError) { zipURL in
+            do {
+                let fileManager = FileManager.default
+                if fileManager.fileExists(atPath: destinationURL.path) {
+                    try fileManager.removeItem(at: destinationURL)
+                }
+                try fileManager.copyItem(at: zipURL, to: destinationURL)
+                copied = true
+            } catch {
+                copyError = error
+            }
+        }
+        if let coordinatorError {
+            throw ArchiveExportError.failed("Could not pack the archive: \(coordinatorError.localizedDescription)")
+        }
+        if let copyError {
+            throw ArchiveExportError.failed("Could not write the archive: \(copyError.localizedDescription)")
+        }
+        guard copied else {
+            throw ArchiveExportError.failed("Could not pack the archive.")
+        }
+    }
+
+    private static func fileExtension(forMime mime: String) -> String {
+        let lowered = mime.lowercased()
+        let base = lowered.split(separator: ";").first.map(String.init) ?? lowered
+        if let type = UTType(mimeType: base), let ext = type.preferredFilenameExtension, !ext.isEmpty {
+            return ext
+        }
+        return "bin"
+    }
+
+    private static func sanitizedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+    }
+
+    private static func formattedDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+}

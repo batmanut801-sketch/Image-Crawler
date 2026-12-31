@@ -120,6 +120,8 @@ struct SessionDetailView: View {
     @State private var showingTags = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
+    @State private var isExportingArchive = false
+    @State private var archiveError: String?
 
     private var gridColumns: [GridItem] {
         [GridItem(.adaptive(minimum: pinchColumnWidth ?? thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
@@ -135,7 +137,11 @@ struct SessionDetailView: View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             content
+            if isExportingArchive {
+                packingOverlay
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
@@ -192,6 +198,11 @@ struct SessionDetailView: View {
                             showingTags = true
                         } label: {
                             Label("Tags", systemImage: "tag")
+                        }
+                        Button {
+                            exportArchive()
+                        } label: {
+                            Label("Export archive", systemImage: "doc.zipper")
                         }
                         Button {
                             showingRecentlyDeleted = true
@@ -338,6 +349,13 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The note is shown at the top of the session overview. Leave empty to remove it.")
+        }
+        .alert("Export failed", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
+            Button("OK", role: .cancel) {
+                archiveError = nil
+            }
+        } message: {
+            Text(archiveError ?? "")
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
@@ -1431,6 +1449,37 @@ struct SessionDetailView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Packing archive…")
+                    .font(.subheadline.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func exportArchive() {
+        guard let database, !isExportingArchive else { return }
+        let name = currentName.isEmpty ? summary.name : currentName
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let archiveURL = try await SessionArchiveExporter.export(sessionName: name, database: database)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
         }
     }
 

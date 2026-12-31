@@ -688,6 +688,28 @@ actor SessionDatabase {
         return result
     }
 
+    /// The metadata of every saved image, in id order, for building an export archive.
+    func exportRecords() -> [ImageExportRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, IFNULL(source_page, ''), IFNULL(mime, ''), IFNULL(byte_size, 0), IFNULL(width, 0), IFNULL(height, 0) FROM images ORDER BY id ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [ImageExportRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            result.append(ImageExportRecord(
+                id: sqlite3_column_int64(statement, 0),
+                url: SessionDatabase.columnText(statement, 1) ?? "",
+                sourcePage: SessionDatabase.columnText(statement, 2) ?? "",
+                mime: SessionDatabase.columnText(statement, 3) ?? "",
+                byteSize: Int(sqlite3_column_int64(statement, 4)),
+                width: Int(sqlite3_column_int64(statement, 5)),
+                height: Int(sqlite3_column_int64(statement, 6))
+            ))
+        }
+        return result
+    }
+
     /// Every tag in the session with how many images carry it.
     func tagCounts() -> [(tag: String, count: Int)] {
         guard let handle else { return [] }
