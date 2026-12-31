@@ -22,6 +22,7 @@ struct CrawlLaterView: View {
     }
 
     @ObservedObject private var store = CrawlLaterStore.shared
+    @EnvironmentObject private var settingsStore: SettingsStore
     @State private var inputText = ""
     @State private var sort: CrawlLaterSort = .newest
     @State private var target: CrawlTarget?
@@ -327,6 +328,12 @@ struct CrawlLaterView: View {
                             .foregroundStyle(.secondary)
                             .accessibilityLabel("Pinned")
                     }
+                    if isBlocked(address) {
+                        Image(systemName: "shield")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Blocked")
+                    }
                     Text(address)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(2)
@@ -349,6 +356,17 @@ struct CrawlLaterView: View {
     private func host(of address: String) -> String {
         guard let host = URL(string: address)?.host, !host.isEmpty else { return address }
         return host
+    }
+
+    private func isBlocked(_ address: String) -> Bool {
+        let name = host(of: address).lowercased()
+        for entry in settingsStore.settings.skipHosts {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !blocked.isEmpty && (name == blocked || name.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
     }
 
     private func addAddress() {
