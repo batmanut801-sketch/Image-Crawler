@@ -21,6 +21,13 @@ struct SessionStats: Sendable {
         var id: String { host }
     }
 
+    struct FormatCount: Identifiable, Hashable {
+        let format: String
+        let imageCount: Int
+
+        var id: String { format }
+    }
+
     var imageCount: Int
     var totalBytes: Int
     var pageCount: Int
@@ -32,6 +39,7 @@ struct SessionStats: Sendable {
     var statusNone: Int
     var depthRows: [DepthRow]
     var topHosts: [HostCount]
+    var formatCounts: [FormatCount]
 
     static let empty = SessionStats(
         imageCount: 0,
@@ -44,6 +52,7 @@ struct SessionStats: Sendable {
         status5xx: 0,
         statusNone: 0,
         depthRows: [],
-        topHosts: []
+        topHosts: [],
+        formatCounts: []
     )
 }

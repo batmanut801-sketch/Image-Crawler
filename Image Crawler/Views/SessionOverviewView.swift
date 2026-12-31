@@ -29,6 +29,7 @@ struct SessionOverviewView: View {
                         statusCard(stats)
                         depthCard(stats)
                         hostsCard(stats)
+                        formatCard(stats)
                     }
                     .padding(16)
                 }
@@ -237,6 +238,21 @@ struct SessionOverviewView: View {
                 let maxCount = stats.topHosts.map { $0.imageCount }.max() ?? 1
                 ForEach(stats.topHosts) { entry in
                     HostBarRow(host: entry.host, count: entry.imageCount, maxCount: maxCount)
+                }
+            }
+        }
+    }
+
+    private func formatCard(_ stats: SessionStats) -> some View {
+        card(title: "Image formats") {
+            if stats.formatCounts.isEmpty {
+                Text("No images downloaded yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                let maxCount = stats.formatCounts.map { $0.imageCount }.max() ?? 1
+                ForEach(stats.formatCounts) { entry in
+                    HostBarRow(host: entry.format, count: entry.imageCount, maxCount: maxCount)
                 }
             }
         }
