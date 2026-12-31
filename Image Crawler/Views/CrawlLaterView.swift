@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 enum CrawlLaterSort: String, CaseIterable, Identifiable {
     case newest = "Newest first"
@@ -24,6 +25,7 @@ struct CrawlLaterView: View {
     @State private var inputText = ""
     @State private var sort: CrawlLaterSort = .newest
     @State private var target: CrawlTarget?
+    @State private var copiedNotice: String?
 
     private var displayedAddresses: [String] {
         guard sort == .host else { return store.addresses }
@@ -62,12 +64,30 @@ struct CrawlLaterView: View {
                                         Label("Remove", systemImage: "trash")
                                     }
                                 }
+                                .contextMenu {
+                                    Button {
+                                        copyAddress(address)
+                                    } label: {
+                                        Label("Copy address", systemImage: "doc.on.doc")
+                                    }
+                                }
                         }
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .listRowSpacing(10)
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Crawl later")
@@ -168,5 +188,18 @@ struct CrawlLaterView: View {
     private func addAddress() {
         guard store.add(inputText) else { return }
         inputText = ""
+    }
+
+    private func copyAddress(_ address: String) {
+        guard !address.isEmpty else { return }
+        UIPasteboard.general.string = address
+        copiedNotice = "Address copied"
+        let message = "Address copied"
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 }
