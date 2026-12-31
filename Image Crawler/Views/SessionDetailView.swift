@@ -38,6 +38,7 @@ struct SessionDetailView: View {
         case depth = "Depth"
         case title = "Title"
         case newest = "Newest"
+        case mostImages = "Most images"
 
         var id: String { rawValue }
     }
@@ -691,6 +692,12 @@ struct SessionDetailView: View {
             return items.sorted { $0.displayTitle.lowercased() < $1.displayTitle.lowercased() }
         case .newest:
             return items.sorted { $0.crawledAt > $1.crawledAt }
+        case .mostImages:
+            return items.sorted { lhs, rhs in
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                if lhs.depth != rhs.depth { return lhs.depth < rhs.depth }
+                return lhs.crawledAt < rhs.crawledAt
+            }
         }
     }
 
