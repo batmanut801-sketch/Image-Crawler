@@ -34,6 +34,19 @@ struct FavouritesView: View {
     }
 
     private static let albumName = "Image Crawler Favourites"
+    private static let sizeOptions: [FavouriteSizeOption] = [
+        FavouriteSizeOption(kilobytes: 0, label: "Any size"),
+        FavouriteSizeOption(kilobytes: 100, label: "100 KB"),
+        FavouriteSizeOption(kilobytes: 500, label: "500 KB"),
+        FavouriteSizeOption(kilobytes: 1024, label: "1 MB")
+    ]
+
+    private struct FavouriteSizeOption: Identifiable {
+        let kilobytes: Int
+        let label: String
+
+        var id: Int { kilobytes }
+    }
 
     @Environment(\.appAccentColor) private var accent
 
@@ -81,6 +94,7 @@ struct FavouritesView: View {
     @State private var untaggedOnly = false
     @State private var selectedHost: String?
     @State private var selectedFormat: String?
+    @State private var minSizeKB = 0
     @State private var selectedOrientation: SessionDetailView.OrientationFilter = .all
     @State private var sort: FavouritesSort = .newest
 
@@ -118,6 +132,7 @@ struct FavouritesView: View {
                     if !formatCounts.isEmpty {
                         formatFilterBar
                     }
+                    sizeFilterBar
                     if !tagCounts.isEmpty || untaggedCount > 0 {
                         tagFilterBar
                     }
@@ -134,6 +149,7 @@ struct FavouritesView: View {
                                 untaggedOnly = false
                                 selectedHost = nil
                                 selectedFormat = nil
+                                minSizeKB = 0
                                 selectedOrientation = .all
                             }
                             .buttonStyle(.borderedProminent)
@@ -349,7 +365,7 @@ struct FavouritesView: View {
     }
 
     private var emptyResultsMessage: String {
-        let hasFilter = selectedHost != nil || selectedFormat != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all
+        let hasFilter = selectedHost != nil || selectedFormat != nil || minSizeKB > 0 || selectedTag != nil || untaggedOnly || selectedOrientation != .all
         if !query.isEmpty && hasFilter {
             return "No starred image matches the current filters and “\(query)”."
         }
@@ -361,6 +377,11 @@ struct FavouritesView: View {
         }
         if let selectedFormat {
             return "No starred image is \(selectedFormat)."
+        }
+        if minSizeKB > 0 {
+            return minSizeKB >= 512
+                ? "No starred image is 1 MB or larger."
+                : "No starred image is \(minSizeKB) KB or larger."
         }
         if selectedOrientation != .all {
             return selectedOrientation == .portrait
@@ -390,13 +411,14 @@ struct FavouritesView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if selectedHost != nil || selectedFormat != nil || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !query.isEmpty {
+                if selectedHost != nil || selectedFormat != nil || minSizeKB > 0 || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !query.isEmpty {
                     Button {
                         searchText = ""
                         selectedTag = nil
                         untaggedOnly = false
                         selectedHost = nil
                         selectedFormat = nil
+                        minSizeKB = 0
                         selectedOrientation = .all
                     } label: {
                         tagChip("Clear", isSelected: false)
@@ -425,6 +447,24 @@ struct FavouritesView: View {
                         selectedFormat = item.format
                     } label: {
                         tagChip("\(item.format) (\(item.count))", isSelected: selectedFormat == item.format)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private var sizeFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(FavouritesView.sizeOptions) { option in
+                    Button {
+                        minSizeKB = option.kilobytes
+                    } label: {
+                        tagChip(option.label, isSelected: minSizeKB == option.kilobytes)
                     }
                     .buttonStyle(.plain)
                 }
@@ -502,7 +542,7 @@ struct FavouritesView: View {
 
     private var displayedGroups: [FavouriteGroup] {
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && selectedOrientation == .all {
+        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all {
             matching = groups
         } else {
             matching = groups.compactMap { group in
@@ -540,6 +580,7 @@ struct FavouritesView: View {
         if let selectedFormat {
             guard (group.formatsByImage[record.id] ?? "Other") == selectedFormat else { return false }
         }
+        if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
         if untaggedOnly {
             guard (group.tagsByImage[record.id] ?? []).isEmpty else { return false }
         }
@@ -881,6 +922,14 @@ struct FavouritesView: View {
             }
             if !stillPresent {
                 self.selectedFormat = nil
+            }
+        }
+        if minSizeKB > 0 {
+            let stillPresent = found.contains { group in
+                group.images.contains { $0.byteSize >= minSizeKB * 1024 }
+            }
+            if !stillPresent {
+                self.minSizeKB = 0
             }
         }
         if selectedOrientation != .all {
