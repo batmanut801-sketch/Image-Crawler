@@ -40,6 +40,7 @@ struct RecentlyDeletedView: View {
     @State private var isRemovingSelected = false
     @State private var confirmingRemoveSelected = false
     @State private var copiedNotice: String?
+    @State private var previewTarget: DeletedImageRecord?
 
     private var removeDialogBinding: Binding<Bool> {
         Binding(
@@ -244,6 +245,9 @@ struct RecentlyDeletedView: View {
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
         }
+        .fullScreenCover(item: $previewTarget) { record in
+            DeletedImagePreview(record: record, database: database)
+        }
         .task { await load() }
     }
 
@@ -315,7 +319,19 @@ struct RecentlyDeletedView: View {
                 if isSelecting {
                     selectionCircle(isOn: selection.contains(record.id))
                 }
-                thumbnail(record)
+                Button {
+                    if isSelecting {
+                        toggleSelection(record.id)
+                    } else {
+                        previewTarget = record
+                    }
+                } label: {
+                    thumbnail(record)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Preview image")
+            }
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(record.width) × \(record.height)")
                         .font(.subheadline.weight(.medium))
@@ -637,5 +653,76 @@ struct RecentlyDeletedView: View {
                 archiveError = error.localizedDescription
             }
         }
+    }
+}
+
+/// A deleted image shown full screen so it can be looked at before restoring it.
+private struct DeletedImagePreview: View {
+    let record: DeletedImageRecord
+    let database: SessionDatabase
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+    @State private var isLoading = true
+    @State private var isZoomed = false
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            GeometryReader { proxy in
+                ZStack {
+                    if let image {
+                        ZoomableImage(image: image, containerSize: proxy.size, isZoomed: $isZoomed)
+                    } else if isLoading {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+            }
+            .ignoresSafeArea()
+            VStack {
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title2)
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Close")
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                }
+                Spacer()
+                Text(caption)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .padding(.bottom, 20)
+                    .allowsHitTesting(false)
+            }
+        }
+        .task { await load() }
+    }
+
+    private var caption: String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file)
+        return "\(record.width) × \(record.height) · \(size)"
+    }
+
+    private func load() async {
+        let data = await database.deletedImageData(id: record.id)
+        image = data.flatMap { UIImage(data: $0) }
+        isLoading = false
     }
 }
