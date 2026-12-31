@@ -330,16 +330,26 @@ struct AllTagsView: View {
 
     private func tagCard(_ group: GlobalTagGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(group.tag)
-                    .font(.headline)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+            NavigationLink {
+                TagImagesView(tag: group.tag)
+            } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(group.tag)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("View images tagged \(group.tag)")
             ForEach(group.sessions) { entry in
                 if entry.id != group.sessions.first?.id {
                     Divider()
