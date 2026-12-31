@@ -87,6 +87,8 @@ struct SessionDetailView: View {
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
     @State private var pageSort: PageSort = .depth
+    @State private var pendingPageDeletion: PageRecord?
+    @State private var confirmingPageDelete = false
     @State private var selection = Set<Int64>()
     @State private var isWorking = false
     @State private var confirmingDelete = false
@@ -223,6 +225,23 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("They will be removed from this session permanently.")
+        }
+        .confirmationDialog(
+            "Remove this page?",
+            isPresented: $confirmingPageDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let page = pendingPageDeletion {
+                    deletePage(page)
+                }
+                pendingPageDeletion = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingPageDeletion = nil
+            }
+        } message: {
+            Text("Its row will be removed from this session. Its images stay in the session.")
         }
         .alert("Rename session", isPresented: $showingRename) {
             TextField("Session name", text: $renameText)
@@ -644,20 +663,28 @@ struct SessionDetailView: View {
     }
 
     private var pagesTab: some View {
-        ScrollView {
-            LazyVStack(spacing: 8) {
-                ForEach(displayedPages) { page in
-                    Button {
-                        open(page)
+        List {
+            ForEach(displayedPages) { page in
+                Button {
+                    open(page)
+                } label: {
+                    PageRow(page: page)
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        requestDeletePage(page)
                     } label: {
-                        PageRow(page: page)
+                        Label("Remove", systemImage: "trash")
                     }
-                    .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     private var selectionBar: some View {
@@ -987,6 +1014,24 @@ struct SessionDetailView: View {
             }
             isWorking = false
             notice = removed > 0 ? "Deleted \(removed) \(removed == 1 ? "image" : "images")" : "Nothing was deleted."
+        }
+    }
+
+    private func requestDeletePage(_ page: PageRecord) {
+        if page.imageCount == 0 {
+            pendingPageDeletion = page
+            confirmingPageDelete = true
+        } else {
+            deletePage(page)
+        }
+    }
+
+    private func deletePage(_ page: PageRecord) {
+        guard let database else { return }
+        Task { @MainActor in
+            await database.deletePage(url: page.url)
+            pages = await database.pages()
+            records = await database.records()
         }
     }
 

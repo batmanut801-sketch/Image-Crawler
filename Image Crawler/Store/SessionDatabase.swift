@@ -409,6 +409,15 @@ actor SessionDatabase {
         return result
     }
 
+    func deletePage(url: String) {
+        guard let handle else { return }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM pages WHERE url = ?;", -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
+        sqlite3_step(statement)
+    }
+
     func recordPage(url: String, depth: Int, status: Int, imagesFound: Int, title: String? = nil) {
         guard let handle else { return }
         var statement: OpaquePointer?
