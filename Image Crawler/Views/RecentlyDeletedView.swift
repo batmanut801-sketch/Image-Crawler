@@ -20,6 +20,8 @@ struct RecentlyDeletedView: View {
     let database: SessionDatabase
     let onRestored: () -> Void
 
+    @Environment(\.appAccentColor) private var accent
+
     @State private var records: [DeletedImageRecord] = []
     @State private var isLoading = true
     @State private var workingID: Int64?
@@ -31,6 +33,10 @@ struct RecentlyDeletedView: View {
     @State private var isExportingArchive = false
     @State private var archiveError: String?
     @State private var sharePayload: SharePayload?
+    @State private var isSelecting = false
+    @State private var selection: Set<Int64> = []
+    @State private var isRestoringSelected = false
+    @State private var confirmingRestoreSelected = false
 
     private var removeDialogBinding: Binding<Bool> {
         Binding(
@@ -113,10 +119,23 @@ struct RecentlyDeletedView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting && !records.isEmpty {
+                selectionBar
+            }
+        }
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !records.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? "Done" : "Select") {
+                        toggleSelecting()
+                    }
+                    .disabled(isRestoringAll || isRestoringSelected)
+                }
+            }
+            if !records.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
@@ -139,7 +158,7 @@ struct RecentlyDeletedView: View {
                     .accessibilityLabel("Export archive")
                 }
             }
-            if !records.isEmpty {
+            if !records.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Restore all") {
                         showRestoreAllConfirmation = true
@@ -147,7 +166,7 @@ struct RecentlyDeletedView: View {
                     .disabled(workingID != nil || isRestoringAll)
                 }
             }
-            if !filteredRecords.isEmpty {
+            if !filteredRecords.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
                         clearAll()
@@ -166,6 +185,18 @@ struct RecentlyDeletedView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(restoreAllMessage)
+        }
+        .confirmationDialog(
+            restoreSelectedTitle,
+            isPresented: $confirmingRestoreSelected,
+            titleVisibility: .visible
+        ) {
+            Button("Restore selected") {
+                restoreSelected()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(restoreSelectedMessage)
         }
         .confirmationDialog(
             "Remove image for good?",
@@ -262,22 +293,32 @@ struct RecentlyDeletedView: View {
 
     private func row(_ record: DeletedImageRecord) -> some View {
         HStack(spacing: 12) {
-            thumbnail(record)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(record.width) × \(record.height)")
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                Text(ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                if isSelecting {
+                    selectionCircle(isOn: selection.contains(record.id))
+                }
+                thumbnail(record)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(record.width) × \(record.height)")
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
             }
-            Spacer(minLength: 8)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                guard isSelecting else { return }
+                toggleSelection(record.id)
+            }
             Button("Restore") {
                 restore(record)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .disabled(workingID != nil || isRestoringAll)
+            .disabled(workingID != nil || isRestoringAll || isRestoringSelected)
         }
         .padding(.vertical, 2)
         .contextMenu {
@@ -287,6 +328,80 @@ struct RecentlyDeletedView: View {
                 Label("Remove for good", systemImage: "trash.slash")
             }
         }
+    }
+
+    private func selectionCircle(isOn: Bool) -> some View {
+        ZStack {
+            if isOn {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 24, height: 24)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+            } else {
+                Circle()
+                    .strokeBorder(Color.secondary, lineWidth: 2)
+                    .frame(width: 22, height: 22)
+            }
+        }
+    }
+
+    private var selectionBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button(allListedSelected ? "Clear" : "Select All") {
+                    if allListedSelected {
+                        selection.removeAll()
+                    } else {
+                        selection = Set(filteredRecords.map { $0.id })
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isRestoringSelected)
+
+                Spacer(minLength: 4)
+
+                Text("\(selection.count) selected")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+
+            Button {
+                confirmingRestoreSelected = true
+            } label: {
+                HStack(spacing: 8) {
+                    if isRestoringSelected {
+                        ProgressView()
+                    }
+                    Text("Restore selected")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(selection.isEmpty || isRestoringSelected)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var allListedSelected: Bool {
+        !filteredRecords.isEmpty && filteredRecords.allSatisfy { selection.contains($0.id) }
+    }
+
+    private var restoreSelectedTitle: String {
+        selection.count == 1 ? "Restore 1 image?" : "Restore \(selection.count) images?"
+    }
+
+    private var restoreSelectedMessage: String {
+        let count = selection.count
+        return count == 1
+            ? "Restores 1 image back into this session's gallery."
+            : "Restores \(count) images back into this session's gallery."
     }
 
     private func thumbnail(_ record: DeletedImageRecord) -> some View {
@@ -311,12 +426,31 @@ struct RecentlyDeletedView: View {
         isLoading = false
     }
 
+    private func toggleSelecting() {
+        isSelecting.toggle()
+        if !isSelecting {
+            selection.removeAll()
+        }
+    }
+
+    private func toggleSelection(_ id: Int64) {
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
+        }
+    }
+
     private func restore(_ record: DeletedImageRecord) {
         guard workingID == nil else { return }
         workingID = record.id
         Task { @MainActor in
             await database.restoreDeletedImage(id: record.id)
             records = await database.deletedImages()
+            selection.remove(record.id)
+            if records.isEmpty {
+                isSelecting = false
+            }
             workingID = nil
             onRestored()
         }
@@ -334,6 +468,27 @@ struct RecentlyDeletedView: View {
             records = await database.deletedImages()
             isRestoringAll = false
             searchText = ""
+            selection.removeAll()
+            isSelecting = false
+            onRestored()
+        }
+    }
+
+    private func restoreSelected() {
+        guard workingID == nil, !isRestoringAll, !isRestoringSelected else { return }
+        let ids = records.filter { selection.contains($0.id) }.map { $0.id }
+        guard !ids.isEmpty else { return }
+        isRestoringSelected = true
+        Task { @MainActor in
+            for id in ids {
+                await database.restoreDeletedImage(id: id)
+            }
+            records = await database.deletedImages()
+            selection.removeAll()
+            isRestoringSelected = false
+            if records.isEmpty {
+                isSelecting = false
+            }
             onRestored()
         }
     }
@@ -344,6 +499,10 @@ struct RecentlyDeletedView: View {
         Task { @MainActor in
             await database.removeDeletedImage(id: record.id)
             records = await database.deletedImages()
+            selection.remove(record.id)
+            if records.isEmpty {
+                isSelecting = false
+            }
             workingID = nil
             onRestored()
         }
@@ -354,6 +513,8 @@ struct RecentlyDeletedView: View {
         Task { @MainActor in
             await database.clearDeletedImages()
             records = await database.deletedImages()
+            selection.removeAll()
+            isSelecting = false
             onRestored()
         }
     }
