@@ -127,6 +127,9 @@ struct FavouritesView: View {
                 }
             } else {
                 VStack(spacing: 0) {
+                    if totalFavouriteCount > 0 {
+                        summaryLine
+                    }
                     if !hostCounts.isEmpty {
                         hostFilterBar
                     }
@@ -311,6 +314,36 @@ struct FavouritesView: View {
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var totalFavouriteCount: Int {
+        groups.reduce(0) { $0 + $1.images.count }
+    }
+
+    private var totalFavouriteBytes: Int {
+        groups.reduce(0) { total, group in
+            total + group.images.reduce(0) { $0 + $1.byteSize }
+        }
+    }
+
+    private var summaryLine: some View {
+        let count = totalFavouriteCount
+        let sizeText = ByteCountFormatter.string(fromByteCount: Int64(totalFavouriteBytes), countStyle: .file)
+        return HStack(spacing: 6) {
+            Image(systemName: "star.fill")
+                .font(.caption)
+                .foregroundStyle(accent)
+            Text("\(count) starred \(count == 1 ? "image" : "images") · \(sizeText)")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(.secondarySystemGroupedBackground))
     }
 
     private var tagCounts: [FavouriteTagCount] {
