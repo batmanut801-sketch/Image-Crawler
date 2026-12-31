@@ -173,13 +173,15 @@ struct AllTagsView: View {
                     }
                     .accessibilityLabel("Sort tags")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        shareTags()
-                    } label: {
-                        Image(systemName: "square.and.arrow.up")
+                if !filteredGroups.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            shareTags()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                        .accessibilityLabel("Share tags")
                     }
-                    .accessibilityLabel("Share tags")
                 }
             }
         }
@@ -190,9 +192,10 @@ struct AllTagsView: View {
     }
 
     private func shareTags() {
-        guard !groups.isEmpty else { return }
+        let shown = filteredGroups
+        guard !shown.isEmpty else { return }
         var lines: [String] = ["Image Crawler — all tags", ""]
-        for group in groups {
+        for group in shown {
             lines.append("\(group.tag) — \(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
             for entry in group.sessions {
                 lines.append("  \(entry.summary.name): \(entry.count)")
