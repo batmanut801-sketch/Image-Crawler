@@ -20,6 +20,12 @@ struct NewCrawlView: View {
     @State private var errorMessage: String?
     @State private var run: CrawlRun?
 
+    private let initialSettings: CrawlSettings?
+
+    init(initialSettings: CrawlSettings? = nil) {
+        self.initialSettings = initialSettings
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -41,6 +47,10 @@ struct NewCrawlView: View {
     private func applyDefaultPresetIfNeeded() {
         guard !didApplyDefaultPreset else { return }
         didApplyDefaultPreset = true
+        if let initialSettings {
+            settingsStore.settings = initialSettings
+            return
+        }
         if let preset = presetStore.defaultPreset() {
             selectedPresetID = preset.id
             settingsStore.settings = preset.settings

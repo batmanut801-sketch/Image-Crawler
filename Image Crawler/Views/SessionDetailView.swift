@@ -137,6 +137,7 @@ struct SessionDetailView: View {
     @State private var sessionNote = ""
     @State private var showingRecentlyDeleted = false
     @State private var showingTags = false
+    @State private var showingNewCrawl = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
@@ -188,6 +189,11 @@ struct SessionDetailView: View {
                             )
                         } label: {
                             Label("Crawl settings", systemImage: "slider.horizontal.3")
+                        }
+                        Button {
+                            showingNewCrawl = true
+                        } label: {
+                            Label("New crawl", systemImage: "plus.circle")
                         }
                         Button {
                             renameText = currentName.isEmpty ? summary.name : currentName
@@ -312,6 +318,9 @@ struct SessionDetailView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(isPresented: $showingNewCrawl) {
+            NewCrawlView(initialSettings: currentSessionSettings)
         }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
