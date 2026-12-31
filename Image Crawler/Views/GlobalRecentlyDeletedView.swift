@@ -24,6 +24,14 @@ struct GlobalDeletedRow: Identifiable {
 }
 
 struct GlobalRecentlyDeletedView: View {
+    private enum DeletedSort: String, CaseIterable, Identifiable {
+        case newest = "Newest deleted"
+        case oldest = "Oldest deleted"
+        case largest = "Largest file"
+
+        var id: String { rawValue }
+    }
+
     @State private var groups: [GlobalDeletedGroup] = []
     @State private var isLoading = true
     @State private var workingKey: String?
@@ -31,6 +39,7 @@ struct GlobalRecentlyDeletedView: View {
     @State private var confirmingRestoreAll = false
     @State private var restoreTarget: GlobalDeletedGroup?
     @State private var nameFilter = ""
+    @State private var sort: DeletedSort = .newest
 
     private var trimmedFilter: String {
         nameFilter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,16 +47,40 @@ struct GlobalRecentlyDeletedView: View {
 
     private var filteredGroups: [GlobalDeletedGroup] {
         let needle = trimmedFilter
-        guard !needle.isEmpty else { return groups }
+        guard !needle.isEmpty else {
+            return groups.map {
+                GlobalDeletedGroup(sessionID: $0.sessionID, sessionName: $0.sessionName, records: sortedRecords($0.records))
+            }
+        }
         return groups.compactMap { group in
             if group.sessionName.localizedCaseInsensitiveContains(needle) {
-                return group
+                return GlobalDeletedGroup(sessionID: group.sessionID, sessionName: group.sessionName, records: sortedRecords(group.records))
             }
             let matching = group.records.filter { record in
                 record.url.localizedCaseInsensitiveContains(needle) || record.sourcePage.localizedCaseInsensitiveContains(needle)
             }
             guard !matching.isEmpty else { return nil }
-            return GlobalDeletedGroup(sessionID: group.sessionID, sessionName: group.sessionName, records: matching)
+            return GlobalDeletedGroup(sessionID: group.sessionID, sessionName: group.sessionName, records: sortedRecords(matching))
+        }
+    }
+
+    private func sortedRecords(_ records: [DeletedImageRecord]) -> [DeletedImageRecord] {
+        switch sort {
+        case .newest:
+            return records.sorted { lhs, rhs in
+                if lhs.deletedAt != rhs.deletedAt { return lhs.deletedAt > rhs.deletedAt }
+                return lhs.id > rhs.id
+            }
+        case .oldest:
+            return records.sorted { lhs, rhs in
+                if lhs.deletedAt != rhs.deletedAt { return lhs.deletedAt < rhs.deletedAt }
+                return lhs.id < rhs.id
+            }
+        case .largest:
+            return records.sorted { lhs, rhs in
+                if lhs.byteSize != rhs.byteSize { return lhs.byteSize > rhs.byteSize }
+                return lhs.deletedAt > rhs.deletedAt
+            }
         }
     }
 
@@ -104,6 +137,18 @@ struct GlobalRecentlyDeletedView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(DeletedSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort deleted images")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Restore all") {
                         confirmingRestoreAll = true
