@@ -655,6 +655,16 @@ struct SessionDetailView: View {
                     .accessibilityLabel(allSelectedStarred ? "Remove star from selected images" : "Star selected images")
 
                     Button {
+                        copySelectedLinks()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Copy links")
+
+                    Button {
                         saveSelected()
                     } label: {
                         Image(systemName: "square.and.arrow.down")
@@ -716,6 +726,20 @@ struct SessionDetailView: View {
 
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
+    }
+
+    private func copySelectedLinks() {
+        let urls = records.filter { selection.contains($0.id) }.map { $0.url }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        let message = "Copied \(urls.count) \(urls.count == 1 ? "link" : "links")"
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
     }
 
     private func starSelected() {
