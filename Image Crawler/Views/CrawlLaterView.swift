@@ -26,6 +26,7 @@ struct CrawlLaterView: View {
     @State private var sort: CrawlLaterSort = .newest
     @State private var target: CrawlTarget?
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
 
     private var displayedAddresses: [String] {
         guard sort == .host else { return store.addresses }
@@ -95,6 +96,14 @@ struct CrawlLaterView: View {
         .toolbar {
             if !store.addresses.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareAddresses()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share addresses")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
                             ForEach(CrawlLaterSort.allCases) { option in
@@ -108,8 +117,32 @@ struct CrawlLaterView: View {
                 }
             }
         }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .sheet(item: $target) { item in
             NewCrawlView(initialAddress: item.address)
+        }
+    }
+
+    private func shareAddresses() {
+        guard !store.addresses.isEmpty else { return }
+        var grouped: [String: [String]] = [:]
+        for address in store.addresses {
+            grouped[host(of: address), default: []].append(address)
+        }
+        var lines: [String] = ["Image Crawler — crawl later", ""]
+        for hostName in grouped.keys.sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }) {
+            lines.append("[\(hostName)]")
+            lines.append(contentsOf: grouped[hostName] ?? [])
+            lines.append("")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-later-list.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
