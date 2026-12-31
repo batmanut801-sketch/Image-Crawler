@@ -68,7 +68,7 @@ struct NewCrawlView: View {
                     .lineLimit(1...6)
                 let blockedHosts = blockedStartHosts
                 if !blockedHosts.isEmpty {
-                    ForEach(blockedHosts, id: \.self) { host in
+                    ForEach(Array(blockedHosts.enumerated()), id: \.element) { index, host in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.footnote)
@@ -80,6 +80,15 @@ struct NewCrawlView: View {
                             Button("Unblock") { unblock(host) }
                                 .font(.footnote.weight(.semibold))
                                 .buttonStyle(.borderless)
+                            if index == 0 {
+                                NavigationLink {
+                                    BlockedHostsView()
+                                } label: {
+                                    Text("Blocked hosts")
+                                        .font(.footnote.weight(.semibold))
+                                }
+                                .buttonStyle(.borderless)
+                            }
                         }
                     }
                 }
