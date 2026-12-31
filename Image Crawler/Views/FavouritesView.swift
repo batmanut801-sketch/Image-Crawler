@@ -482,6 +482,7 @@ struct FavouritesView: View {
             guard (group.tagsByImage[record.id] ?? []).contains(selectedTag) else { return false }
         }
         guard !query.isEmpty else { return true }
+        if group.summary.name.lowercased().contains(query) { return true }
         if record.url.lowercased().contains(query) { return true }
         if record.sourcePage.lowercased().contains(query) { return true }
         if (group.tagsByImage[record.id] ?? []).contains(where: { $0.lowercased().contains(query) }) { return true }
