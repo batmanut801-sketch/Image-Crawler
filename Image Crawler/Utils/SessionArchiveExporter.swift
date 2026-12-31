@@ -19,6 +19,17 @@ struct ImageExportRecord: Sendable {
     let height: Int
 }
 
+struct DeletedExportRecord: Sendable {
+    let id: Int64
+    let url: String
+    let sourcePage: String
+    let mime: String
+    let byteSize: Int
+    let width: Int
+    let height: Int
+    let deletedAt: Double
+}
+
 struct FavouriteArchiveSource: Sendable {
     let sessionID: String
     let sessionName: String
@@ -113,6 +124,82 @@ enum SessionArchiveExporter {
         }
 
         let archiveName = cleanedName.isEmpty ? "\(archivePrefix)-session.zip" : "\(archivePrefix)-\(cleanedName).zip"
+        let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(archiveName)
+        let folderToZip = stagingDir
+        try await Task.detached(priority: .userInitiated) {
+            try zipItem(at: folderToZip, to: destinationURL)
+        }.value
+        return destinationURL
+    }
+
+    /// Packs the given deleted images of a session (or every one of them) into a
+    /// .zip with a manifest saying when each was deleted.
+    static func exportDeletedImages(sessionName: String, database: SessionDatabase, imageIDs: [Int64]? = nil) async throws -> URL {
+        let allRecords = await database.deletedExportRecords()
+        let records: [DeletedExportRecord]
+        if let imageIDs {
+            let wanted = Set(imageIDs)
+            records = allRecords.filter { wanted.contains($0.id) }
+        } else {
+            records = allRecords
+        }
+        guard !records.isEmpty else { throw ArchiveExportError.failed("There are no deleted images to export.") }
+
+        let fileManager = FileManager.default
+        let cleanedName = sanitizedName(sessionName)
+        let folderName = cleanedName.isEmpty ? "deleted" : cleanedName
+        let workDir = fileManager.temporaryDirectory.appendingPathComponent("export-deleted-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = workDir.appendingPathComponent(folderName, isDirectory: true)
+        let imagesDir = stagingDir.appendingPathComponent("images", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: imagesDir, withIntermediateDirectories: true)
+        } catch {
+            throw ArchiveExportError.failed("Could not prepare the export folder.")
+        }
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        var blocks: [String] = []
+        var exportedCount = 0
+        for record in records {
+            guard let data = await database.deletedImageData(id: record.id), !data.isEmpty else { continue }
+            let fileName = "\(record.id).\(fileExtension(forMime: record.mime))"
+            let fileURL = imagesDir.appendingPathComponent(fileName)
+            do {
+                try data.write(to: fileURL)
+            } catch {
+                continue
+            }
+            exportedCount += 1
+
+            var lines: [String] = []
+            lines.append("#\(record.id)  images/\(fileName)")
+            lines.append("  Address: \(record.url)")
+            lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+            lines.append("  Dimensions: \(record.width) × \(record.height)")
+            lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+            lines.append("  Deleted: \(formattedDate(Date(timeIntervalSince1970: record.deletedAt)))")
+            blocks.append(lines.joined(separator: "\n"))
+        }
+        guard exportedCount > 0 else {
+            throw ArchiveExportError.failed("None of these deleted images could be read.")
+        }
+
+        var manifest: [String] = [
+            "Image Crawler recently deleted export",
+            "Session: \(sessionName.isEmpty ? "Untitled" : sessionName)",
+            "Exported: \(formattedDate(Date()))",
+            "Images: \(exportedCount) of \(records.count)",
+            ""
+        ]
+        manifest.append(blocks.joined(separator: "\n\n"))
+        let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
+        do {
+            try manifest.joined(separator: "\n").appending("\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+        } catch {
+            throw ArchiveExportError.failed("Could not write the manifest.")
+        }
+
+        let archiveName = cleanedName.isEmpty ? "deleted-images.zip" : "deleted-\(cleanedName).zip"
         let destinationURL = fileManager.temporaryDirectory.appendingPathComponent(archiveName)
         let folderToZip = stagingDir
         try await Task.detached(priority: .userInitiated) {

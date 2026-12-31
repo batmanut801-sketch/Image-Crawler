@@ -28,6 +28,9 @@ struct RecentlyDeletedView: View {
     @State private var sort: DeletedSort = .newest
     @State private var showRestoreAllConfirmation = false
     @State private var removeTarget: DeletedImageRecord?
+    @State private var isExportingArchive = false
+    @State private var archiveError: String?
+    @State private var sharePayload: SharePayload?
 
     private var removeDialogBinding: Binding<Bool> {
         Binding(
@@ -105,7 +108,11 @@ struct RecentlyDeletedView: View {
                     }
                 }
             }
+            if isExportingArchive {
+                packingOverlay
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -121,6 +128,15 @@ struct RecentlyDeletedView: View {
                         Image(systemName: "arrow.up.arrow.down")
                     }
                     .accessibilityLabel("Sort deleted images")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportArchive()
+                    } label: {
+                        Image(systemName: "doc.zipper")
+                    }
+                    .disabled(isExportingArchive)
+                    .accessibilityLabel("Export archive")
                 }
             }
             if !records.isEmpty {
@@ -164,7 +180,36 @@ struct RecentlyDeletedView: View {
         } message: { _ in
             Text("This image is removed from this session's deleted list and cannot be restored afterwards.")
         }
+        .alert("Export archive", isPresented: Binding(
+            get: { archiveError != nil },
+            set: { isOn in
+                if !isOn { archiveError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                archiveError = nil
+            }
+        } message: {
+            Text(archiveError ?? "")
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Packing archive…")
+                    .font(.footnote.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
     }
 
     private var restoreAllMessage: String {
@@ -310,6 +355,25 @@ struct RecentlyDeletedView: View {
             await database.clearDeletedImages()
             records = await database.deletedImages()
             onRestored()
+        }
+    }
+
+    private func exportArchive() {
+        let listed = filteredRecords
+        guard !listed.isEmpty, !isExportingArchive else { return }
+        let ids = listed.map { $0.id }
+        isExportingArchive = true
+        archiveError = nil
+        Task { @MainActor in
+            do {
+                let name = (await database.meta("name")) ?? "Untitled crawl"
+                let archiveURL = try await SessionArchiveExporter.exportDeletedImages(sessionName: name, database: database, imageIDs: ids)
+                isExportingArchive = false
+                sharePayload = SharePayload(urls: [archiveURL])
+            } catch {
+                isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
         }
     }
 }

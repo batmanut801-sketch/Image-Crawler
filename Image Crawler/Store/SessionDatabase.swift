@@ -1119,6 +1119,40 @@ actor SessionDatabase {
         }
     }
 
+    /// The metadata of every deleted image, in id order, for building an export archive.
+    func deletedExportRecords() -> [DeletedExportRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, IFNULL(source_page,''), IFNULL(mime,''), IFNULL(byte_size,0), IFNULL(width,0), IFNULL(height,0), IFNULL(deleted_at,0) FROM deleted_images ORDER BY id;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [DeletedExportRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let sourcePage = SessionDatabase.columnText(statement, 2) ?? ""
+            let mime = SessionDatabase.columnText(statement, 3) ?? ""
+            let byteSize = Int(sqlite3_column_int64(statement, 4))
+            let width = Int(sqlite3_column_int64(statement, 5))
+            let height = Int(sqlite3_column_int64(statement, 6))
+            let deletedAt = sqlite3_column_double(statement, 7)
+            result.append(DeletedExportRecord(id: id, url: url, sourcePage: sourcePage, mime: mime, byteSize: byteSize, width: width, height: height, deletedAt: deletedAt))
+        }
+        return result
+    }
+
+    /// The stored bytes of a deleted image, kept for exporting it.
+    func deletedImageData(id: Int64) -> Data? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT data FROM deleted_images WHERE id = ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, id)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        return SessionDatabase.columnBlob(statement, 0)
+    }
+
     /// Removes one deleted image for good, so it can no longer be restored.
     @discardableResult
     func removeDeletedImage(id: Int64) -> Bool {
