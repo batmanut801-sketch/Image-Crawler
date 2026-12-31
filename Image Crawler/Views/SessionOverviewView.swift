@@ -119,6 +119,22 @@ struct SessionOverviewView: View {
                 lines.append("\(entry.host): \(entry.imageCount)")
             }
         }
+        lines.append("")
+
+        lines.append("Pages with the most images")
+        if topPages.isEmpty {
+            lines.append("(no pages with images)")
+        } else {
+            for page in topPages {
+                let label = page.hasTitle ? page.displayTitle : page.url
+                lines.append("\(label): \(page.imageCount)")
+            }
+        }
+        if !note.isEmpty {
+            lines.append("")
+            lines.append("Note")
+            lines.append(note)
+        }
         return lines.joined(separator: "\n")
     }
 
