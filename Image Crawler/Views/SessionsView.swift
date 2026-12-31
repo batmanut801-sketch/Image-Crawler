@@ -141,6 +141,14 @@ struct SessionsView: View {
                                 }
                             }
                         }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button {
+                                Task { await togglePinned(session) }
+                            } label: {
+                                Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+                            }
+                            .tint(accent)
+                        }
                     }
                 }
                 .onDelete(perform: isEditingList ? nil : deleteSessions)
