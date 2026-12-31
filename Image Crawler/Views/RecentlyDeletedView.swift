@@ -9,6 +9,14 @@ import SwiftUI
 import UIKit
 
 struct RecentlyDeletedView: View {
+    enum DeletedSort: String, CaseIterable, Identifiable {
+        case newest = "Newest deleted"
+        case oldest = "Oldest deleted"
+        case largest = "Largest file"
+
+        var id: String { rawValue }
+    }
+
     let database: SessionDatabase
     let onRestored: () -> Void
 
@@ -16,15 +24,37 @@ struct RecentlyDeletedView: View {
     @State private var isLoading = true
     @State private var workingID: Int64?
     @State private var searchText = ""
+    @State private var sort: DeletedSort = .newest
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private var filteredRecords: [DeletedImageRecord] {
-        guard !query.isEmpty else { return records }
-        return records.filter { record in
-            record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
+        let matches: [DeletedImageRecord]
+        if query.isEmpty {
+            matches = records
+        } else {
+            matches = records.filter { record in
+                record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
+            }
+        }
+        switch sort {
+        case .newest:
+            return matches.sorted { lhs, rhs in
+                if lhs.deletedAt != rhs.deletedAt { return lhs.deletedAt > rhs.deletedAt }
+                return lhs.id > rhs.id
+            }
+        case .oldest:
+            return matches.sorted { lhs, rhs in
+                if lhs.deletedAt != rhs.deletedAt { return lhs.deletedAt < rhs.deletedAt }
+                return lhs.id < rhs.id
+            }
+        case .largest:
+            return matches.sorted { lhs, rhs in
+                if lhs.byteSize != rhs.byteSize { return lhs.byteSize > rhs.byteSize }
+                return lhs.deletedAt > rhs.deletedAt
+            }
         }
     }
 
@@ -69,6 +99,20 @@ struct RecentlyDeletedView: View {
         .navigationTitle("Recently deleted")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !records.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(DeletedSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort deleted images")
+                }
+            }
             if !filteredRecords.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
