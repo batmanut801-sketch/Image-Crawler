@@ -91,9 +91,12 @@ struct BlockedHostsView: View {
                     emptyState
                 } else {
                     if sessionFilterActive {
-                        sessionFilterNote
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 8)
+                        VStack(spacing: 6) {
+                            sessionFilterNote
+                            searchField
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
                     } else {
                         searchField
                             .padding(.horizontal, 16)
@@ -385,23 +388,23 @@ struct BlockedHostsView: View {
     }
 
     private var noMatchMessage: String {
-        if sessionFilterActive {
-            return "No blocked host supplied images in this session."
-        }
         if !trimmedSearch.isEmpty {
             return "No blocked host matches “\(trimmedSearch)”."
+        }
+        if sessionFilterActive {
+            return "No blocked host supplied images in this session."
         }
         return "No blocked host has saved images yet."
     }
 
     private var noMatchButtonTitle: String {
+        if !trimmedSearch.isEmpty {
+            return "Clear search"
+        }
         if sessionFilterActive {
             return "Show all blocked hosts"
         }
-        if withImagesOnly && trimmedSearch.isEmpty {
-            return "Clear filter"
-        }
-        return "Clear search"
+        return withImagesOnly ? "Clear filter" : "Clear search"
     }
 
     private var noMatchCard: some View {
@@ -410,10 +413,12 @@ struct BlockedHostsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Button(noMatchButtonTitle) {
-                if sessionFilterActive {
+                if !trimmedSearch.isEmpty {
+                    searchText = ""
+                    withImagesOnly = false
+                } else if sessionFilterActive {
                     clearSessionFilter()
                 } else {
-                    searchText = ""
                     withImagesOnly = false
                 }
             }
