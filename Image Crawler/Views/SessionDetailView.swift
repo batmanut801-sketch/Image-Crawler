@@ -6,6 +6,7 @@
 import SwiftUI
 import UIKit
 import Photos
+import LocalAuthentication
 
 struct SessionDetailView: View {
     enum ViewMode: String, CaseIterable, Identifiable {
@@ -75,6 +76,10 @@ struct SessionDetailView: View {
     @State private var isPresentingRun = false
     @State private var isLoading = true
     @State private var loadError: String?
+    @State private var isLocked = false
+    @State private var isUnlocked = false
+    @State private var lockStatusMessage: String?
+    @State private var isAuthenticating = false
     @State private var mode: ViewMode = .images
     @State private var selected: ImageRecord?
     @State private var selectedPage: PageRecord?
@@ -159,6 +164,11 @@ struct SessionDetailView: View {
                             } label: {
                                 Label("Retry failed pages", systemImage: "arrow.triangle.2.circlepath")
                             }
+                        }
+                        Button {
+                            toggleLock()
+                        } label: {
+                            Label(isLocked ? "Unlock session" : "Lock session", systemImage: isLocked ? "lock.open" : "lock")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -298,6 +308,8 @@ struct SessionDetailView: View {
     private var content: some View {
         if isLoading {
             ProgressView()
+        } else if isLocked && !isUnlocked {
+            lockedView
         } else if let loadError {
             ContentUnavailableView("Could not open session", systemImage: "exclamationmark.triangle", description: Text(loadError))
         } else if records.isEmpty && pages.isEmpty {
@@ -1015,6 +1027,85 @@ struct SessionDetailView: View {
         run.start()
     }
 
+    private var lockedView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "lock.fill")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text("This session is locked")
+                .font(.headline)
+            Text(lockStatusMessage ?? "Use Face ID or your passcode to see its images and pages.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            Button {
+                authenticate()
+            } label: {
+                Label("Unlock", systemImage: "faceid")
+                    .frame(minWidth: 140, minHeight: 30)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isAuthenticating)
+        }
+    }
+
+    private func authenticate() {
+        guard !isAuthenticating else { return }
+        let context = LAContext()
+        var error: NSError?
+        let policy = LAPolicy.deviceOwnerAuthentication
+        guard context.canEvaluatePolicy(policy, error: &error) else {
+            isUnlocked = false
+            lockStatusMessage = "Face ID or the passcode isn't available on this device."
+            return
+        }
+        isAuthenticating = true
+        Task { @MainActor in
+            do {
+                let success = try await evaluatePolicy(context: context, reason: "Unlock this session")
+                if success {
+                    isUnlocked = true
+                    lockStatusMessage = nil
+                } else {
+                    isUnlocked = false
+                    lockStatusMessage = "Authentication failed. Tap Unlock to try again."
+                }
+            } catch {
+                isUnlocked = false
+                lockStatusMessage = "Authentication was cancelled or unavailable. Tap Unlock to try again."
+            }
+            isAuthenticating = false
+        }
+    }
+
+    private func evaluatePolicy(context: LAContext, reason: String) async throws -> Bool {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: success)
+                }
+            }
+        }
+    }
+
+    private func toggleLock() {
+        let newValue = !isLocked
+        Task { @MainActor in
+            await SessionStore.setLocked(id: summary.id, locked: newValue)
+            isLocked = newValue
+            if newValue {
+                // The session stays visible until it is opened again.
+                isUnlocked = true
+            } else {
+                isUnlocked = true
+                lockStatusMessage = nil
+            }
+        }
+    }
+
     private func renameSession() {
         let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !newName.isEmpty, let database else { return }
@@ -1219,10 +1310,17 @@ struct SessionDetailView: View {
             pages = await session.database.pages()
             tagsByImage = await session.database.allImageTags()
             availableTags = await session.database.allTags()
+            isLocked = session.locked
         } catch {
             loadError = error.localizedDescription
         }
         isLoading = false
+        if isLocked {
+            isUnlocked = false
+            authenticate()
+        } else {
+            isUnlocked = true
+        }
     }
 }
 

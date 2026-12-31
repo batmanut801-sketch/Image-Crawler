@@ -14,6 +14,7 @@ struct OpenSession {
     let directory: URL
     let database: SessionDatabase
     let settings: CrawlSettings?
+    let locked: Bool
 }
 
 enum SessionStore {
@@ -48,7 +49,7 @@ enum SessionStore {
         if let data = try? JSONEncoder().encode(settings), let json = String(data: data, encoding: .utf8) {
             await database.setMeta("settings", json)
         }
-        return OpenSession(id: id, name: name, startURL: firstURL, startURLs: startURLs, createdAt: created, directory: directory, database: database, settings: settings)
+        return OpenSession(id: id, name: name, startURL: firstURL, startURLs: startURLs, createdAt: created, directory: directory, database: database, settings: settings, locked: false)
     }
 
     /// Opens a session that already exists on disk, reading its metadata from the database.
@@ -71,7 +72,8 @@ enum SessionStore {
         if let json = await database.meta("settings"), let data = json.data(using: .utf8) {
             settings = try? JSONDecoder().decode(CrawlSettings.self, from: data)
         }
-        return OpenSession(id: id, name: name, startURL: startURL, startURLs: startURLs, createdAt: created, directory: directory, database: database, settings: settings)
+        let locked = (await database.meta("locked")) == "1"
+        return OpenSession(id: id, name: name, startURL: startURL, startURLs: startURLs, createdAt: created, directory: directory, database: database, settings: settings, locked: locked)
     }
 
     static func list() async -> [SessionSummary] {
@@ -104,6 +106,13 @@ enum SessionStore {
             ))
         }
         return summaries.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    static func setLocked(id: String, locked: Bool) async {
+        let databaseURL = directory(for: id).appendingPathComponent(databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        await database.setMeta("locked", locked ? "1" : "0")
+        await database.close()
     }
 
     static func setPinned(id: String, pinned: Bool) async {

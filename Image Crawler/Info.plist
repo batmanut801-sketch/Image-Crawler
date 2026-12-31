@@ -24,6 +24,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Image Crawler uses Face ID to unlock sessions you have locked.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Image Crawler saves crawled images you choose into your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
