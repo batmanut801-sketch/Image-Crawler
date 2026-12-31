@@ -851,6 +851,16 @@ struct FavouritesView: View {
                 .accessibilityLabel("Copy links")
 
                 Button {
+                    shareSelectedLinks()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+                .accessibilityLabel("Share links")
+
+                Button {
                     exportSelectedArchive()
                 } label: {
                     Image(systemName: "doc.zipper")
@@ -903,6 +913,28 @@ struct FavouritesView: View {
         guard !urls.isEmpty else { return }
         UIPasteboard.general.string = urls.joined(separator: "\n")
         showNotice("Copied \(urls.count) \(urls.count == 1 ? "link" : "links")")
+    }
+
+    private func shareSelectedLinks() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        var blocks: [String] = []
+        for group in groups {
+            let urls = group.images
+                .filter { chosen.contains(SelectionKey(sessionID: group.summary.id, imageID: $0.id)) }
+                .map { $0.url }
+            guard !urls.isEmpty else { continue }
+            blocks.append(([group.summary.name] + urls).joined(separator: "\n"))
+        }
+        guard !blocks.isEmpty else { return }
+        let text = blocks.joined(separator: "\n\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("favourite-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func endOrStartSelecting() {
