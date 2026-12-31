@@ -23,6 +23,7 @@ struct CrawlSummary: Sendable {
     var imagesSaved: Int
     var cancelled: Bool
     var lastError: String?
+    var stoppedByTimeLimit: Bool = false
 }
 
 enum CrawlEvent: Sendable {
@@ -144,18 +145,28 @@ enum CrawlEngine {
         var blockedByRobots = 0
         var robotsDelaySeen: TimeInterval?
         var lastError: String?
+        let deadline: Date? = settings.timeLimit > 0 ? Date().addingTimeInterval(settings.timeLimit) : nil
+        var stoppedByTimeLimit = false
+        func pastDeadline() -> Bool {
+            guard let deadline else { return false }
+            return Date() >= deadline
+        }
 
         await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: starts.count, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil)))
 
         await withTaskGroup(of: WorkResult.self) { group in
             for start in starts {
                 group.addTask {
-                    let result = await fetchPage(url: start.url, depth: start.depth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
+                    let result = await fetchPage(url: start.url, depth: start.depth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline)
                     return .page(result)
                 }
             }
 
             while let work = await group.next() {
+                if pastDeadline() && !stoppedByTimeLimit {
+                    stoppedByTimeLimit = true
+                    group.cancelAll()
+                }
                 switch work {
                 case .page(let page):
                     pagesCrawled += 1
@@ -172,14 +183,14 @@ enum CrawlEngine {
                     }
                     await onEvent(.page(url: page.url.absoluteString, depth: page.depth, error: page.errorDescription))
 
-                    if page.depth < settings.maxDepth {
+                    if page.depth < settings.maxDepth && !stoppedByTimeLimit {
                         for link in page.links {
-                            if Task.isCancelled || pagesQueued >= settings.maxPages { break }
+                            if Task.isCancelled || stoppedByTimeLimit || pagesQueued >= settings.maxPages { break }
                             if seenPages.insert(pageKey(for: link, settings: settings)).inserted {
                                 pagesQueued += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
-                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
+                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline)
                                     return .page(result)
                                 }
                             }
@@ -187,12 +198,12 @@ enum CrawlEngine {
                     }
 
                     for imageURL in page.images {
-                        if Task.isCancelled || imagesQueued >= settings.maxImages { break }
+                        if Task.isCancelled || stoppedByTimeLimit || imagesQueued >= settings.maxImages { break }
                         if seenImages.insert(imageURL.absoluteString).inserted {
                             imagesQueued += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline)
                                 return .image(result)
                             }
                         }
@@ -222,7 +233,7 @@ enum CrawlEngine {
         await database.setMeta("finished_at", String(Date().timeIntervalSince1970))
         await database.setMeta("image_count", String(imagesSaved))
         await database.setMeta("duplicates_skipped", String(duplicatesSkipped))
-        await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled, lastError: lastError)))
+        await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled || stoppedByTimeLimit, lastError: lastError, stoppedByTimeLimit: stoppedByTimeLimit)))
     }
 
     // MARK: - Pages
@@ -236,8 +247,12 @@ enum CrawlEngine {
         robots: RobotsCache,
         pacer: HostPacer,
         allowedHosts: Set<String>,
-        pathScopes: [String]
+        pathScopes: [String],
+        deadline: Date?
     ) async -> PageResult {
+        if let deadline, Date() >= deadline {
+            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+        }
         await limiter.acquire()
         let host = url.host ?? ""
         var crawlDelay: TimeInterval?
@@ -254,6 +269,10 @@ enum CrawlEngine {
             }
         }
         await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        if let deadline, Date() >= deadline {
+            await limiter.release()
+            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+        }
         var result = await fetchPageBody(url: url, depth: depth, settings: settings, session: session, allowedHosts: allowedHosts, pathScopes: pathScopes)
         result.crawlDelay = crawlDelay
         await limiter.release()
@@ -314,10 +333,14 @@ enum CrawlEngine {
         limiter: AsyncLimiter,
         robots: RobotsCache,
         pacer: HostPacer,
-        database: SessionDatabase
+        database: SessionDatabase,
+        deadline: Date?
     ) async -> ImageResult {
         // A continued session already holds this image: leave it untouched.
         if await database.hasImage(url: url.absoluteString) {
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+        }
+        if let deadline, Date() >= deadline {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
         await limiter.acquire()
@@ -336,6 +359,10 @@ enum CrawlEngine {
             }
         }
         await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        if let deadline, Date() >= deadline {
+            await limiter.release()
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+        }
         var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
         result.crawlDelay = crawlDelay
         await limiter.release()

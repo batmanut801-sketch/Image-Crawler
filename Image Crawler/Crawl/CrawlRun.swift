@@ -14,12 +14,14 @@ final class CrawlRun: ObservableObject {
         case running
         case finished
         case stopped
+        case timedOut
 
         var title: String {
             switch self {
             case .running: return "Crawling…"
             case .finished: return "Finished"
             case .stopped: return "Stopped"
+            case .timedOut: return "Time limit reached"
             }
         }
     }
@@ -40,6 +42,7 @@ final class CrawlRun: ObservableObject {
     @Published var robotsCrawlDelay: TimeInterval?
     @Published var lastError: String?
     @Published var selectedImage: ImageRecord?
+    @Published private(set) var startedAt: Date?
 
     private var task: Task<Void, Never>?
 
@@ -65,6 +68,7 @@ final class CrawlRun: ObservableObject {
 
     func start() {
         guard task == nil else { return }
+        startedAt = Date()
         task = Task { [weak self] in
             guard let self else { return }
             await CrawlEngine.run(startURLs: self.startURLs, startDepths: self.startDepths, settings: self.settings, database: self.database) { [weak self] event in
@@ -97,7 +101,7 @@ final class CrawlRun: ObservableObject {
             if let error = summary.lastError {
                 lastError = error
             }
-            phase = summary.cancelled ? .stopped : .finished
+            phase = summary.cancelled ? (summary.stoppedByTimeLimit ? .timedOut : .stopped) : .finished
             task = nil
         }
     }

@@ -36,10 +36,13 @@ struct SettingsView: View {
                 Stepper(value: $settingsStore.settings.requestTimeout, in: 3...60, step: 1) {
                     valueRow("Request timeout", value: "\(Int(settingsStore.settings.requestTimeout)) s")
                 }
+                Stepper(value: $settingsStore.settings.timeLimitMinutes, in: 0...60, step: 1) {
+                    valueRow("Time limit", value: settingsStore.settings.timeLimitMinutes == 0 ? "Off" : "\(settingsStore.settings.timeLimitMinutes) min")
+                }
             } header: {
                 Text("Crawler limits")
             } footer: {
-                Text("Parallel connections is how many pages and images are fetched at the same time.")
+                Text("Parallel connections is how many pages and images are fetched at the same time. A time limit stops the crawl once that many minutes have passed; everything found so far stays in the session.")
             }
 
             Section {

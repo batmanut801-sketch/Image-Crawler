@@ -26,7 +26,7 @@ struct CrawlSettings: Codable, Equatable {
     var allowWebP: Bool = true
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
-    var skipDuplicateImages: Bool = true
+    var timeLimitMinutes: Int = 0
     var respectRobotsTxt: Bool = true
     var hostDelayMilliseconds: Int = 0
     var userAgent: String = CrawlSettings.defaultUserAgent
@@ -57,8 +57,8 @@ struct CrawlSettings: Codable, Equatable {
         allowWebP = try container.decodeIfPresent(Bool.self, forKey: .allowWebP) ?? defaults.allowWebP
         minImageBytes = try container.decodeIfPresent(Int.self, forKey: .minImageBytes) ?? defaults.minImageBytes
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
-        skipDuplicateImages = try container.decodeIfPresent(Bool.self, forKey: .skipDuplicateImages) ?? defaults.skipDuplicateImages
         respectRobotsTxt = try container.decodeIfPresent(Bool.self, forKey: .respectRobotsTxt) ?? defaults.respectRobotsTxt
+        timeLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .timeLimitMinutes) ?? defaults.timeLimitMinutes
         hostDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .hostDelayMilliseconds) ?? defaults.hostDelayMilliseconds
         userAgent = try container.decodeIfPresent(String.self, forKey: .userAgent) ?? defaults.userAgent
     }
@@ -81,6 +81,11 @@ struct CrawlSettings: Codable, Equatable {
         TimeInterval(max(0, hostDelayMilliseconds)) / 1000
     }
 
+    /// A crawl is stopped once this many seconds have passed; 0 means no limit.
+    var timeLimit: TimeInterval {
+        TimeInterval(max(0, timeLimitMinutes)) * 60
+    }
+
     static func terms(from text: String) -> [String] {
         text.split(whereSeparator: { ",\n;".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -88,7 +93,8 @@ struct CrawlSettings: Codable, Equatable {
     }
 
     var summary: String {
-        "Depth \(maxDepth) · \(concurrency) threads · \(maxPages) pages"
+        let base = "Depth \(maxDepth) · \(concurrency) threads · \(maxPages) pages"
+        return timeLimitMinutes > 0 ? base + " · \(timeLimitMinutes) min" : base
     }
 }
 

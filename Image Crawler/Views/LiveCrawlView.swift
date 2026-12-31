@@ -37,9 +37,9 @@ struct LiveCrawlView: View {
                 if run.isRunning {
                     ProgressView()
                 } else {
-                    Image(systemName: run.phase == .finished ? "checkmark.circle.fill" : "stop.circle.fill")
+                    Image(systemName: phaseIcon.name)
                         .font(.title3)
-                        .foregroundStyle(run.phase == .finished ? Color.green : Color.orange)
+                        .foregroundStyle(phaseIcon.color)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(run.phase.title)
@@ -62,6 +62,12 @@ struct LiveCrawlView: View {
             HStack(spacing: 8) {
                 statusBadge(icon: run.settings.respectRobotsTxt ? "checkmark.shield" : "shield.slash", text: robotsText)
                 statusBadge(icon: "timer", text: delayText)
+            }
+
+            if run.settings.timeLimit > 0 {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    statusBadge(icon: "hourglass", text: timeLimitText(now: context.date))
+                }
             }
 
             if let lastError = run.lastError, run.isRunning {
@@ -91,6 +97,30 @@ struct LiveCrawlView: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var phaseIcon: (name: String, color: Color) {
+        switch run.phase {
+        case .running: return ("hourglass", .accentColor)
+        case .finished: return ("checkmark.circle.fill", .green)
+        case .stopped: return ("stop.circle.fill", .orange)
+        case .timedOut: return ("clock.fill", .orange)
+        }
+    }
+
+    private func timeLimitText(now: Date) -> String {
+        if run.isRunning, let startedAt = run.startedAt {
+            let remaining = max(0, run.settings.timeLimit - now.timeIntervalSince(startedAt))
+            return "\(formattedRemaining(remaining)) left"
+        }
+        return "Limit \(run.settings.timeLimitMinutes) min"
+    }
+
+    private func formattedRemaining(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded(.up))
+        let minutes = total / 60
+        let secs = total % 60
+        return String(format: "%d:%02d", minutes, secs)
     }
 
     private var robotsText: String {
@@ -141,15 +171,17 @@ struct LiveCrawlView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
-            } else if run.phase == .stopped {
-                Image(systemName: "stop.circle")
+            } else if run.phase == .stopped || run.phase == .timedOut {
+                Image(systemName: run.phase == .timedOut ? "clock" : "stop.circle")
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
-                Text("Crawl stopped")
+                Text(run.phase == .timedOut ? "Time limit reached" : "Crawl stopped")
                     .font(.headline)
-                Text("No images were saved before it stopped.")
+                Text(run.phase == .timedOut ? "No images were saved before the time limit was reached." : "No images were saved before it stopped.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
             } else {
                 Image(systemName: "photo.on.rectangle")
                     .font(.largeTitle)
