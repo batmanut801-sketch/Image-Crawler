@@ -34,6 +34,11 @@ enum AllTagsSort: String, CaseIterable, Identifiable {
 }
 
 struct AllTagsView: View {
+    private struct PendingTagDelete {
+        let tag: String
+        let count: Int
+    }
+
     @State private var groups: [GlobalTagGroup] = []
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
@@ -45,6 +50,8 @@ struct AllTagsView: View {
     @State private var renamingTag: String?
     @State private var renameText = ""
     @State private var isRenaming = false
+    @State private var tagToDelete: PendingTagDelete?
+    @State private var isDeletingTag = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -139,6 +146,11 @@ struct AllTagsView: View {
                                             } label: {
                                                 Label("Rename tag", systemImage: "pencil")
                                             }
+                                            Button(role: .destructive) {
+                                                startDelete(group)
+                                            } label: {
+                                                Label("Delete tag", systemImage: "trash")
+                                            }
                                             Button {
                                                 copyTag(group.tag)
                                             } label: {
@@ -208,6 +220,16 @@ struct AllTagsView: View {
             }
         } message: { tag in
             Text("The new label is applied to every image carrying “\(tag)” in every session.")
+        }
+        .alert("Delete tag?", isPresented: deleteAlertBinding, presenting: tagToDelete) { item in
+            Button("Delete", role: .destructive) {
+                commitDelete(item.tag)
+            }
+            Button("Cancel", role: .cancel) {
+                tagToDelete = nil
+            }
+        } message: { item in
+            Text("“\(item.tag)” is removed from \(item.count) \(item.count == 1 ? "image" : "images") across every session.")
         }
         .task { await load() }
     }
@@ -352,6 +374,30 @@ struct AllTagsView: View {
 
     private var renameAlertBinding: Binding<Bool> {
         Binding(get: { renamingTag != nil }, set: { if !$0 { renamingTag = nil } })
+    }
+
+    private var deleteAlertBinding: Binding<Bool> {
+        Binding(get: { tagToDelete != nil }, set: { if !$0 { tagToDelete = nil } })
+    }
+
+    private func startDelete(_ group: GlobalTagGroup) {
+        tagToDelete = PendingTagDelete(tag: group.tag, count: group.totalImages)
+    }
+
+    private func commitDelete(_ tag: String) {
+        tagToDelete = nil
+        guard !tag.isEmpty, !isDeletingTag else { return }
+        isDeletingTag = true
+        Task { @MainActor in
+            for summary in sessions {
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                _ = await database.deleteTag(tag)
+                await database.close()
+            }
+            isDeletingTag = false
+            await load()
+        }
     }
 
     private func startRename(_ tag: String) {
