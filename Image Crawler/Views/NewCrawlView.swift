@@ -13,6 +13,7 @@ struct NewCrawlView: View {
     @State private var urlText = ""
     @State private var nameText = ""
     @State private var selectedPresetID: UUID?
+    @State private var didApplyDefaultPreset = false
     @State private var starting = false
     @State private var errorMessage: String?
     @State private var run: CrawlRun?
@@ -29,6 +30,18 @@ struct NewCrawlView: View {
             .onDisappear {
                 run?.stop()
             }
+            .onAppear {
+                applyDefaultPresetIfNeeded()
+            }
+        }
+    }
+
+    private func applyDefaultPresetIfNeeded() {
+        guard !didApplyDefaultPreset else { return }
+        didApplyDefaultPreset = true
+        if let preset = presetStore.defaultPreset() {
+            selectedPresetID = preset.id
+            settingsStore.settings = preset.settings
         }
     }
 

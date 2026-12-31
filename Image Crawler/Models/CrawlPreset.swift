@@ -16,13 +16,20 @@ final class PresetStore: ObservableObject {
     static let shared = PresetStore()
 
     @Published private(set) var presets: [CrawlPreset] = []
+    @Published private(set) var defaultPresetID: UUID?
 
     private static let storageKey = "imagecrawler.presets.v1"
+    private static let defaultKey = "imagecrawler.defaultPreset.v1"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: PresetStore.storageKey),
            let decoded = try? JSONDecoder().decode([CrawlPreset].self, from: data) {
             presets = decoded
+        }
+        if let value = UserDefaults.standard.string(forKey: PresetStore.defaultKey),
+           let id = UUID(uuidString: value),
+           presets.contains(where: { $0.id == id }) {
+            defaultPresetID = id
         }
     }
 
@@ -36,7 +43,25 @@ final class PresetStore: ObservableObject {
     func delete(at offsets: IndexSet) {
         let ids = Set(offsets.map { presets[$0].id })
         presets.removeAll { ids.contains($0.id) }
+        if let defaultPresetID, ids.contains(defaultPresetID) {
+            setDefault(nil)
+        }
         persist()
+    }
+
+    func setDefault(_ id: UUID?) {
+        if let id, presets.contains(where: { $0.id == id }) {
+            defaultPresetID = id
+            UserDefaults.standard.set(id.uuidString, forKey: PresetStore.defaultKey)
+        } else {
+            defaultPresetID = nil
+            UserDefaults.standard.removeObject(forKey: PresetStore.defaultKey)
+        }
+    }
+
+    func defaultPreset() -> CrawlPreset? {
+        guard let defaultPresetID else { return nil }
+        return presets.first { $0.id == defaultPresetID }
     }
 
     private func persist() {

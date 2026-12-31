@@ -19,7 +19,22 @@ struct PresetsView: View {
             } else {
                 List {
                     ForEach(presetStore.presets) { preset in
-                        PresetRow(preset: preset)
+                        PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
+                            .contextMenu {
+                                if presetStore.defaultPresetID == preset.id {
+                                    Button {
+                                        presetStore.setDefault(nil)
+                                    } label: {
+                                        Label("Remove Default", systemImage: "bookmark.slash")
+                                    }
+                                } else {
+                                    Button {
+                                        presetStore.setDefault(preset.id)
+                                    } label: {
+                                        Label("Default", systemImage: "bookmark.fill")
+                                    }
+                                }
+                            }
                     }
                     .onDelete { offsets in
                         presetStore.delete(at: offsets)
@@ -81,12 +96,23 @@ struct PresetsView: View {
 
 struct PresetRow: View {
     let preset: CrawlPreset
+    var isDefault: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(preset.name)
-                .font(.headline)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(preset.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                if isDefault {
+                    Text("Default")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.15), in: Capsule())
+                }
+            }
             Text(preset.settings.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
