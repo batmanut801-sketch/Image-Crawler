@@ -516,6 +516,7 @@ struct AllSessionsOverviewView: View {
                 } else {
                     let maxValue = matching.map { hostBarValue($0, overview: overview) }.max() ?? 1
                     ForEach(matching) { entry in
+                        let blocked = isBlocked(entry.host)
                         NavigationLink {
                             HostImagesView(host: entry.host)
                         } label: {
@@ -524,7 +525,8 @@ struct AllSessionsOverviewView: View {
                                     host: entry.host,
                                     count: hostBarValue(entry, overview: overview),
                                     maxCount: max(maxValue, 1),
-                                    valueText: "\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images") · \(byteText(overview.hostStorageBytes[entry.host] ?? 0))"
+                                    valueText: "\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images") · \(byteText(overview.hostStorageBytes[entry.host] ?? 0))",
+                                    isBlocked: blocked
                                 )
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
@@ -533,6 +535,7 @@ struct AllSessionsOverviewView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
                         .contextMenu {
                             if overview.hostCounts.count > 1 {
                                 Button {
