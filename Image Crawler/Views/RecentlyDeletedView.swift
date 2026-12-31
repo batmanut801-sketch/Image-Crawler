@@ -212,6 +212,18 @@ struct RecentlyDeletedView: View {
             }
             if !filteredRecords.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyListedLinks()
+                        } label: {
+                            Label("Copy links", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear all") {
                         clearAll()
                     }
@@ -682,6 +694,20 @@ struct RecentlyDeletedView: View {
                 isSelecting = false
             }
             onRestored()
+        }
+    }
+
+    private func copyListedLinks() {
+        let urls = filteredRecords.map { $0.url }.filter { !$0.isEmpty }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        let message = "Copied \(urls.count) \(urls.count == 1 ? "link" : "links")"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
