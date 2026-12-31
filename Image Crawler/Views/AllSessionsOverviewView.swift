@@ -16,9 +16,49 @@ struct AllSessionsOverview {
     let topHosts: [SessionStats.HostCount]
 }
 
+enum SessionRanking: String, CaseIterable, Identifiable {
+    case images = "Most images"
+    case storage = "Largest storage"
+    case name = "Name A–Z"
+
+    var id: String { rawValue }
+
+    var cardTitle: String {
+        switch self {
+        case .images: return "Sessions by images"
+        case .storage: return "Sessions by storage"
+        case .name: return "Sessions by name"
+        }
+    }
+
+    func sorted(_ sessions: [SessionSummary]) -> [SessionSummary] {
+        switch self {
+        case .images:
+            return sessions.sorted {
+                $0.imageCount != $1.imageCount
+                    ? $0.imageCount > $1.imageCount
+                    : $0.createdAt > $1.createdAt
+            }
+        case .storage:
+            return sessions.sorted {
+                $0.storageBytes != $1.storageBytes
+                    ? $0.storageBytes > $1.storageBytes
+                    : $0.createdAt > $1.createdAt
+            }
+        case .name:
+            return sessions.sorted {
+                let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+                if order != .orderedSame { return order == .orderedAscending }
+                return $0.createdAt > $1.createdAt
+            }
+        }
+    }
+}
+
 struct AllSessionsOverviewView: View {
     @State private var overview: AllSessionsOverview?
     @State private var isLoading = true
+    @State private var sort: SessionRanking = .images
 
     var body: some View {
         ZStack {
@@ -75,17 +115,64 @@ struct AllSessionsOverviewView: View {
     }
 
     private func sessionsCard(_ overview: AllSessionsOverview) -> some View {
-        card(title: "Sessions by images") {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(sort.cardTitle)
+                    .font(.headline)
+                Spacer(minLength: 8)
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(SessionRanking.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.iconOnly)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(6)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Sort sessions")
+            }
             if overview.rankedSessions.isEmpty {
                 Text("No sessions saved yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let maxCount = overview.rankedSessions.map { $0.imageCount }.max() ?? 1
-                ForEach(overview.rankedSessions) { summary in
-                    HostBarRow(host: summary.name, count: summary.imageCount, maxCount: max(maxCount, 1))
+                let ranked = sort.sorted(overview.rankedSessions)
+                let maxValue = ranked.map { barValue(for: $0) }.max() ?? 1
+                ForEach(ranked) { summary in
+                    HostBarRow(
+                        host: summary.name,
+                        count: barValue(for: summary),
+                        maxCount: max(maxValue, 1),
+                        valueText: valueText(for: summary)
+                    )
                 }
             }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+    }
+
+    private func barValue(for summary: SessionSummary) -> Int {
+        switch sort {
+        case .storage:
+            return summary.storageBytes
+        case .images, .name:
+            return summary.imageCount
+        }
+    }
+
+    private func valueText(for summary: SessionSummary) -> String {
+        switch sort {
+        case .storage:
+            return byteText(summary.storageBytes)
+        case .images, .name:
+            return "\(summary.imageCount)"
         }
     }
 

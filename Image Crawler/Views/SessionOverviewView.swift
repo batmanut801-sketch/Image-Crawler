@@ -349,6 +349,7 @@ struct HostBarRow: View {
     let host: String
     let count: Int
     let maxCount: Int
+    var valueText: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -358,7 +359,7 @@ struct HostBarRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
-                Text("\(count)")
+                Text(valueText ?? "\(count)")
                     .font(.footnote.weight(.semibold))
                     .monospacedDigit()
             }
