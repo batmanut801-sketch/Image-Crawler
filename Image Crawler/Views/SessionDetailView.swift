@@ -177,6 +177,19 @@ struct SessionDetailView: View {
     @State private var archiveError: String?
     @State private var linkNotice: String?
 
+    @ViewBuilder
+    private var linkNoticeBanner: some View {
+        if let linkNotice {
+            Text(linkNotice)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 16)
+                .transition(.opacity)
+        }
+    }
+
     private var gridColumns: [GridItem] {
         [GridItem(.adaptive(minimum: pinchColumnWidth ?? thumbnailSize.minimumWidth), spacing: 4, alignment: .top)]
     }
@@ -197,15 +210,7 @@ struct SessionDetailView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
         .overlay(alignment: .bottom) {
-            if let linkNotice {
-                Text(linkNotice)
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 16)
-                    .transition(.opacity)
-            }
+            linkNoticeBanner
         }
         .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
