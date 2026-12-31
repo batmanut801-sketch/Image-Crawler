@@ -139,6 +139,13 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Rename", systemImage: "pencil")
                         }
+                        if hasFailedPages {
+                            Button {
+                                retryFailedPages()
+                            } label: {
+                                Label("Retry failed pages", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -740,6 +747,10 @@ struct SessionDetailView: View {
         sessionSettingsOverride ?? openSession?.settings ?? settingsStore.settings
     }
 
+    private var hasFailedPages: Bool {
+        pages.contains { $0.status == 0 || $0.status >= 400 }
+    }
+
     private var allSelectedStarred: Bool {
         !selection.isEmpty && records.filter { selection.contains($0.id) }.allSatisfy { $0.favourite }
     }
@@ -800,6 +811,28 @@ struct SessionDetailView: View {
         let settings = sessionSettingsOverride ?? openSession.settings ?? settingsStore.settings
         let name = currentName.isEmpty ? openSession.name : currentName
         let run = CrawlRun(startURLs: urls, sessionName: name, settings: settings, database: openSession.database)
+        activeRun = run
+        isPresentingRun = true
+        run.start()
+    }
+
+    private func retryFailedPages() {
+        guard let openSession else { return }
+        let failed = pages.filter { $0.status == 0 || $0.status >= 400 }
+        guard !failed.isEmpty else { return }
+        var urls: [URL] = []
+        var depths: [String: Int] = [:]
+        for page in failed {
+            guard let url = URL(string: page.url) else { continue }
+            let scheme = url.scheme?.lowercased()
+            guard scheme == "http" || scheme == "https" else { continue }
+            urls.append(url)
+            depths[url.absoluteString] = page.depth
+        }
+        guard !urls.isEmpty else { return }
+        let settings = currentSessionSettings
+        let name = currentName.isEmpty ? openSession.name : currentName
+        let run = CrawlRun(startURLs: urls, startDepths: depths, sessionName: name, settings: settings, database: openSession.database)
         activeRun = run
         isPresentingRun = true
         run.start()

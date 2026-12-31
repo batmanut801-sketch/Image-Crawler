@@ -25,6 +25,7 @@ final class CrawlRun: ObservableObject {
     }
 
     let startURLs: [URL]
+    let startDepths: [String: Int]
     let sessionName: String
     let settings: CrawlSettings
     let database: SessionDatabase
@@ -42,8 +43,9 @@ final class CrawlRun: ObservableObject {
 
     private var task: Task<Void, Never>?
 
-    init(startURLs: [URL], sessionName: String, settings: CrawlSettings, database: SessionDatabase) {
+    init(startURLs: [URL], startDepths: [String: Int] = [:], sessionName: String, settings: CrawlSettings, database: SessionDatabase) {
         self.startURLs = startURLs
+        self.startDepths = startDepths
         self.sessionName = sessionName
         self.settings = settings
         self.database = database
@@ -65,7 +67,7 @@ final class CrawlRun: ObservableObject {
         guard task == nil else { return }
         task = Task { [weak self] in
             guard let self else { return }
-            await CrawlEngine.run(startURLs: self.startURLs, settings: self.settings, database: self.database) { [weak self] event in
+            await CrawlEngine.run(startURLs: self.startURLs, startDepths: self.startDepths, settings: self.settings, database: self.database) { [weak self] event in
                 guard let self else { return }
                 await self.handle(event)
             }

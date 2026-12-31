@@ -106,6 +106,7 @@ enum CrawlEngine {
 
     static func run(
         startURLs: [URL],
+        startDepths: [String: Int] = [:],
         settings: CrawlSettings,
         database: SessionDatabase,
         onEvent: @escaping @Sendable (CrawlEvent) async -> Void
@@ -117,16 +118,22 @@ enum CrawlEngine {
         defer { session.finishTasksAndInvalidate() }
 
         var seenStartKeys = Set<String>()
-        let starts = startURLs.filter { seenStartKeys.insert(pageKey(for: $0, settings: settings)).inserted }
+        var starts: [(url: URL, depth: Int)] = []
+        for url in startURLs {
+            if seenStartKeys.insert(pageKey(for: url, settings: settings)).inserted {
+                starts.append((url: url, depth: max(0, startDepths[url.absoluteString] ?? 0)))
+            }
+        }
         guard !starts.isEmpty else {
             await onEvent(.finished(CrawlSummary(pagesCrawled: 0, imagesSaved: 0, cancelled: false, lastError: "No start address.")))
             return
         }
 
-        let allowedHosts = Set(starts.map { normalizedHost(of: $0) })
-        let pathScopes = starts.map { scopePrefix(for: $0) }
+        let startURLList = starts.map { $0.url }
+        let allowedHosts = Set(startURLList.map { normalizedHost(of: $0) })
+        let pathScopes = startURLList.map { scopePrefix(for: $0) }
 
-        var seenPages = Set(starts.map { pageKey(for: $0, settings: settings) })
+        var seenPages = Set(startURLList.map { pageKey(for: $0, settings: settings) })
         var seenImages = Set<String>()
         var pagesQueued = starts.count
         var pagesCrawled = 0
@@ -143,7 +150,7 @@ enum CrawlEngine {
         await withTaskGroup(of: WorkResult.self) { group in
             for start in starts {
                 group.addTask {
-                    let result = await fetchPage(url: start, depth: 0, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
+                    let result = await fetchPage(url: start.url, depth: start.depth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes)
                     return .page(result)
                 }
             }

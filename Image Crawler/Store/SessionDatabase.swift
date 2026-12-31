@@ -383,6 +383,32 @@ actor SessionDatabase {
         return result
     }
 
+    /// Pages recorded with an HTTP error or with no response at all.
+    func failedPages() -> [PageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT p.url, p.depth, p.status, p.crawled_at, p.title,
+                   (SELECT COUNT(*) FROM images i WHERE i.source_page = p.url) AS image_count
+            FROM pages p
+            WHERE p.status = 0 OR p.status >= 400
+            ORDER BY p.depth ASC, p.crawled_at ASC;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [PageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let url = SessionDatabase.columnText(statement, 0) ?? ""
+            let depth = Int(sqlite3_column_int64(statement, 1))
+            let status = Int(sqlite3_column_int64(statement, 2))
+            let crawledAt = sqlite3_column_double(statement, 3)
+            let title = SessionDatabase.columnText(statement, 4)
+            let imageCount = Int(sqlite3_column_int64(statement, 5))
+            result.append(PageRecord(url: url, depth: depth, status: status, imageCount: imageCount, crawledAt: crawledAt, title: title))
+        }
+        return result
+    }
+
     func recordPage(url: String, depth: Int, status: Int, imagesFound: Int, title: String? = nil) {
         guard let handle else { return }
         var statement: OpaquePointer?
