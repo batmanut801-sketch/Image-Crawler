@@ -17,6 +17,13 @@ struct RecentlyDeletedView: View {
         var id: String { rawValue }
     }
 
+    private struct HostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
     let database: SessionDatabase
     let onRestored: () -> Void
 
@@ -28,6 +35,7 @@ struct RecentlyDeletedView: View {
     @State private var isRestoringAll = false
     @State private var searchText = ""
     @State private var sort: DeletedSort = .newest
+    @State private var hostFilter: String?
     @State private var showRestoreAllConfirmation = false
     @State private var removeTarget: DeletedImageRecord?
     @State private var isExportingArchive = false
@@ -53,12 +61,37 @@ struct RecentlyDeletedView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var hostCounts: [HostCount] {
+        var counts: [String: Int] = [:]
+        for record in records {
+            guard let host = RecentlyDeletedView.host(of: record.url) else { continue }
+            counts[host, default: 0] += 1
+        }
+        return counts
+            .map { HostCount(host: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
+    }
+
+    private static func host(of urlString: String) -> String? {
+        guard let host = URL(string: urlString)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host
+    }
+
+    private func pruneHostFilter() {
+        if let hostFilter, !hostCounts.contains(where: { $0.host == hostFilter }) {
+            self.hostFilter = nil
+        }
+    }
+
     private var filteredRecords: [DeletedImageRecord] {
-        let matches: [DeletedImageRecord]
-        if query.isEmpty {
-            matches = records
-        } else {
-            matches = records.filter { record in
+        var matches = records
+        if let hostFilter {
+            matches = matches.filter { record in
+                RecentlyDeletedView.host(of: record.url) == hostFilter
+            }
+        }
+        if !query.isEmpty {
+            matches = matches.filter { record in
                 record.url.lowercased().contains(query) || record.sourcePage.lowercased().contains(query)
             }
         }
@@ -93,15 +126,19 @@ struct RecentlyDeletedView: View {
                     searchField
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
+                    if !hostCounts.isEmpty {
+                        hostFilterBar
+                    }
                     if filteredRecords.isEmpty {
                         VStack(spacing: 12) {
-                            Text("No deleted image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                            Text(noMatchMessage)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
-                            Button("Clear search") {
+                            Button(hostFilter == nil ? "Clear search" : "Clear filters") {
                                 searchText = ""
+                                hostFilter = nil
                             }
                             .buttonStyle(.borderedProminent)
                         }
@@ -296,6 +333,53 @@ struct RecentlyDeletedView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchMessage: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let hostFilter {
+            if trimmed.isEmpty {
+                return "No deleted image came from \(hostFilter)."
+            }
+            return "No deleted image from \(hostFilter) matches “\(trimmed)”."
+        }
+        return "No deleted image matches “\(trimmed)”."
+    }
+
+    private var hostFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    hostFilter = nil
+                } label: {
+                    hostChip("All hosts", isSelected: hostFilter == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(hostCounts) { item in
+                    Button {
+                        hostFilter = item.host
+                    } label: {
+                        hostChip("\(item.host) (\(item.count))", isSelected: hostFilter == item.host)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private func hostChip(_ text: String, isSelected: Bool) -> some View {
+        Text(text)
+            .font(.footnote.weight(isSelected ? .semibold : .regular))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule().fill(isSelected ? accent : Color(.tertiarySystemFill))
+            )
     }
 
     private var emptyState: some View {
@@ -507,6 +591,7 @@ struct RecentlyDeletedView: View {
 
     private func load() async {
         records = await database.deletedImages()
+        pruneHostFilter()
         isLoading = false
     }
 
@@ -531,6 +616,7 @@ struct RecentlyDeletedView: View {
         Task { @MainActor in
             await database.restoreDeletedImage(id: record.id)
             records = await database.deletedImages()
+            pruneHostFilter()
             selection.remove(record.id)
             if records.isEmpty {
                 isSelecting = false
@@ -550,6 +636,7 @@ struct RecentlyDeletedView: View {
                 await database.restoreDeletedImage(id: id)
             }
             records = await database.deletedImages()
+            pruneHostFilter()
             isRestoringAll = false
             searchText = ""
             selection.removeAll()
@@ -568,6 +655,7 @@ struct RecentlyDeletedView: View {
                 await database.restoreDeletedImage(id: id)
             }
             records = await database.deletedImages()
+            pruneHostFilter()
             selection.removeAll()
             isRestoringSelected = false
             if records.isEmpty {
@@ -587,6 +675,7 @@ struct RecentlyDeletedView: View {
                 await database.removeDeletedImage(id: id)
             }
             records = await database.deletedImages()
+            pruneHostFilter()
             selection.removeAll()
             isRemovingSelected = false
             if records.isEmpty {
@@ -616,6 +705,7 @@ struct RecentlyDeletedView: View {
         Task { @MainActor in
             await database.removeDeletedImage(id: record.id)
             records = await database.deletedImages()
+            pruneHostFilter()
             selection.remove(record.id)
             if records.isEmpty {
                 isSelecting = false
@@ -630,6 +720,7 @@ struct RecentlyDeletedView: View {
         Task { @MainActor in
             await database.clearDeletedImages()
             records = await database.deletedImages()
+            pruneHostFilter()
             selection.removeAll()
             isSelecting = false
             onRestored()
