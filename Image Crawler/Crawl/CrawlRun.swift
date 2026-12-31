@@ -15,6 +15,7 @@ final class CrawlRun: ObservableObject {
         case finished
         case stopped
         case timedOut
+        case dataLimitReached
 
         var title: String {
             switch self {
@@ -22,6 +23,7 @@ final class CrawlRun: ObservableObject {
             case .finished: return "Finished"
             case .stopped: return "Stopped"
             case .timedOut: return "Time limit reached"
+            case .dataLimitReached: return "Data limit reached"
             }
         }
     }
@@ -40,6 +42,7 @@ final class CrawlRun: ObservableObject {
     @Published var currentDepth = 0
     @Published var blockedByRobots = 0
     @Published var robotsCrawlDelay: TimeInterval?
+    @Published var bytesSaved = 0
     @Published var lastError: String?
     @Published var selectedImage: ImageRecord?
     @Published private(set) var startedAt: Date?
@@ -91,6 +94,7 @@ final class CrawlRun: ObservableObject {
             currentDepth = progress.currentDepth
             blockedByRobots = progress.blockedByRobots
             robotsCrawlDelay = progress.robotsCrawlDelay
+            bytesSaved = progress.bytesSaved
         case .page(_, _, let error):
             if let error {
                 lastError = error
@@ -101,7 +105,17 @@ final class CrawlRun: ObservableObject {
             if let error = summary.lastError {
                 lastError = error
             }
-            phase = summary.cancelled ? (summary.stoppedByTimeLimit ? .timedOut : .stopped) : .finished
+            if summary.cancelled {
+                if summary.stoppedByTimeLimit {
+                    phase = .timedOut
+                } else if summary.stoppedByDataLimit {
+                    phase = .dataLimitReached
+                } else {
+                    phase = .stopped
+                }
+            } else {
+                phase = .finished
+            }
             task = nil
         }
     }

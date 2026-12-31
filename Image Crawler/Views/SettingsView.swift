@@ -83,10 +83,13 @@ struct SettingsView: View {
                 Stepper(value: $settingsStore.settings.timeLimitMinutes, in: 0...60, step: 1) {
                     valueRow("Time limit", value: settingsStore.settings.timeLimitMinutes == 0 ? "Off" : "\(settingsStore.settings.timeLimitMinutes) min")
                 }
+                Stepper(value: $settingsStore.settings.dataLimitMegabytes, in: 0...500, step: 10) {
+                    valueRow("Data limit", value: settingsStore.settings.dataLimitMegabytes == 0 ? "Off" : "\(settingsStore.settings.dataLimitMegabytes) MB")
+                }
             } header: {
                 Text("Crawler limits")
             } footer: {
-                Text("Parallel connections is how many pages and images are fetched at the same time. Pages per host caps how many pages are crawled from any single host, and Images per page caps how many images are taken from each page. A time limit stops the crawl once that many minutes have passed; everything found so far stays in the session.")
+                Text("Parallel connections is how many pages and images are fetched at the same time. Pages per host caps how many pages are crawled from any single host, and Images per page caps how many images are taken from each page. A time limit stops the crawl once that many minutes have passed, and a data limit stops it once that many megabytes of images have been saved; everything found so far stays in the session.")
             }
 
             Section {

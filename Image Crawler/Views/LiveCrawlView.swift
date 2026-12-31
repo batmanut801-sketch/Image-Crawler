@@ -72,6 +72,10 @@ struct LiveCrawlView: View {
                 }
             }
 
+            if run.settings.dataLimitMegabytes > 0 {
+                statusBadge(icon: "internaldrive", text: dataLimitText)
+            }
+
             if let lastError = run.lastError, run.isRunning {
                 Text(lastError)
                     .font(.caption2)
@@ -107,7 +111,40 @@ struct LiveCrawlView: View {
         case .finished: return ("checkmark.circle.fill", .green)
         case .stopped: return ("stop.circle.fill", .orange)
         case .timedOut: return ("clock.fill", .orange)
+        case .dataLimitReached: return ("internaldrive.fill", .orange)
         }
+    }
+
+    private var emptyStopIcon: String {
+        switch run.phase {
+        case .timedOut: return "clock"
+        case .dataLimitReached: return "internaldrive"
+        default: return "stop.circle"
+        }
+    }
+
+    private var emptyStopTitle: String {
+        switch run.phase {
+        case .timedOut: return "Time limit reached"
+        case .dataLimitReached: return "Data limit reached"
+        default: return "Crawl stopped"
+        }
+    }
+
+    private var emptyStopMessage: String {
+        switch run.phase {
+        case .timedOut: return "No images were saved before the time limit was reached."
+        case .dataLimitReached: return "No images were saved before the data limit was reached."
+        default: return "No images were saved before it stopped."
+        }
+    }
+
+    private var dataLimitText: String {
+        if run.isRunning {
+            let remaining = max(0, Int(run.settings.dataLimitBytes) - run.bytesSaved)
+            return "\(ByteCountFormatter.string(fromByteCount: Int64(remaining), countStyle: .file)) left"
+        }
+        return "Limit \(run.settings.dataLimitMegabytes) MB"
     }
 
     private func timeLimitText(now: Date) -> String {
@@ -173,13 +210,13 @@ struct LiveCrawlView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
-            } else if run.phase == .stopped || run.phase == .timedOut {
-                Image(systemName: run.phase == .timedOut ? "clock" : "stop.circle")
+            } else if run.phase == .stopped || run.phase == .timedOut || run.phase == .dataLimitReached {
+                Image(systemName: emptyStopIcon)
                     .font(.largeTitle)
                     .foregroundStyle(.secondary)
-                Text(run.phase == .timedOut ? "Time limit reached" : "Crawl stopped")
+                Text(emptyStopTitle)
                     .font(.headline)
-                Text(run.phase == .timedOut ? "No images were saved before the time limit was reached." : "No images were saved before it stopped.")
+                Text(emptyStopMessage)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

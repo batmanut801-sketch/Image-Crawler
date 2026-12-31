@@ -30,6 +30,7 @@ struct CrawlSettings: Codable, Equatable {
     var minImageBytes: Int = 2048
     var minImageSide: Int = 0
     var timeLimitMinutes: Int = 0
+    var dataLimitMegabytes: Int = 0
     var respectRobotsTxt: Bool = true
     var hostDelayMilliseconds: Int = 0
     var userAgent: String = CrawlSettings.defaultUserAgent
@@ -65,6 +66,7 @@ struct CrawlSettings: Codable, Equatable {
         minImageSide = try container.decodeIfPresent(Int.self, forKey: .minImageSide) ?? defaults.minImageSide
         respectRobotsTxt = try container.decodeIfPresent(Bool.self, forKey: .respectRobotsTxt) ?? defaults.respectRobotsTxt
         timeLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .timeLimitMinutes) ?? defaults.timeLimitMinutes
+        dataLimitMegabytes = try container.decodeIfPresent(Int.self, forKey: .dataLimitMegabytes) ?? defaults.dataLimitMegabytes
         hostDelayMilliseconds = try container.decodeIfPresent(Int.self, forKey: .hostDelayMilliseconds) ?? defaults.hostDelayMilliseconds
         userAgent = try container.decodeIfPresent(String.self, forKey: .userAgent) ?? defaults.userAgent
     }
@@ -91,6 +93,11 @@ struct CrawlSettings: Codable, Equatable {
     /// A crawl is stopped once this many seconds have passed; 0 means no limit.
     var timeLimit: TimeInterval {
         TimeInterval(max(0, timeLimitMinutes)) * 60
+    }
+
+    /// A crawl is stopped once this many bytes of images have been saved; 0 means no limit.
+    var dataLimitBytes: Int64 {
+        Int64(max(0, dataLimitMegabytes)) * 1024 * 1024
     }
 
     static func terms(from text: String) -> [String] {

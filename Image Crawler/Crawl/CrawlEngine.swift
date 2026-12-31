@@ -16,6 +16,7 @@ struct CrawlProgress: Sendable {
     var currentDepth: Int
     var blockedByRobots: Int
     var robotsCrawlDelay: TimeInterval?
+    var bytesSaved: Int = 0
 }
 
 struct CrawlSummary: Sendable {
@@ -24,6 +25,7 @@ struct CrawlSummary: Sendable {
     var cancelled: Bool
     var lastError: String?
     var stoppedByTimeLimit: Bool = false
+    var stoppedByDataLimit: Bool = false
 }
 
 enum CrawlEvent: Sendable {
@@ -150,13 +152,22 @@ enum CrawlEngine {
         var robotsDelaySeen: TimeInterval?
         var lastError: String?
         let deadline: Date? = settings.timeLimit > 0 ? Date().addingTimeInterval(settings.timeLimit) : nil
+        let dataLimitBytes = settings.dataLimitBytes
+        var bytesSaved = 0
         var stoppedByTimeLimit = false
+        var stoppedByDataLimit = false
         func pastDeadline() -> Bool {
             guard let deadline else { return false }
             return Date() >= deadline
         }
+        func dataLimitReached() -> Bool {
+            dataLimitBytes > 0 && Int64(bytesSaved) >= dataLimitBytes
+        }
+        func stoppedQueueing() -> Bool {
+            stoppedByTimeLimit || stoppedByDataLimit
+        }
 
-        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: starts.count, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil)))
+        await onEvent(.progress(CrawlProgress(pagesCrawled: 0, pagesQueued: starts.count, imagesQueued: 0, currentDepth: 0, blockedByRobots: 0, robotsCrawlDelay: nil, bytesSaved: 0)))
 
         await withTaskGroup(of: WorkResult.self) { group in
             for start in starts {
@@ -169,6 +180,10 @@ enum CrawlEngine {
             while let work = await group.next() {
                 if pastDeadline() && !stoppedByTimeLimit {
                     stoppedByTimeLimit = true
+                    group.cancelAll()
+                }
+                if dataLimitReached() && !stoppedByDataLimit {
+                    stoppedByDataLimit = true
                     group.cancelAll()
                 }
                 switch work {
@@ -187,9 +202,9 @@ enum CrawlEngine {
                     }
                     await onEvent(.page(url: page.url.absoluteString, depth: page.depth, error: page.errorDescription))
 
-                    if page.depth < settings.maxDepth && !stoppedByTimeLimit {
+                    if page.depth < settings.maxDepth && !stoppedQueueing() {
                         for link in page.links {
-                            if Task.isCancelled || stoppedByTimeLimit || pagesQueued >= settings.maxPages { break }
+                            if Task.isCancelled || stoppedQueueing() || pagesQueued >= settings.maxPages { break }
                             let host = normalizedHost(of: link)
                             if settings.maxPagesPerHost > 0, pagesQueuedByHost[host, default: 0] >= settings.maxPagesPerHost {
                                 continue
@@ -208,7 +223,7 @@ enum CrawlEngine {
 
                     var imagesFromPage = 0
                     for imageURL in page.images {
-                        if Task.isCancelled || stoppedByTimeLimit || imagesQueued >= settings.maxImages { break }
+                        if Task.isCancelled || stoppedQueueing() || imagesQueued >= settings.maxImages { break }
                         if settings.maxImagesPerPage > 0 && imagesFromPage >= settings.maxImagesPerPage { break }
                         if seenImages.insert(imageURL.absoluteString).inserted {
                             imagesQueued += 1
@@ -221,7 +236,7 @@ enum CrawlEngine {
                         }
                     }
 
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen, bytesSaved: bytesSaved)))
 
                 case .image(let image):
                     if image.blocked {
@@ -235,9 +250,10 @@ enum CrawlEngine {
                     }
                     if let record = image.record {
                         imagesSaved += 1
+                        bytesSaved += record.byteSize
                         await onEvent(.image(record))
                     }
-                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen)))
+                    await onEvent(.progress(CrawlProgress(pagesCrawled: pagesCrawled, pagesQueued: pagesQueued, imagesQueued: imagesQueued, currentDepth: currentDepth, blockedByRobots: blockedByRobots, robotsCrawlDelay: robotsDelaySeen, bytesSaved: bytesSaved)))
                 }
             }
         }
@@ -245,7 +261,7 @@ enum CrawlEngine {
         await database.setMeta("finished_at", String(Date().timeIntervalSince1970))
         await database.setMeta("image_count", String(imagesSaved))
         await database.setMeta("duplicates_skipped", String(duplicatesSkipped))
-        await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled || stoppedByTimeLimit, lastError: lastError, stoppedByTimeLimit: stoppedByTimeLimit)))
+        await onEvent(.finished(CrawlSummary(pagesCrawled: pagesCrawled, imagesSaved: imagesSaved, cancelled: Task.isCancelled || stoppedByTimeLimit || stoppedByDataLimit, lastError: lastError, stoppedByTimeLimit: stoppedByTimeLimit, stoppedByDataLimit: stoppedByDataLimit)))
     }
 
     // MARK: - Pages
