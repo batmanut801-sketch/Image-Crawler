@@ -688,6 +688,62 @@ actor SessionDatabase {
         return result
     }
 
+    /// Every tag in the session with how many images carry it.
+    func tagCounts() -> [(tag: String, count: Int)] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT tag, COUNT(*) FROM image_tags GROUP BY tag ORDER BY tag ASC;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [(tag: String, count: Int)] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            if let tag = SessionDatabase.columnText(statement, 0) {
+                result.append((tag: tag, count: Int(sqlite3_column_int64(statement, 1))))
+            }
+        }
+        return result
+    }
+
+    /// Renames a tag on every image carrying it, merging into an existing tag of the new name.
+    func renameTag(_ old: String, to new: String) -> Int {
+        guard let handle else { return 0 }
+        let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty, trimmed != old else { return 0 }
+
+        var deleteStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM image_tags WHERE tag = ? AND image_id IN (SELECT image_id FROM image_tags WHERE tag = ?);", -1, &deleteStatement, nil) == SQLITE_OK,
+           let statement = deleteStatement {
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, old, -1, sqliteTransient)
+            sqlite3_bind_text(statement, 2, trimmed, -1, sqliteTransient)
+            sqlite3_step(statement)
+        }
+
+        var updateStatement: OpaquePointer?
+        var changed = 0
+        if sqlite3_prepare_v2(handle, "UPDATE image_tags SET tag = ? WHERE tag = ?;", -1, &updateStatement, nil) == SQLITE_OK,
+           let statement = updateStatement {
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, trimmed, -1, sqliteTransient)
+            sqlite3_bind_text(statement, 2, old, -1, sqliteTransient)
+            sqlite3_step(statement)
+            changed = Int(sqlite3_changes(handle))
+        }
+        return changed
+    }
+
+    /// Removes a tag from every image carrying it.
+    func deleteTag(_ tag: String) -> Int {
+        guard let handle else { return 0 }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM image_tags WHERE tag = ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, tag, -1, sqliteTransient)
+        sqlite3_step(statement)
+        return Int(sqlite3_changes(handle))
+    }
+
     /// Removes the given images, both their metadata rows and their stored bytes,
     /// keeping a copy of each (metadata, bytes and tags) for restoring later.
     func deleteImages(ids: [Int64]) -> Int {

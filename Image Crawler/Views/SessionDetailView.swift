@@ -117,6 +117,7 @@ struct SessionDetailView: View {
     @State private var noteText = ""
     @State private var sessionNote = ""
     @State private var showingRecentlyDeleted = false
+    @State private var showingTags = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
@@ -188,6 +189,11 @@ struct SessionDetailView: View {
                             Label("Note", systemImage: "note.text")
                         }
                         Button {
+                            showingTags = true
+                        } label: {
+                            Label("Tags", systemImage: "tag")
+                        }
+                        Button {
                             showingRecentlyDeleted = true
                         } label: {
                             Label("Recently deleted", systemImage: "trash")
@@ -253,6 +259,13 @@ struct SessionDetailView: View {
             if let database {
                 RecentlyDeletedView(database: database, onRestored: {
                     Task { await reloadRecords() }
+                })
+            }
+        }
+        .navigationDestination(isPresented: $showingTags) {
+            if let database {
+                SessionTagsView(database: database, onChanged: {
+                    Task { await reloadTags() }
                 })
             }
         }
