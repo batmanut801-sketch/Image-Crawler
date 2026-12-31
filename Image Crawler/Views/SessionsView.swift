@@ -32,6 +32,7 @@ struct SessionsView: View {
     @State private var isPresentingRun = false
     @State private var searchText = ""
     @State private var notedOnly = false
+    @State private var starredOnly = false
     @State private var compareBase: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
@@ -45,10 +46,15 @@ struct SessionsView: View {
     }
 
     private var filteredSessions: [SessionSummary] {
-        let ordered = sortedSessions
-        let noted = notedOnly ? ordered.filter { $0.hasNote } : ordered
-        guard !query.isEmpty else { return noted }
-        return noted.filter {
+        var candidates = sortedSessions
+        if notedOnly {
+            candidates = candidates.filter { $0.hasNote }
+        }
+        if starredOnly {
+            candidates = candidates.filter { $0.favouriteCount > 0 }
+        }
+        guard !query.isEmpty else { return candidates }
+        return candidates.filter {
             $0.name.lowercased().contains(query) || $0.noteText.lowercased().contains(query)
         }
     }
@@ -104,10 +110,22 @@ struct SessionsView: View {
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
                 ContentUnavailableView {
-                    Label("No matches", systemImage: query.isEmpty ? "note.text" : "magnifyingglass")
+                    Label("No matches", systemImage: query.isEmpty ? (starredOnly && !notedOnly ? "star" : "note.text") : "magnifyingglass")
                 } description: {
                     if !query.isEmpty {
-                        Text(notedOnly ? "No noted crawl name matches “\(query)”." : "No crawl name matches “\(query)”.")
+                        if notedOnly && starredOnly {
+                            Text("No noted crawl with a starred image matches “\(query)”.")
+                        } else if notedOnly {
+                            Text("No noted crawl name matches “\(query)”.")
+                        } else if starredOnly {
+                            Text("No starred crawl name matches “\(query)”.")
+                        } else {
+                            Text("No crawl name matches “\(query)”.")
+                        }
+                    } else if notedOnly && starredOnly {
+                        Text("No session is both noted and starred.")
+                    } else if starredOnly {
+                        Text("No session has a starred image.")
                     } else {
                         Text("No session carries a note.")
                     }
@@ -118,15 +136,17 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly {
+                    if notedOnly || starredOnly {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
+                                starredOnly = false
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
                             Button("Show all sessions") {
                                 notedOnly = false
+                                starredOnly = false
                             }
                             .buttonStyle(.bordered)
                         }
@@ -296,6 +316,14 @@ struct SessionsView: View {
                             Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                         }
                         .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            starredOnly.toggle()
+                        } label: {
+                            Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
+                        }
+                        .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
