@@ -4,6 +4,8 @@
 //
 
 import SwiftUI
+import UIKit
+import Photos
 
 struct SessionDetailView: View {
     enum ViewMode: String, CaseIterable, Identifiable {
@@ -25,6 +27,12 @@ struct SessionDetailView: View {
     @State private var selectedPage: PageRecord?
     @State private var browserTarget: BrowserTarget?
 
+    @State private var isSelecting = false
+    @State private var selection = Set<Int64>()
+    @State private var isWorking = false
+    @State private var notice: String?
+    @State private var sharePayload: SharePayload?
+
     private let columns = [GridItem(.adaptive(minimum: 108), spacing: 4, alignment: .top)]
 
     var body: some View {
@@ -34,7 +42,26 @@ struct SessionDetailView: View {
         }
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if mode == .images && !records.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? "Done" : "Select") {
+                        endOrStartSelecting()
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting && mode == .images {
+                selectionBar
+            }
+        }
         .task { await load() }
+        .onChange(of: mode) { _, _ in
+            isSelecting = false
+            selection.removeAll()
+            notice = nil
+        }
         .navigationDestination(item: $selectedPage) { page in
             if let database {
                 PageDetailView(page: page, database: database)
@@ -48,6 +75,9 @@ struct SessionDetailView: View {
         .sheet(item: $browserTarget) { target in
             SafariView(url: target.url)
                 .ignoresSafeArea()
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
     }
 
@@ -112,9 +142,18 @@ struct SessionDetailView: View {
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(records) { record in
                     Button {
-                        selected = record
+                        if isSelecting {
+                            toggleSelection(record.id)
+                        } else {
+                            selected = record
+                        }
                     } label: {
                         GalleryThumb(record: record)
+                            .overlay(alignment: .topTrailing) {
+                                if isSelecting {
+                                    selectionBadge(isOn: selection.contains(record.id))
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                 }
@@ -141,6 +180,107 @@ struct SessionDetailView: View {
         }
     }
 
+    private var selectionBar: some View {
+        VStack(spacing: 8) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            HStack(spacing: 12) {
+                Button(allSelected ? "Clear" : "Select All") {
+                    if allSelected {
+                        selection.removeAll()
+                    } else {
+                        selection = Set(records.map { $0.id })
+                    }
+                    notice = nil
+                }
+                .buttonStyle(.bordered)
+                .disabled(isWorking)
+
+                Spacer(minLength: 4)
+
+                Text("\(selection.count) selected")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+
+                Spacer(minLength: 4)
+
+                if isWorking {
+                    ProgressView()
+                } else {
+                    Button {
+                        saveSelected()
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Save to Photos")
+
+                    Button {
+                        shareSelected()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Share")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func selectionBadge(isOn: Bool) -> some View {
+        ZStack {
+            if isOn {
+                Circle()
+                    .fill(Color.accentColor)
+                    .frame(width: 24, height: 24)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+            } else {
+                Circle()
+                    .strokeBorder(Color.white, lineWidth: 2)
+                    .background(Circle().fill(Color.black.opacity(0.2)))
+                    .frame(width: 22, height: 22)
+            }
+        }
+        .padding(6)
+    }
+
+    private var allSelected: Bool {
+        !records.isEmpty && selection.count == records.count
+    }
+
+    private var orderedSelectionIDs: [Int64] {
+        records.filter { selection.contains($0.id) }.map { $0.id }
+    }
+
+    private func endOrStartSelecting() {
+        isSelecting.toggle()
+        if !isSelecting {
+            selection.removeAll()
+            notice = nil
+        }
+    }
+
+    private func toggleSelection(_ id: Int64) {
+        if selection.contains(id) {
+            selection.remove(id)
+        } else {
+            selection.insert(id)
+        }
+        notice = nil
+    }
+
     private func open(_ page: PageRecord) {
         guard let url = URL(string: page.url) else { return }
         if page.imageCount > 0 {
@@ -148,6 +288,100 @@ struct SessionDetailView: View {
         } else {
             browserTarget = BrowserTarget(url: url)
         }
+    }
+
+    // MARK: - Export
+
+    private func saveSelected() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = orderedSelectionIDs
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            let status = await requestAddPermission()
+            guard status == .authorized || status == .limited else {
+                isWorking = false
+                notice = "Photos access is off. Allow it in Settings to save images."
+                return
+            }
+            var payloads: [Data] = []
+            for id in ids {
+                if let data = await database.imageData(id: id) {
+                    payloads.append(data)
+                }
+            }
+            guard !payloads.isEmpty else {
+                isWorking = false
+                notice = "Could not load the selected images."
+                return
+            }
+            do {
+                try await performPhotoLibraryChanges {
+                    for data in payloads {
+                        let request = PHAssetCreationRequest.forAsset()
+                        request.addResource(with: .photo, data: data, options: nil)
+                    }
+                }
+                notice = "Saved \(payloads.count) \(payloads.count == 1 ? "image" : "images") to Photos"
+            } catch {
+                notice = "Could not save: \(error.localizedDescription)"
+            }
+            isWorking = false
+        }
+    }
+
+    private func shareSelected() {
+        guard let database, !selection.isEmpty, !isWorking else { return }
+        let ids = orderedSelectionIDs
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("share-\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var urls: [URL] = []
+            for (index, id) in ids.enumerated() {
+                if let data = await database.imageData(id: id) {
+                    let fileURL = folder.appendingPathComponent("image-\(index + 1).\(SessionDetailView.fileExtension(for: data))")
+                    if (try? data.write(to: fileURL)) != nil {
+                        urls.append(fileURL)
+                    }
+                }
+            }
+            isWorking = false
+            if urls.isEmpty {
+                notice = "Could not prepare the selected images to share."
+            } else {
+                sharePayload = SharePayload(urls: urls)
+            }
+        }
+    }
+
+    private func requestAddPermission() async -> PHAuthorizationStatus {
+        await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    private func performPhotoLibraryChanges(_ block: @escaping () -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges(block) { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 1, userInfo: [NSLocalizedDescriptionKey: "The photo library refused the images."])
+                    continuation.resume(throwing: failure)
+                }
+            }
+        }
+    }
+
+    private static func fileExtension(for data: Data) -> String {
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if data.starts(with: Array("GIF8".utf8)) { return "gif" }
+        if data.starts(with: [0x52, 0x49, 0x46, 0x46]) { return "webp" }
+        return "jpg"
     }
 
     private func load() async {
@@ -161,6 +395,21 @@ struct SessionDetailView: View {
         }
         isLoading = false
     }
+}
+
+struct SharePayload: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 struct PageRow: View {
