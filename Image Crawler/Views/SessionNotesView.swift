@@ -16,11 +16,19 @@ struct SessionNoteEntry: Identifiable {
     var id: String { summary.id }
 }
 
+enum SessionNotesSort: String, CaseIterable, Identifiable {
+    case newest = "Newest first"
+    case name = "Name A–Z"
+
+    var id: String { rawValue }
+}
+
 struct SessionNotesView: View {
     @Environment(\.appAccentColor) private var accent
     @State private var entries: [SessionNoteEntry] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var sort: SessionNotesSort = .newest
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
 
@@ -29,10 +37,21 @@ struct SessionNotesView: View {
     }
 
     private var filteredEntries: [SessionNoteEntry] {
-        guard !query.isEmpty else { return entries }
-        return entries.filter { entry in
-            entry.summary.name.lowercased().contains(query)
-                || entry.note.lowercased().contains(query)
+        let matched: [SessionNoteEntry]
+        if query.isEmpty {
+            matched = entries
+        } else {
+            matched = entries.filter { entry in
+                entry.summary.name.lowercased().contains(query)
+                    || entry.note.lowercased().contains(query)
+            }
+        }
+        guard sort == .name else { return matched }
+        return matched.sorted { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned && !rhs.pinned }
+            let cmp = lhs.summary.name.localizedCaseInsensitiveCompare(rhs.summary.name)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return lhs.summary.createdAt > rhs.summary.createdAt
         }
     }
 
@@ -91,6 +110,18 @@ struct SessionNotesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(SessionNotesSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort notes")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareNotes()
