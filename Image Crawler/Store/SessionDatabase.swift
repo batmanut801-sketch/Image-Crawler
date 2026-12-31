@@ -328,6 +328,11 @@ actor SessionDatabase {
         return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int64(statement, 0)) : 0
     }
 
+    /// How much storage the images in this session's recently deleted list take up.
+    func deletedStorageBytes() -> Int {
+        scalar("SELECT COALESCE(SUM(byte_size), 0) FROM deleted_images;")
+    }
+
     func setFavourite(ids: [Int64], value: Bool) {
         guard let handle, !ids.isEmpty else { return }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")

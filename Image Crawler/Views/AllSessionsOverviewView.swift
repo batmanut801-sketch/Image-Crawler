@@ -21,6 +21,7 @@ struct AllSessionsOverview {
     let totalTags: Int
     let blockedHostCount: Int
     let totalDeleted: Int
+    let totalDeletedBytes: Int
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
@@ -328,7 +329,7 @@ struct AllSessionsOverviewView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 8)
-                        Text("\(overview.totalDeleted)")
+                        Text("\(overview.totalDeleted) · \(byteText(overview.totalDeletedBytes))")
                             .font(.subheadline.weight(.semibold))
                             .monospacedDigit()
                         Image(systemName: "chevron.right")
@@ -826,6 +827,7 @@ struct AllSessionsOverviewView: View {
         var notedSessions = 0
         var tags = Set<String>()
         var totalDeleted = 0
+        var totalDeletedBytes = 0
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -838,9 +840,11 @@ struct AllSessionsOverviewView: View {
             let sessionTags = await database.allTags()
             let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let sessionDeleted = await database.deletedCount()
+            let sessionDeletedBytes = await database.deletedStorageBytes()
             await database.close()
             tags.formUnion(sessionTags)
             totalDeleted += sessionDeleted
+            totalDeletedBytes += sessionDeletedBytes
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
@@ -900,6 +904,7 @@ struct AllSessionsOverviewView: View {
             totalTags: tags.count,
             blockedHostCount: blockedHostCount,
             totalDeleted: totalDeleted,
+            totalDeletedBytes: totalDeletedBytes,
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
