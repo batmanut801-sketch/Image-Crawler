@@ -66,6 +66,23 @@ struct NewCrawlView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .lineLimit(1...6)
+                let blockedHosts = blockedStartHosts
+                if !blockedHosts.isEmpty {
+                    ForEach(blockedHosts, id: \.self) { host in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                            Text("\(host) is blocked, so its images will be skipped.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            Button("Unblock") { unblock(host) }
+                                .font(.footnote.weight(.semibold))
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
                 if !recentStore.addresses.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -185,6 +202,34 @@ struct NewCrawlView: View {
     private var selectedPresetName: String? {
         guard let selectedPresetID else { return nil }
         return presetStore.presets.first { $0.id == selectedPresetID }?.name
+    }
+
+    private var blockedStartHosts: [String] {
+        let entries = settingsStore.settings.skipHosts
+        guard !entries.isEmpty else { return [] }
+        var hosts: [String] = []
+        for line in urlText.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed
+            guard let url = URL(string: candidate), let host = url.host?.lowercased(), !host.isEmpty else { continue }
+            hosts.append(host)
+        }
+        guard !hosts.isEmpty else { return [] }
+        var matches: [String] = []
+        for entry in entries {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            guard !blocked.isEmpty else { continue }
+            if hosts.contains(where: { $0 == blocked || $0.hasSuffix("." + blocked) }), !matches.contains(entry) {
+                matches.append(entry)
+            }
+        }
+        return matches
+    }
+
+    private func unblock(_ entry: String) {
+        let remaining = CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { $0 != entry }
+        settingsStore.settings.skipHostsText = remaining.joined(separator: ", ")
     }
 
     private func applyRecent(_ address: String) {
