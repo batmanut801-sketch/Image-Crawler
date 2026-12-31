@@ -28,6 +28,7 @@ struct AllSessionsOverview {
     let weekNewestName: String?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
+    let deletedCounts: [String: Int]
     let hostCounts: [SessionStats.HostCount]
     let hostStorageBytes: [String: Int]
     let hostSessionCounts: [String: Int]
@@ -37,6 +38,7 @@ enum SessionRanking: String, CaseIterable, Identifiable {
     case images = "Most images"
     case storage = "Largest storage"
     case favourites = "Most favourites"
+    case deleted = "Most deleted"
     case name = "Name A–Z"
 
     var id: String { rawValue }
@@ -46,11 +48,12 @@ enum SessionRanking: String, CaseIterable, Identifiable {
         case .images: return "Sessions by images"
         case .storage: return "Sessions by storage"
         case .favourites: return "Sessions by favourites"
+        case .deleted: return "Sessions by deleted"
         case .name: return "Sessions by name"
         }
     }
 
-    func sorted(_ sessions: [SessionSummary], favourites: [String: Int] = [:]) -> [SessionSummary] {
+    func sorted(_ sessions: [SessionSummary], favourites: [String: Int] = [:], deleted: [String: Int] = [:]) -> [SessionSummary] {
         switch self {
         case .images:
             return sessions.sorted {
@@ -68,6 +71,14 @@ enum SessionRanking: String, CaseIterable, Identifiable {
             return sessions.sorted { lhs, rhs in
                 let left = favourites[lhs.id] ?? 0
                 let right = favourites[rhs.id] ?? 0
+                if left != right { return left > right }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
+            }
+        case .deleted:
+            return sessions.sorted { lhs, rhs in
+                let left = deleted[lhs.id] ?? 0
+                let right = deleted[rhs.id] ?? 0
                 if left != right { return left > right }
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.createdAt > rhs.createdAt
@@ -240,7 +251,7 @@ struct AllSessionsOverviewView: View {
         }
         lines.append("")
         lines.append("Sessions ranked by \(sort.rawValue.lowercased())")
-        let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts)
+        let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts, deleted: overview.deletedCounts)
         if ranked.isEmpty {
             lines.append("No sessions saved yet.")
         } else {
@@ -475,7 +486,7 @@ struct AllSessionsOverviewView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let matching = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts).filter { matchesFilter($0) }
+                let matching = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts, deleted: overview.deletedCounts).filter { matchesFilter($0) }
                 if matching.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("No session name matches “\(trimmedFilter)”.")
@@ -488,13 +499,13 @@ struct AllSessionsOverviewView: View {
                         .controlSize(.small)
                     }
                 } else {
-                    let maxValue = matching.map { barValue(for: $0, starred: overview.favouriteCounts[$0.id] ?? 0) }.max() ?? 1
+                    let maxValue = matching.map { barValue(for: $0, starred: overview.favouriteCounts[$0.id] ?? 0, deleted: overview.deletedCounts[$0.id] ?? 0) }.max() ?? 1
                     ForEach(matching) { summary in
                         NavigationLink(value: summary) {
                             HStack(spacing: 8) {
                                 HostBarRow(
                                     host: summary.name,
-                                    count: barValue(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0),
+                                    count: barValue(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0, deleted: overview.deletedCounts[summary.id] ?? 0),
                                     maxCount: max(maxValue, 1),
                                     valueText: valueText(for: summary, starred: overview.favouriteCounts[summary.id] ?? 0)
                                 )
@@ -550,12 +561,14 @@ struct AllSessionsOverviewView: View {
         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func barValue(for summary: SessionSummary, starred: Int) -> Int {
+    private func barValue(for summary: SessionSummary, starred: Int, deleted: Int) -> Int {
         switch sort {
         case .storage:
             return summary.storageBytes
         case .favourites:
             return starred
+        case .deleted:
+            return deleted
         case .images, .name:
             return summary.imageCount
         }
@@ -566,7 +579,7 @@ struct AllSessionsOverviewView: View {
         switch sort {
         case .storage:
             base = byteText(summary.storageBytes)
-        case .images, .favourites, .name:
+        case .images, .favourites, .deleted, .name:
             base = "\(summary.imageCount)"
         }
         return "\(base) · ★ \(starred)"
@@ -916,6 +929,7 @@ struct AllSessionsOverviewView: View {
         var hostBytes: [String: Int] = [:]
         var hostSessions: [String: Int] = [:]
         var favourites: [String: Int] = [:]
+        var deletedCounts: [String: Int] = [:]
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
         var hashCopies: [String: Int] = [:]
@@ -941,6 +955,7 @@ struct AllSessionsOverviewView: View {
             let sessionDeletedBytes = await database.deletedStorageBytes()
             await database.close()
             tags.formUnion(sessionTags)
+            deletedCounts[summary.id] = sessionDeleted
             totalDeleted += sessionDeleted
             totalDeletedBytes += sessionDeletedBytes
             if sessionDeleted > 0 {
@@ -1012,6 +1027,7 @@ struct AllSessionsOverviewView: View {
             weekNewestName: weekNewest,
             rankedSessions: ranked,
             favouriteCounts: favourites,
+            deletedCounts: deletedCounts,
             hostCounts: sortedHosts,
             hostStorageBytes: hostBytes,
             hostSessionCounts: hostSessions
