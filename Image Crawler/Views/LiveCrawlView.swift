@@ -27,7 +27,7 @@ struct LiveCrawlView: View {
             bottomBar
         }
         .sheet(item: $run.selectedImage) { record in
-            ImageViewer(record: record, database: run.database)
+            ImageViewer(records: run.images, initialID: record.id, database: run.database)
         }
     }
 

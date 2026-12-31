@@ -69,7 +69,7 @@ struct SessionDetailView: View {
         }
         .sheet(item: $selected) { record in
             if let database {
-                ImageViewer(record: record, database: database)
+                ImageViewer(records: records, initialID: record.id, database: database)
             }
         }
         .sheet(item: $browserTarget) { target in

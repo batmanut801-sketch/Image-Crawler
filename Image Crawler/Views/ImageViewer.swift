@@ -2,121 +2,270 @@
 //  ImageViewer.swift
 //  Image Crawler
 //
+//  Full-screen pager over a session's images. Swipe between images, pinch to
+//  zoom the current one, and keep Save and Share in the bottom bar.
+//
 
 import SwiftUI
+import UIKit
 
 struct ImageViewer: View {
-    let record: ImageRecord
+    let records: [ImageRecord]
+    private let initialID: Int64
     let database: SessionDatabase
 
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
-    @State private var isLoading = true
-    @State private var shareURL: URL?
+
+    @State private var currentID: Int64?
+    @State private var images: [Int64: UIImage] = [:]
+    @State private var shareFiles: [Int64: URL] = [:]
+    @State private var failed = Set<Int64>()
+    @State private var zoomedID: Int64?
     @State private var savedNotice = false
+
+    init(records: [ImageRecord], initialID: Int64, database: SessionDatabase) {
+        self.records = records
+        self.initialID = initialID
+        self.database = database
+        _currentID = State(initialValue: initialID)
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(.vertical, 72)
-            } else if isLoading {
-                ProgressView()
-                    .tint(.white)
-            } else {
-                Text("The image could not be loaded.")
-                    .foregroundStyle(.white)
+            GeometryReader { proxy in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(records) { record in
+                            page(for: record, size: proxy.size)
+                                .id(record.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $currentID)
+                .scrollIndicators(.hidden)
+                .scrollDisabled(zoomedID != nil)
             }
+            .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.largeTitle)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.white)
-            }
-            .padding(16)
-            .accessibilityLabel("Close")
+            closeButton
         }
         .overlay(alignment: .bottom) {
             bottomBar
         }
-        .task { await load() }
+        .onChange(of: currentID) { _, _ in
+            savedNotice = false
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.largeTitle)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.white)
+        }
+        .padding(16)
+        .accessibilityLabel("Close")
+    }
+
+    @ViewBuilder
+    private func page(for record: ImageRecord, size: CGSize) -> some View {
+        Group {
+            if let image = images[record.id] {
+                ZoomableImage(image: image, containerSize: size, isZoomed: zoomBinding(for: record.id))
+            } else if failed.contains(record.id) {
+                VStack(spacing: 8) {
+                    Image(systemName: "photo")
+                        .font(.largeTitle)
+                    Text("The image could not be loaded.")
+                }
+                .foregroundStyle(.white)
+            } else {
+                ProgressView()
+                    .tint(.white)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .task(id: record.id) {
+            await loadImage(for: record.id)
+        }
     }
 
     private var bottomBar: some View {
         VStack(spacing: 10) {
-            Text(record.url)
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.75))
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
+            if let record = currentRecord {
+                Text(record.url)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
 
-            HStack(spacing: 12) {
-                Button {
-                    saveToPhotos()
-                } label: {
-                    Label(savedNotice ? "Saved" : "Save", systemImage: savedNotice ? "checkmark" : "square.and.arrow.down")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-                .disabled(image == nil)
-
-                if let shareURL {
-                    ShareLink(item: shareURL) {
-                        Label("Share", systemImage: "square.and.arrow.up")
+                HStack(spacing: 12) {
+                    Button {
+                        saveToPhotos()
+                    } label: {
+                        Label(savedNotice ? "Saved" : "Save", systemImage: savedNotice ? "checkmark" : "square.and.arrow.down")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .tint(.white)
-                }
-            }
-            .padding(.horizontal, 16)
+                    .disabled(images[record.id] == nil)
 
-            Text("\(record.width) × \(record.height) · \(byteText)")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.75))
+                    if let shareURL = shareFiles[record.id] {
+                        ShareLink(item: shareURL) {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    }
+                }
+                .padding(.horizontal, 16)
+
+                Text("\(positionText(for: record)) · \(record.width) × \(record.height) · \(byteText(for: record))")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.75))
+            }
         }
         .padding(.top, 16)
         .padding(.bottom, 12)
         .background(Color.black.opacity(0.55))
     }
 
-    private var byteText: String {
+    private var currentRecord: ImageRecord? {
+        let id = currentID ?? initialID
+        return records.first { $0.id == id } ?? records.first
+    }
+
+    private func positionText(for record: ImageRecord) -> String {
+        guard let index = records.firstIndex(where: { $0.id == record.id }) else { return "" }
+        return "\(index + 1) of \(records.count)"
+    }
+
+    private func byteText(for record: ImageRecord) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file)
     }
 
+    private func zoomBinding(for id: Int64) -> Binding<Bool> {
+        Binding(
+            get: { zoomedID == id },
+            set: { isOn in
+                if isOn {
+                    zoomedID = id
+                } else if zoomedID == id {
+                    zoomedID = nil
+                }
+            }
+        )
+    }
+
+    private func loadImage(for id: Int64) async {
+        if images[id] != nil || failed.contains(id) { return }
+        guard let data = await database.imageData(id: id) else {
+            failed.insert(id)
+            return
+        }
+        guard let decoded = UIImage(data: data) else {
+            failed.insert(id)
+            return
+        }
+        images[id] = decoded
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-\(id).\(ImageViewer.fileExtension(for: data))")
+        if (try? data.write(to: fileURL)) != nil {
+            shareFiles[id] = fileURL
+        }
+    }
+
     private func saveToPhotos() {
-        guard let image else { return }
+        guard let record = currentRecord, let image = images[record.id] else { return }
         UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
         savedNotice = true
     }
 
-    private func load() async {
-        guard let data = await database.imageData(id: record.id) else {
-            isLoading = false
-            return
-        }
-        image = UIImage(data: data)
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-\(record.id).\(fileExtension(for: data))")
-        if (try? data.write(to: fileURL)) != nil {
-            shareURL = fileURL
-        }
-        isLoading = false
-    }
-
-    private func fileExtension(for data: Data) -> String {
+    private static func fileExtension(for data: Data) -> String {
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
         if data.starts(with: Array("GIF8".utf8)) { return "gif" }
         if data.starts(with: [0x52, 0x49, 0x46, 0x46]) { return "webp" }
         return "jpg"
+    }
+}
+
+/// One page of the pager: a fitted image that can be pinched and, once zoomed,
+/// dragged around within the page.
+struct ZoomableImage: View {
+    let image: UIImage
+    let containerSize: CGSize
+    @Binding var isZoomed: Bool
+
+    @State private var scale: CGFloat = 1
+    @State private var baseScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var baseOffset: CGSize = .zero
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .scaleEffect(scale)
+            .offset(offset)
+            .frame(width: containerSize.width, height: containerSize.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(magnifyGesture)
+            .gesture(dragGesture, including: scale > 1 ? .gesture : .none)
+    }
+
+    private var magnifyGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let proposed = baseScale * value.magnification
+                let clamped = min(max(proposed, 1), 6)
+                scale = clamped
+                if clamped <= 1 {
+                    offset = .zero
+                }
+                isZoomed = clamped > 1.01
+            }
+            .onEnded { _ in
+                if scale <= 1.01 {
+                    scale = 1
+                    baseScale = 1
+                    offset = .zero
+                    baseOffset = .zero
+                    isZoomed = false
+                } else {
+                    clampOffset()
+                    baseScale = scale
+                    baseOffset = offset
+                    isZoomed = true
+                }
+            }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                offset = CGSize(width: baseOffset.width + value.translation.width,
+                                height: baseOffset.height + value.translation.height)
+                clampOffset()
+            }
+            .onEnded { _ in
+                baseOffset = offset
+            }
+    }
+
+    private func clampOffset() {
+        let maxX = max(0, (containerSize.width * (scale - 1)) / 2)
+        let maxY = max(0, (containerSize.height * (scale - 1)) / 2)
+        offset = CGSize(width: min(max(offset.width, -maxX), maxX),
+                        height: min(max(offset.height, -maxY), maxY))
     }
 }
