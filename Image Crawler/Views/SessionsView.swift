@@ -28,6 +28,9 @@ struct SessionsView: View {
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
     @State private var searchText = ""
+    @State private var compareBase: SessionSummary?
+    @State private var pendingComparison: SessionComparison?
+    @State private var comparison: SessionComparison?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -124,6 +127,13 @@ struct SessionsView: View {
                             } label: {
                                 Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
                             }
+                            if sessions.count > 1 {
+                                Button {
+                                    compareBase = session
+                                } label: {
+                                    Label("Compare with…", systemImage: "rectangle.split.2x1")
+                                }
+                            }
                         }
                     }
                 }
@@ -196,6 +206,20 @@ struct SessionsView: View {
         }
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)
+        }
+        .navigationDestination(item: $comparison) { pair in
+            SessionCompareView(first: pair.first, second: pair.second)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingComparison {
+                pendingComparison = nil
+                comparison = pending
+            }
+        }) { base in
+            CompareSessionPicker(base: base, sessions: sessions) { other in
+                pendingComparison = SessionComparison(first: base, second: other)
+                compareBase = nil
+            }
         }
         .sheet(isPresented: $showingNewCrawl, onDismiss: {
             Task { await reload() }
