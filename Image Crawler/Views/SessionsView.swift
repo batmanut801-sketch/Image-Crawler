@@ -327,6 +327,19 @@ struct SessionsView: View {
         }
     }
 
+    private var selectedSessions: [SessionSummary] {
+        sessions.filter { selection.contains($0.id) }
+    }
+
+    private var selectionTotalsText: String {
+        let chosen = selectedSessions
+        let images = chosen.reduce(0) { $0 + $1.imageCount }
+        let bytes = chosen.reduce(0) { $0 + $1.storageBytes }
+        let imageText = "\(images) \(images == 1 ? "image" : "images")"
+        let sizeText = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(imageText) · \(sizeText)"
+    }
+
     private var editBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
@@ -341,10 +354,20 @@ struct SessionsView: View {
 
                 Spacer(minLength: 4)
 
-                Text("\(selection.count) selected")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(selection.count) selected")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if !selection.isEmpty {
+                        Text(selectionTotalsText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
             }
 
             HStack(spacing: 12) {
