@@ -12,6 +12,7 @@ struct SessionOverviewView: View {
     var onOpenTag: ((String) -> Void)? = nil
 
     @Environment(\.appAccentColor) private var accent
+    @EnvironmentObject private var settingsStore: SettingsStore
 
     @State private var stats: SessionStats?
     @State private var topPages: [PageRecord] = []
@@ -376,11 +377,17 @@ struct SessionOverviewView: View {
             } else {
                 let maxCount = stats.topHosts.map { $0.imageCount }.max() ?? 1
                 ForEach(stats.topHosts) { entry in
+                    let blocked = isBlocked(entry.host)
                     NavigationLink {
                         SessionHostsView(summary: summary, database: database)
                     } label: {
                         HStack(spacing: 8) {
-                            HostBarRow(host: entry.host, count: entry.imageCount, maxCount: maxCount)
+                            HostBarRow(
+                                host: entry.host,
+                                count: entry.imageCount,
+                                maxCount: maxCount,
+                                isBlocked: blocked
+                            )
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
@@ -388,9 +395,21 @@ struct SessionOverviewView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
                 }
             }
         }
+    }
+
+    private func isBlocked(_ host: String) -> Bool {
+        let name = host.lowercased()
+        for entry in settingsStore.settings.skipHosts {
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            if !blocked.isEmpty && (name == blocked || name.hasSuffix("." + blocked)) {
+                return true
+            }
+        }
+        return false
     }
 
     private var topPagesCard: some View {
