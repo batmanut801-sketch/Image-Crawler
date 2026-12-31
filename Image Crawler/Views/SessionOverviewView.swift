@@ -16,6 +16,7 @@ struct SessionOverviewView: View {
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var note = ""
+    @State private var durationText: String?
 
     var body: some View {
         ZStack {
@@ -161,6 +162,21 @@ struct SessionOverviewView: View {
                 Text("\(stats.duplicatesSkipped)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+            }
+            if let durationText {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Duration")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text(durationText)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
             }
         }
         .padding(16)
@@ -341,7 +357,28 @@ struct SessionOverviewView: View {
                 .prefix(5)
         )
         note = (await database.meta("note")) ?? ""
+        let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
+        let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
+        if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
+            durationText = SessionOverviewView.formatDuration(finishedSeconds - createdSeconds)
+        } else {
+            durationText = nil
+        }
         isLoading = false
+    }
+
+    private static func formatDuration(_ seconds: Double) -> String {
+        guard seconds > 0 else { return "0s" }
+        let total = Int(seconds.rounded())
+        guard total > 0 else { return "< 1s" }
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        var parts: [String] = []
+        if hours > 0 { parts.append("\(hours)h") }
+        if minutes > 0 { parts.append("\(minutes)m") }
+        parts.append("\(secs)s")
+        return parts.joined(separator: " ")
     }
 }
 
