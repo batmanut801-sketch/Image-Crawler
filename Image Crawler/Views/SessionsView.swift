@@ -13,6 +13,7 @@ struct SessionsView: View {
         case name = "Name A–Z"
         case mostImages = "Most images"
         case mostStarred = "Most starred"
+        case mostDeleted = "Most deleted"
         case largestStorage = "Largest storage"
 
         var id: String { rawValue }
@@ -107,6 +108,12 @@ struct SessionsView: View {
         case .mostStarred:
             ordered = sessions.sorted { lhs, rhs in
                 if lhs.favouriteCount != rhs.favouriteCount { return lhs.favouriteCount > rhs.favouriteCount }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
+            }
+        case .mostDeleted:
+            ordered = sessions.sorted { lhs, rhs in
+                if lhs.deletedCount != rhs.deletedCount { return lhs.deletedCount > rhs.deletedCount }
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.createdAt > rhs.createdAt
             }
