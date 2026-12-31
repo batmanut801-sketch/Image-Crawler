@@ -44,6 +44,39 @@ enum ImageDecoding {
         return .other
     }
 
+    /// Builds an animated UIImage from a GIF with several frames, honouring each
+    /// frame's delay. Returns nil for anything else (or when decoding fails), so
+    /// callers can fall back to the still image.
+    static func animatedImage(from data: Data) -> UIImage? {
+        guard format(of: data) == .gif else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let frameCount = CGImageSourceGetCount(source)
+        guard frameCount > 1 else { return nil }
+        var frames: [UIImage] = []
+        var duration: TimeInterval = 0
+        for index in 0..<frameCount {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, index, nil) else { continue }
+            frames.append(UIImage(cgImage: cgImage, scale: 1, orientation: .up))
+            duration += frameDelay(from: source, index: index)
+        }
+        guard frames.count > 1, duration > 0 else { return nil }
+        return UIImage.animatedImage(with: frames, duration: duration)
+    }
+
+    private static func frameDelay(from source: CGImageSource, index: Int) -> TimeInterval {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+              let gif = properties[kCGImagePropertyGIFDictionary] as? [CFString: Any] else {
+            return 0.1
+        }
+        if let unclamped = gif[kCGImagePropertyGIFUnclampedDelayTime] as? NSNumber, unclamped.doubleValue > 0 {
+            return unclamped.doubleValue
+        }
+        if let clamped = gif[kCGImagePropertyGIFDelayTime] as? NSNumber, clamped.doubleValue > 0 {
+            return clamped.doubleValue
+        }
+        return 0.1
+    }
+
     static func inspect(data: Data) -> ImageInfo? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         guard CGImageSourceGetCount(source) > 0 else { return nil }

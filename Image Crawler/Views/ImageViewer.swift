@@ -18,6 +18,7 @@ struct ImageViewer: View {
 
     @State private var currentID: Int64?
     @State private var images: [Int64: UIImage] = [:]
+    @State private var animatedImages: [Int64: UIImage] = [:]
     @State private var shareFiles: [Int64: URL] = [:]
     @State private var failed = Set<Int64>()
     @State private var zoomedID: Int64?
@@ -135,7 +136,12 @@ struct ImageViewer: View {
     @ViewBuilder
     private func page(for record: ImageRecord, size: CGSize) -> some View {
         Group {
-            if let image = images[record.id] {
+            if let animated = animatedImages[record.id] {
+                AnimatedImageView(animatedImage: animated)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .contentShape(Rectangle())
+            } else if let image = images[record.id] {
                 ZoomableImage(image: image, containerSize: size, isZoomed: zoomBinding(for: record.id))
             } else if failed.contains(record.id) {
                 VStack(spacing: 8) {
@@ -276,11 +282,16 @@ struct ImageViewer: View {
             failed.insert(id)
             return
         }
-        guard let decoded = UIImage(data: data) else {
-            failed.insert(id)
-            return
+        if let animated = ImageDecoding.animatedImage(from: data) {
+            animatedImages[id] = animated
+            images[id] = animated
+        } else {
+            guard let decoded = UIImage(data: data) else {
+                failed.insert(id)
+                return
+            }
+            images[id] = decoded
         }
-        images[id] = decoded
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-\(id).\(ImageViewer.fileExtension(for: data))")
         if (try? data.write(to: fileURL)) != nil {
             shareFiles[id] = fileURL
@@ -310,6 +321,29 @@ struct ImageViewer: View {
         if data.starts(with: Array("GIF8".utf8)) { return "gif" }
         if data.starts(with: [0x52, 0x49, 0x46, 0x46]) { return "webp" }
         return "jpg"
+    }
+}
+
+/// Shows an animated UIImage (a multi-frame GIF) fitted to its frame and playing
+/// while the page is on screen.
+struct AnimatedImageView: UIViewRepresentable {
+    let animatedImage: UIImage
+
+    func makeUIView(context: Context) -> UIImageView {
+        let view = UIImageView()
+        view.contentMode = .scaleAspectFit
+        view.clipsToBounds = true
+        view.backgroundColor = .clear
+        view.image = animatedImage
+        view.startAnimating()
+        return view
+    }
+
+    func updateUIView(_ uiView: UIImageView, context: Context) {
+        if uiView.image !== animatedImage {
+            uiView.image = animatedImage
+            uiView.startAnimating()
+        }
     }
 }
 
