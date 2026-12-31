@@ -25,10 +25,18 @@ struct GlobalTagGroup: Identifiable {
     }
 }
 
+enum AllTagsSort: String, CaseIterable, Identifiable {
+    case mostImages = "Most images"
+    case name = "Name A–Z"
+
+    var id: String { rawValue }
+}
+
 struct AllTagsView: View {
     @State private var groups: [GlobalTagGroup] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var sort: AllTagsSort = .mostImages
     @State private var sharePayload: SharePayload?
 
     private var query: String {
@@ -36,8 +44,23 @@ struct AllTagsView: View {
     }
 
     private var filteredGroups: [GlobalTagGroup] {
-        guard !query.isEmpty else { return groups }
-        return groups.filter { $0.tag.lowercased().contains(query) }
+        let matched: [GlobalTagGroup]
+        if query.isEmpty {
+            matched = groups
+        } else {
+            matched = groups.filter { $0.tag.lowercased().contains(query) }
+        }
+        switch sort {
+        case .mostImages:
+            return matched.sorted { lhs, rhs in
+                if lhs.totalImages != rhs.totalImages { return lhs.totalImages > rhs.totalImages }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        case .name:
+            return matched.sorted { lhs, rhs in
+                lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        }
     }
 
     var body: some View {
@@ -84,6 +107,18 @@ struct AllTagsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(AllTagsSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort tags")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareTags()
