@@ -26,6 +26,7 @@ struct SessionOverviewView: View {
     @State private var copiedNotice: String?
     @State private var note = ""
     @State private var durationText: String?
+    @State private var blockedOnlyHosts = false
 
     var body: some View {
         ZStack {
@@ -375,46 +376,70 @@ struct SessionOverviewView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                let maxCount = stats.topHosts.map { $0.imageCount }.max() ?? 1
-                ForEach(stats.topHosts) { entry in
-                    let blocked = isBlocked(entry.host)
-                    NavigationLink {
-                        SessionHostsView(summary: summary, database: database)
-                    } label: {
-                        HStack(spacing: 8) {
-                            HostBarRow(
-                                host: entry.host,
-                                count: entry.imageCount,
-                                maxCount: maxCount,
-                                isBlocked: blocked,
-                                showsBlockedCaption: true
-                            )
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                blockedHostsToggle
+                let rows = stats.topHosts.filter { !blockedOnlyHosts || isBlocked($0.host) }
+                if rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("No blocked host in the top hosts.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Button("Clear") {
+                            blockedOnlyHosts = false
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
-                    .contextMenu {
-                        if blocked {
-                            Button {
-                                unblockHost(entry.host)
-                            } label: {
-                                Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                } else {
+                    let maxCount = rows.map { $0.imageCount }.max() ?? 1
+                    ForEach(rows) { entry in
+                        let blocked = isBlocked(entry.host)
+                        NavigationLink {
+                            SessionHostsView(summary: summary, database: database)
+                        } label: {
+                            HStack(spacing: 8) {
+                                HostBarRow(
+                                    host: entry.host,
+                                    count: entry.imageCount,
+                                    maxCount: maxCount,
+                                    isBlocked: blocked,
+                                    showsBlockedCaption: true
+                                )
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
-                        } else {
-                            Button {
-                                blockHost(entry.host)
-                            } label: {
-                                Label("Block host", systemImage: "hand.raised.fill")
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(entry.host)\(blocked ? ", Blocked" : "")")
+                        .contextMenu {
+                            if blocked {
+                                Button {
+                                    unblockHost(entry.host)
+                                } label: {
+                                    Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                                }
+                            } else {
+                                Button {
+                                    blockHost(entry.host)
+                                } label: {
+                                    Label("Block host", systemImage: "hand.raised.fill")
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    private var blockedHostsToggle: some View {
+        Toggle(isOn: $blockedOnlyHosts) {
+            Label("Blocked only", systemImage: "shield")
+                .font(.subheadline)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
     }
 
     private func isBlocked(_ host: String) -> Bool {
