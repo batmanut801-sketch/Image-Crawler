@@ -50,6 +50,13 @@ struct FavouritesView: View {
         var id: String { host }
     }
 
+    private struct TagTarget: Identifiable {
+        let record: ImageRecord
+        let group: FavouriteGroup
+
+        var id: Int64 { record.id }
+    }
+
     @State private var groups: [FavouriteGroup] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
@@ -66,6 +73,8 @@ struct FavouritesView: View {
     @State private var isExportingArchive = false
     @State private var archiveError: String?
     @State private var copiedNotice: String?
+    @State private var tagTarget: TagTarget?
+    @State private var tagText = ""
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -202,6 +211,20 @@ struct FavouritesView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert("Tag image", isPresented: Binding(
+            get: { tagTarget != nil },
+            set: { isOn in
+                if !isOn { tagTarget = nil }
+            }
+        )) {
+            TextField("Comma separated labels", text: $tagText)
+            Button("Save") {
+                saveTags()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are stored with the image in its session. Leave empty to remove tags.")
         }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -425,6 +448,11 @@ struct FavouritesView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        Button {
+                            openTagPrompt(record, in: group)
+                        } label: {
+                            Label("Tag image", systemImage: "tag")
+                        }
                         Button(role: .destructive) {
                             Task { await unfavourite(record, in: group) }
                         } label: {
@@ -459,6 +487,30 @@ struct FavouritesView: View {
         }
         showNotice("Removed from favourites")
         await load()
+    }
+
+    private func openTagPrompt(_ record: ImageRecord, in group: FavouriteGroup) {
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            let existing = await database.tags(for: record.id)
+            await database.close()
+            tagText = existing.joined(separator: ", ")
+            tagTarget = TagTarget(record: record, group: group)
+        }
+    }
+
+    private func saveTags() {
+        guard let target = tagTarget else { return }
+        let tags = CrawlSettings.terms(from: tagText)
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: target.group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            await database.setTags(ids: [target.record.id], tags: tags)
+            await database.close()
+            showNotice(tags.isEmpty ? "Removed tags" : "Saved tags")
+            await load()
+        }
     }
 
     private func showNotice(_ message: String) {
