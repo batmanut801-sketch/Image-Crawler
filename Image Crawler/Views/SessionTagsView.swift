@@ -16,10 +16,18 @@ struct SessionTagCount: Identifiable {
 }
 
 struct SessionTagsView: View {
+    enum TagSort: String, CaseIterable, Identifiable {
+        case name = "Name A–Z"
+        case mostImages = "Most images"
+
+        var id: String { rawValue }
+    }
+
     let database: SessionDatabase
     let onChanged: () -> Void
 
     @State private var tags: [SessionTagCount] = []
+    @State private var sort: TagSort = .name
     @State private var isLoading = true
     @State private var isWorking = false
     @State private var renamingTag: SessionTagCount?
@@ -36,7 +44,7 @@ struct SessionTagsView: View {
                 emptyState
             } else {
                 List {
-                    ForEach(tags) { item in
+                    ForEach(sortedTags) { item in
                         row(item)
                     }
                 }
@@ -48,6 +56,18 @@ struct SessionTagsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !tags.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(TagSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort tags")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareTags()
@@ -84,6 +104,15 @@ struct SessionTagsView: View {
             }
         } message: { item in
             Text("“\(item.tag)” is removed from \(item.count) \(item.count == 1 ? "image" : "images").")
+        }
+    }
+
+    private var sortedTags: [SessionTagCount] {
+        switch sort {
+        case .name:
+            return tags.sorted { $0.tag.localizedCaseInsensitiveCompare($1.tag) == .orderedAscending }
+        case .mostImages:
+            return tags.sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
         }
     }
 
