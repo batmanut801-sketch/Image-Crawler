@@ -106,7 +106,8 @@ enum SessionStore {
                 coverThumb: cover,
                 pinned: pinned,
                 storageBytes: storage,
-                hasNote: !note.isEmpty
+                hasNote: !note.isEmpty,
+                noteText: note
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }

@@ -65,6 +65,7 @@ struct SessionSummary: Identifiable, Hashable {
     var pinned: Bool = false
     var storageBytes: Int = 0
     var hasNote: Bool = false
+    var noteText: String = ""
 
     var host: String {
         URL(string: startURL)?.host ?? startURL

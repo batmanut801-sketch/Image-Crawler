@@ -47,7 +47,9 @@ struct SessionsView: View {
         let ordered = sortedSessions
         let noted = notedOnly ? ordered.filter { $0.hasNote } : ordered
         guard !query.isEmpty else { return noted }
-        return noted.filter { $0.name.lowercased().contains(query) }
+        return noted.filter {
+            $0.name.lowercased().contains(query) || $0.noteText.lowercased().contains(query)
+        }
     }
 
     private var allSelected: Bool {
