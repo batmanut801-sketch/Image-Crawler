@@ -115,6 +115,7 @@ struct SessionDetailView: View {
     @State private var showingNotePrompt = false
     @State private var noteText = ""
     @State private var sessionNote = ""
+    @State private var showingRecentlyDeleted = false
     @State private var notice: String?
     @State private var sharePayload: SharePayload?
 
@@ -179,6 +180,11 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Note", systemImage: "note.text")
                         }
+                        Button {
+                            showingRecentlyDeleted = true
+                        } label: {
+                            Label("Recently deleted", systemImage: "trash")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -234,6 +240,13 @@ struct SessionDetailView: View {
         .navigationDestination(item: $comparePair) { pair in
             if let database {
                 CompareView(first: pair.first, second: pair.second, database: database)
+            }
+        }
+        .navigationDestination(isPresented: $showingRecentlyDeleted) {
+            if let database {
+                RecentlyDeletedView(database: database, onRestored: {
+                    Task { await reloadRecords() }
+                })
             }
         }
         .sheet(item: $selected, onDismiss: {

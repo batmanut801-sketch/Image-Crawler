@@ -84,6 +84,24 @@ actor SessionDatabase {
         try addColumnIfNeeded(handle, table: "images", column: "favourite", definition: "INTEGER NOT NULL DEFAULT 0")
         try run(handle, "CREATE TABLE IF NOT EXISTS image_tags(image_id INTEGER NOT NULL, tag TEXT NOT NULL, PRIMARY KEY(image_id, tag));")
         try run(handle, "CREATE INDEX IF NOT EXISTS idx_image_tags_tag ON image_tags(tag);")
+        try run(handle, """
+            CREATE TABLE IF NOT EXISTS deleted_images(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                url TEXT NOT NULL,
+                source_page TEXT,
+                mime TEXT,
+                byte_size INTEGER,
+                width INTEGER,
+                height INTEGER,
+                thumb BLOB,
+                hash TEXT,
+                favourite INTEGER NOT NULL DEFAULT 0,
+                created_at REAL,
+                deleted_at REAL,
+                data BLOB NOT NULL,
+                tags TEXT
+            );
+            """)
         try run(handle, "CREATE INDEX IF NOT EXISTS idx_images_hash ON images(hash);")
         try run(handle, """
             CREATE TABLE IF NOT EXISTS pages(
@@ -622,11 +640,16 @@ actor SessionDatabase {
         return result
     }
 
-    /// Removes the given images, both their metadata rows and their stored bytes.
+    /// Removes the given images, both their metadata rows and their stored bytes,
+    /// keeping a copy of each (metadata, bytes and tags) for restoring later.
     func deleteImages(ids: [Int64]) -> Int {
         guard let handle, !ids.isEmpty else { return 0 }
         let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
         var removed = 0
+
+        for id in ids {
+            SessionDatabase.archiveImage(id, handle: handle, tags: tags(for: id))
+        }
 
         var imageStatement: OpaquePointer?
         if sqlite3_prepare_v2(handle, "DELETE FROM images WHERE id IN (\(placeholders));", -1, &imageStatement, nil) == SQLITE_OK,
@@ -660,6 +683,168 @@ actor SessionDatabase {
             sqlite3_step(statement)
         }
         return removed
+    }
+
+    private static func archiveImage(_ id: Int64, handle: OpaquePointer, tags: [String]) {
+        var selectStatement: OpaquePointer?
+        let selectSQL = "SELECT i.url, IFNULL(i.source_page,''), IFNULL(i.mime,''), IFNULL(i.byte_size,0), IFNULL(i.width,0), IFNULL(i.height,0), i.thumb, i.hash, IFNULL(i.favourite,0), IFNULL(i.created_at,0), IFNULL(d.data, X'') FROM images i LEFT JOIN image_data d ON d.image_id = i.id WHERE i.id = ?;"
+        guard sqlite3_prepare_v2(handle, selectSQL, -1, &selectStatement, nil) == SQLITE_OK, let select = selectStatement else { return }
+        defer { sqlite3_finalize(select) }
+        sqlite3_bind_int64(select, 1, id)
+        guard sqlite3_step(select) == SQLITE_ROW else { return }
+        let url = columnText(select, 0) ?? ""
+        let sourcePage = columnText(select, 1) ?? ""
+        let mime = columnText(select, 2) ?? ""
+        let byteSize = sqlite3_column_int64(select, 3)
+        let width = sqlite3_column_int64(select, 4)
+        let height = sqlite3_column_int64(select, 5)
+        let thumb = columnBlob(select, 6)
+        let hash = columnText(select, 7)
+        let favourite = sqlite3_column_int64(select, 8)
+        let createdAt = sqlite3_column_double(select, 9)
+        let data = columnBlob(select, 10)
+        let tagsJSON = (try? JSONEncoder().encode(tags)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+
+        var insertStatement: OpaquePointer?
+        let insertSQL = "INSERT INTO deleted_images(url, source_page, mime, byte_size, width, height, thumb, hash, favourite, created_at, deleted_at, data, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?);"
+        guard sqlite3_prepare_v2(handle, insertSQL, -1, &insertStatement, nil) == SQLITE_OK, let insert = insertStatement else { return }
+        defer { sqlite3_finalize(insert) }
+        sqlite3_bind_text(insert, 1, url, -1, sqliteTransient)
+        sqlite3_bind_text(insert, 2, sourcePage, -1, sqliteTransient)
+        sqlite3_bind_text(insert, 3, mime, -1, sqliteTransient)
+        sqlite3_bind_int64(insert, 4, byteSize)
+        sqlite3_bind_int64(insert, 5, width)
+        sqlite3_bind_int64(insert, 6, height)
+        thumb.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(insert, 7, buffer.baseAddress, Int32(thumb.count), sqliteTransient)
+        }
+        if let hash {
+            sqlite3_bind_text(insert, 8, hash, -1, sqliteTransient)
+        } else {
+            sqlite3_bind_null(insert, 8)
+        }
+        sqlite3_bind_int64(insert, 9, favourite)
+        sqlite3_bind_double(insert, 10, createdAt)
+        sqlite3_bind_double(insert, 11, Date().timeIntervalSince1970)
+        data.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(insert, 12, buffer.baseAddress, Int32(data.count), sqliteTransient)
+        }
+        sqlite3_bind_text(insert, 13, tagsJSON, -1, sqliteTransient)
+        sqlite3_step(insert)
+    }
+
+    func deletedImages() -> [DeletedImageRecord] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, width, height, byte_size, thumb, deleted_at FROM deleted_images ORDER BY deleted_at DESC, id DESC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [DeletedImageRecord] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let width = Int(sqlite3_column_int64(statement, 2))
+            let height = Int(sqlite3_column_int64(statement, 3))
+            let byteSize = Int(sqlite3_column_int64(statement, 4))
+            let thumb = SessionDatabase.columnBlob(statement, 5)
+            let deletedAt = sqlite3_column_double(statement, 6)
+            result.append(DeletedImageRecord(id: id, url: url, width: width, height: height, byteSize: byteSize, thumbData: thumb, deletedAt: deletedAt))
+        }
+        return result
+    }
+
+    /// Puts a deleted image back into the gallery with its bytes, favourite flag and tags.
+    @discardableResult
+    func restoreDeletedImage(id: Int64) -> Bool {
+        guard let handle else { return false }
+        var selectStatement: OpaquePointer?
+        let sql = "SELECT url, source_page, mime, byte_size, width, height, thumb, hash, favourite, created_at, data, tags FROM deleted_images WHERE id = ?;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &selectStatement, nil) == SQLITE_OK, let select = selectStatement else { return false }
+        defer { sqlite3_finalize(select) }
+        sqlite3_bind_int64(select, 1, id)
+        guard sqlite3_step(select) == SQLITE_ROW else { return false }
+        let url = SessionDatabase.columnText(select, 0) ?? ""
+        let sourcePage = SessionDatabase.columnText(select, 1) ?? ""
+        let mime = SessionDatabase.columnText(select, 2) ?? ""
+        let byteSize = sqlite3_column_int64(select, 3)
+        let width = sqlite3_column_int64(select, 4)
+        let height = sqlite3_column_int64(select, 5)
+        let thumb = SessionDatabase.columnBlob(select, 6)
+        let hash = SessionDatabase.columnText(select, 7)
+        let favourite = sqlite3_column_int64(select, 8)
+        let createdAt = sqlite3_column_double(select, 9)
+        let data = SessionDatabase.columnBlob(select, 10)
+        let tagsJSON = SessionDatabase.columnText(select, 11) ?? "[]"
+
+        var restored = false
+        var insertStatement: OpaquePointer?
+        let insertSQL = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, thumb, hash, favourite, created_at) VALUES(?,?,?,?,?,?,?,?,?,?);"
+        if sqlite3_prepare_v2(handle, insertSQL, -1, &insertStatement, nil) == SQLITE_OK, let insert = insertStatement {
+            defer { sqlite3_finalize(insert) }
+            sqlite3_bind_text(insert, 1, url, -1, sqliteTransient)
+            sqlite3_bind_text(insert, 2, sourcePage, -1, sqliteTransient)
+            sqlite3_bind_text(insert, 3, mime, -1, sqliteTransient)
+            sqlite3_bind_int64(insert, 4, byteSize)
+            sqlite3_bind_int64(insert, 5, width)
+            sqlite3_bind_int64(insert, 6, height)
+            thumb.withUnsafeBytes { buffer in
+                _ = sqlite3_bind_blob(insert, 7, buffer.baseAddress, Int32(thumb.count), sqliteTransient)
+            }
+            if let hash {
+                sqlite3_bind_text(insert, 8, hash, -1, sqliteTransient)
+            } else {
+                sqlite3_bind_null(insert, 8)
+            }
+            sqlite3_bind_int64(insert, 9, favourite)
+            sqlite3_bind_double(insert, 10, createdAt)
+            if sqlite3_step(insert) == SQLITE_DONE, sqlite3_changes(handle) > 0 {
+                restored = true
+                let newID = sqlite3_last_insert_rowid(handle)
+
+                var dataStatement: OpaquePointer?
+                if sqlite3_prepare_v2(handle, "INSERT OR REPLACE INTO image_data(image_id, data) VALUES(?, ?);", -1, &dataStatement, nil) == SQLITE_OK, let dataStmt = dataStatement {
+                    defer { sqlite3_finalize(dataStmt) }
+                    sqlite3_bind_int64(dataStmt, 1, newID)
+                    data.withUnsafeBytes { buffer in
+                        _ = sqlite3_bind_blob(dataStmt, 2, buffer.baseAddress, Int32(data.count), sqliteTransient)
+                    }
+                    sqlite3_step(dataStmt)
+                }
+
+                if let tagData = tagsJSON.data(using: .utf8),
+                   let tags = try? JSONDecoder().decode([String].self, from: tagData),
+                   !tags.isEmpty {
+                    var tagStatement: OpaquePointer?
+                    if sqlite3_prepare_v2(handle, "INSERT OR IGNORE INTO image_tags(image_id, tag) VALUES(?, ?);", -1, &tagStatement, nil) == SQLITE_OK, let tagStmt = tagStatement {
+                        defer { sqlite3_finalize(tagStmt) }
+                        for tag in tags {
+                            sqlite3_reset(tagStmt)
+                            sqlite3_clear_bindings(tagStmt)
+                            sqlite3_bind_int64(tagStmt, 1, newID)
+                            sqlite3_bind_text(tagStmt, 2, tag, -1, sqliteTransient)
+                            sqlite3_step(tagStmt)
+                        }
+                    }
+                }
+            }
+        }
+
+        var deleteStatement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM deleted_images WHERE id = ?;", -1, &deleteStatement, nil) == SQLITE_OK, let deleteStmt = deleteStatement {
+            defer { sqlite3_finalize(deleteStmt) }
+            sqlite3_bind_int64(deleteStmt, 1, id)
+            sqlite3_step(deleteStmt)
+        }
+        return restored
+    }
+
+    func clearDeletedImages() {
+        guard let handle else { return }
+        var statement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "DELETE FROM deleted_images;", -1, &statement, nil) == SQLITE_OK, let stmt = statement {
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_step(stmt)
+        }
     }
 
     func hasImage(url: String) -> Bool {

@@ -17,6 +17,16 @@ struct ImageRecord: Identifiable, Hashable {
     var favourite: Bool = false
 }
 
+struct DeletedImageRecord: Identifiable, Hashable {
+    let id: Int64
+    let url: String
+    let width: Int
+    let height: Int
+    let byteSize: Int
+    let thumbData: Data
+    let deletedAt: Double
+}
+
 struct PageRecord: Identifiable, Hashable {
     let url: String
     let depth: Int
