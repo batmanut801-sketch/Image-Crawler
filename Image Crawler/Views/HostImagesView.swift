@@ -18,6 +18,14 @@ struct HostSessionImages: Identifiable {
     var id: String { summary.id }
 }
 
+enum HostImagesSort: String, CaseIterable, Identifiable {
+    case newest = "Newest first"
+    case largestFile = "Largest file"
+    case largestDimensions = "Largest dimensions"
+
+    var id: String { rawValue }
+}
+
 struct HostImagesView: View {
     let host: String
 
@@ -26,6 +34,7 @@ struct HostImagesView: View {
     @State private var searchText = ""
     @State private var selectedSessionID: String?
     @State private var selectedFormat: String?
+    @State private var sort: HostImagesSort = .newest
     @State private var viewerRequest: ViewerRequest?
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
@@ -79,23 +88,51 @@ struct HostImagesView: View {
 
     private var filteredGroups: [HostSessionImages] {
         let scoped = sessionScopedGroups
-        guard !query.isEmpty || selectedFormat != nil else { return scoped }
-        return scoped.compactMap { group in
-            let matched = group.images.filter { record in
-                if let selectedFormat, (group.formatsByImage[record.id] ?? "Other") != selectedFormat {
-                    return false
+        let narrowed: [HostSessionImages]
+        if query.isEmpty && selectedFormat == nil {
+            narrowed = scoped
+        } else {
+            narrowed = scoped.compactMap { group in
+                let matched = group.images.filter { record in
+                    if let selectedFormat, (group.formatsByImage[record.id] ?? "Other") != selectedFormat {
+                        return false
+                    }
+                    guard !query.isEmpty else { return true }
+                    if record.url.lowercased().contains(query) { return true }
+                    return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
                 }
-                guard !query.isEmpty else { return true }
-                if record.url.lowercased().contains(query) { return true }
-                return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
+                guard !matched.isEmpty else { return nil }
+                return HostSessionImages(
+                    summary: group.summary,
+                    images: matched,
+                    tagsByImage: group.tagsByImage,
+                    formatsByImage: group.formatsByImage
+                )
             }
-            guard !matched.isEmpty else { return nil }
-            return HostSessionImages(
+        }
+        guard sort != .newest else { return narrowed }
+        return narrowed.map { group in
+            HostSessionImages(
                 summary: group.summary,
-                images: matched,
+                images: sorted(group.images),
                 tagsByImage: group.tagsByImage,
                 formatsByImage: group.formatsByImage
             )
+        }
+    }
+
+    private func sorted(_ images: [ImageRecord]) -> [ImageRecord] {
+        switch sort {
+        case .newest:
+            return images
+        case .largestFile:
+            return images.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
+        case .largestDimensions:
+            return images.sorted { lhs, rhs in
+                let leftArea = lhs.width * lhs.height
+                let rightArea = rhs.width * rhs.height
+                return leftArea != rightArea ? leftArea > rightArea : lhs.id > rhs.id
+            }
         }
     }
 
@@ -151,6 +188,18 @@ struct HostImagesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !filteredGroups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(HostImagesSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort images")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save to album") {
                         saveToAlbum()
