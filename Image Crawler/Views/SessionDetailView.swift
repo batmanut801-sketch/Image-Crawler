@@ -95,6 +95,14 @@ struct SessionDetailView: View {
         case tag(String)
     }
 
+    enum OrientationFilter: String, CaseIterable, Identifiable {
+        case all = "All"
+        case portrait = "Portrait"
+        case landscape = "Landscape"
+
+        var id: String { rawValue }
+    }
+
     let summary: SessionSummary
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
@@ -131,6 +139,7 @@ struct SessionDetailView: View {
     @State private var tagFilter: TagFilterOption = .all
     @State private var imageHostFilter: String?
     @State private var imageFormatFilter: String?
+    @State private var imageOrientationFilter: OrientationFilter = .all
     @State private var formatsByImage: [Int64: String] = [:]
     @State private var tagsByImage: [Int64: [String]] = [:]
     @State private var availableTags: [String] = []
@@ -633,6 +642,14 @@ struct SessionDetailView: View {
             if let imageFormatFilter {
                 guard (formatsByImage[record.id] ?? "Other") == imageFormatFilter else { return false }
             }
+            switch imageOrientationFilter {
+            case .all:
+                break
+            case .portrait:
+                guard record.height > record.width else { return false }
+            case .landscape:
+                guard record.width > record.height else { return false }
+            }
             return true
         }
         switch gallerySort {
@@ -678,11 +695,14 @@ struct SessionDetailView: View {
         if let imageFormatFilter {
             parts.append(imageFormatFilter)
         }
+        if imageOrientationFilter != .all {
+            parts.append(imageOrientationFilter.rawValue)
+        }
         return parts.joined(separator: " · ")
     }
 
     private var hasGalleryFiltersToClear: Bool {
-        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || imageFormatFilter != nil || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || imageFormatFilter != nil || imageOrientationFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0
     }
 
     private func clearGalleryFilters() {
@@ -691,6 +711,7 @@ struct SessionDetailView: View {
         tagFilter = .all
         imageHostFilter = nil
         imageFormatFilter = nil
+        imageOrientationFilter = .all
         minWidth = 0
         minHeight = 0
         minSizeKB = 0
@@ -794,6 +815,16 @@ struct SessionDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear format filter")
                 }
+                if imageOrientationFilter != .all {
+                    Button {
+                        imageOrientationFilter = .all
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear orientation filter")
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
@@ -883,6 +914,17 @@ struct SessionDetailView: View {
                     }
                     .pickerStyle(.menu)
                 }
+            }
+
+            HStack {
+                Text("Orientation")
+                Spacer()
+                Picker("Orientation", selection: $imageOrientationFilter) {
+                    ForEach(OrientationFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
             }
 
             HStack {
@@ -1411,7 +1453,7 @@ struct SessionDetailView: View {
     }
 
     private var filtersActive: Bool {
-        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || imageHostFilter != nil || imageFormatFilter != nil
+        !normalizedQuery.isEmpty || favouritesOnly || tagFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || imageHostFilter != nil || imageFormatFilter != nil || imageOrientationFilter != .all
     }
 
     private var allShownSelected: Bool {
