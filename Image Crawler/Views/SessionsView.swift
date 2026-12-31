@@ -516,6 +516,12 @@ struct SessionRow: View {
                     Text(summary.name)
                         .font(.headline)
                         .lineLimit(1)
+                    if summary.hasNote {
+                        Image(systemName: "note.text")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Has a note")
+                    }
                 }
                 Text(summary.host)
                     .font(.subheadline)
