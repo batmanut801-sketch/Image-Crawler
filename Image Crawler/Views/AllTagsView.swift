@@ -35,8 +35,10 @@ enum AllTagsSort: String, CaseIterable, Identifiable {
 
 struct AllTagsView: View {
     @State private var groups: [GlobalTagGroup] = []
+    @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
     @State private var searchText = ""
+    @State private var selectedSessionID: String?
     @State private var sort: AllTagsSort = .mostImages
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
@@ -45,12 +47,26 @@ struct AllTagsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return sessions.first { $0.id == selectedSessionID }?.name
+    }
+
+    private var sessionScopedGroups: [GlobalTagGroup] {
+        guard let selectedSessionID else { return groups }
+        return groups.compactMap { group in
+            guard let entry = group.sessions.first(where: { $0.summary.id == selectedSessionID }) else { return nil }
+            return GlobalTagGroup(tag: group.tag, sessions: [entry])
+        }
+    }
+
     private var filteredGroups: [GlobalTagGroup] {
+        let scoped = sessionScopedGroups
         let matched: [GlobalTagGroup]
         if query.isEmpty {
-            matched = groups
+            matched = scoped
         } else {
-            matched = groups.filter { $0.tag.lowercased().contains(query) }
+            matched = scoped.filter { $0.tag.lowercased().contains(query) }
         }
         switch sort {
         case .mostImages:
@@ -74,20 +90,38 @@ struct AllTagsView: View {
                 emptyState
             } else {
                 VStack(spacing: 0) {
-                    searchField
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                    HStack(spacing: 8) {
+                        searchField
+                        sessionPicker
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     if filteredGroups.isEmpty {
                         VStack(spacing: 12) {
-                            Text("No tag matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                            Text(noMatchText)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
-                            Button("Clear search") {
-                                searchText = ""
+                            if !query.isEmpty {
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent)
+                            if selectedSessionID != nil {
+                                if query.isEmpty {
+                                    Button("Show all sessions") {
+                                        selectedSessionID = nil
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                } else {
+                                    Button("Show all sessions") {
+                                        selectedSessionID = nil
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
                         }
                         .padding(.top, 32)
                         Spacer(minLength: 0)
@@ -171,6 +205,40 @@ struct AllTagsView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private var noMatchText: String {
+        if !query.isEmpty {
+            return "No tag matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”."
+        }
+        return "No tags were found in this session."
+    }
+
+    private var sessionPicker: some View {
+        Menu {
+            Button("All sessions") {
+                selectedSessionID = nil
+            }
+            ForEach(sessions) { session in
+                Button(session.name) {
+                    selectedSessionID = session.id
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.footnote)
+                Text(selectedSessionName ?? "All sessions")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("Filter by session")
     }
 
     private var emptyState: some View {
@@ -273,6 +341,7 @@ struct AllTagsView: View {
 
     private func load() async {
         let summaries = await SessionStore.list()
+        sessions = summaries
         var byTag: [String: [GlobalTagSession]] = [:]
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -295,6 +364,9 @@ struct AllTagsView: View {
         groups = found.sorted { lhs, rhs in
             if lhs.totalImages != rhs.totalImages { return lhs.totalImages > rhs.totalImages }
             return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+        }
+        if let selectedSessionID, !summaries.contains(where: { $0.id == selectedSessionID }) {
+            self.selectedSessionID = nil
         }
         isLoading = false
     }
