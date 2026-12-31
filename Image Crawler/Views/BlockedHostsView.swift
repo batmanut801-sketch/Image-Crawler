@@ -12,12 +12,22 @@ import UIKit
 struct BlockedHostsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var inputText = ""
+    @State private var searchText = ""
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
 
     private var blockedHosts: [String] {
         var seen: Set<String> = []
         return CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { seen.insert($0).inserted }
+    }
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredHosts: [String] {
+        guard !query.isEmpty else { return blockedHosts }
+        return blockedHosts.filter { $0.lowercased().contains(query) }
     }
 
     var body: some View {
@@ -30,33 +40,42 @@ struct BlockedHostsView: View {
                 if blockedHosts.isEmpty {
                     emptyState
                 } else {
-                    List {
-                        ForEach(blockedHosts, id: \.self) { host in
-                            row(host)
-                                .listRowBackground(
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color(.secondarySystemGroupedBackground))
-                                )
-                                .listRowSeparator(.hidden)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        unblock(host)
-                                    } label: {
-                                        Label("Unblock", systemImage: "hand.raised.slash")
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    if filteredHosts.isEmpty {
+                        noMatchCard
+                            .padding(.horizontal, 16)
+                        Spacer(minLength: 0)
+                    } else {
+                        List {
+                            ForEach(filteredHosts, id: \.self) { host in
+                                row(host)
+                                    .listRowBackground(
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .fill(Color(.secondarySystemGroupedBackground))
+                                    )
+                                    .listRowSeparator(.hidden)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button(role: .destructive) {
+                                            unblock(host)
+                                        } label: {
+                                            Label("Unblock", systemImage: "hand.raised.slash")
+                                        }
                                     }
-                                }
-                                .contextMenu {
-                                    Button {
-                                        copyHost(host)
-                                    } label: {
-                                        Label("Copy host", systemImage: "doc.on.doc")
+                                    .contextMenu {
+                                        Button {
+                                            copyHost(host)
+                                        } label: {
+                                            Label("Copy host", systemImage: "doc.on.doc")
+                                        }
                                     }
-                                }
+                            }
                         }
+                        .listStyle(.plain)
+                        .scrollContentBackground(.hidden)
+                        .listRowSpacing(10)
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .listRowSpacing(10)
                 }
             }
         }
@@ -131,6 +150,51 @@ struct BlockedHostsView: View {
 
     private var trimmedInput: String {
         inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search blocked hosts", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No blocked host matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
     }
 
     private var emptyState: some View {
