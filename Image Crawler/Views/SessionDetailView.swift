@@ -133,7 +133,7 @@ struct SessionDetailView: View {
     @State private var minHeight = 0
     @State private var minSizeKB = 0
     @State private var favouritesOnly = false
-    @State private var thumbnailSize: ThumbnailSize = .medium
+    @State private var thumbnailSize: ThumbnailSize = GalleryThumbnailStore.load()
     @State private var pinchColumnWidth: CGFloat?
     @State private var gallerySort: GallerySort = .newest
     @State private var tagFilter: TagFilterOption = .all
@@ -357,6 +357,9 @@ struct SessionDetailView: View {
             isAdjustingPages = false
             selection.removeAll()
             notice = nil
+        }
+        .onChange(of: thumbnailSize) { _, newValue in
+            GalleryThumbnailStore.save(newValue)
         }
     }
 
