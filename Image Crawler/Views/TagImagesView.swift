@@ -23,6 +23,7 @@ struct TagImagesView: View {
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var viewerRequest: ViewerRequest?
+    @State private var copiedNotice: String?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -81,8 +82,31 @@ struct TagImagesView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle(tag)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !filteredGroups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        copyLinks()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("Copy links")
+                }
+            }
+        }
         .task { await load() }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
@@ -189,6 +213,20 @@ struct TagImagesView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private func copyLinks() {
+        let urls = filteredGroups.flatMap { $0.images.map { $0.url } }
+        guard !urls.isEmpty else { return }
+        UIPasteboard.general.string = urls.joined(separator: "\n")
+        let message = "Copied \(urls.count) \(urls.count == 1 ? "link" : "links")"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func open(_ record: ImageRecord, in group: TagSessionImages) {
