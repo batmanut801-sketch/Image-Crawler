@@ -13,12 +13,34 @@ final class CrawlLaterStore: ObservableObject {
     static let shared = CrawlLaterStore()
 
     @Published private(set) var addresses: [String] = []
+    @Published private(set) var pinned: Set<String> = []
 
     private static let storageKey = "imagecrawler.crawlLater.v1"
+    private static let pinnedKey = "imagecrawler.crawlLater.pinned.v1"
 
     private init() {
         let stored = UserDefaults.standard.stringArray(forKey: CrawlLaterStore.storageKey) ?? []
-        addresses = stored.filter { !$0.isEmpty }
+        let cleaned = stored.filter { !$0.isEmpty }
+        addresses = cleaned
+        let savedPinned = UserDefaults.standard.stringArray(forKey: CrawlLaterStore.pinnedKey) ?? []
+        pinned = Set(savedPinned.filter { cleaned.contains($0) })
+    }
+
+    func isPinned(_ address: String) -> Bool {
+        pinned.contains(address)
+    }
+
+    func setPinned(_ address: String, pinned isPinned: Bool) {
+        guard addresses.contains(address) else { return }
+        var updated = pinned
+        if isPinned {
+            updated.insert(address)
+        } else {
+            updated.remove(address)
+        }
+        guard updated != pinned else { return }
+        pinned = updated
+        UserDefaults.standard.set(Array(updated).sorted(), forKey: CrawlLaterStore.pinnedKey)
     }
 
     /// Saves an address at the top of the list, replacing any copy of the same
@@ -50,11 +72,19 @@ final class CrawlLaterStore: ObservableObject {
         guard updated != addresses else { return }
         addresses = updated
         UserDefaults.standard.set(updated, forKey: CrawlLaterStore.storageKey)
+        if pinned.contains(address) {
+            pinned.remove(address)
+            UserDefaults.standard.set(Array(pinned).sorted(), forKey: CrawlLaterStore.pinnedKey)
+        }
     }
 
     func removeAll() {
         guard !addresses.isEmpty else { return }
         addresses = []
         UserDefaults.standard.set([String](), forKey: CrawlLaterStore.storageKey)
+        if !pinned.isEmpty {
+            pinned = []
+            UserDefaults.standard.set([String](), forKey: CrawlLaterStore.pinnedKey)
+        }
     }
 }

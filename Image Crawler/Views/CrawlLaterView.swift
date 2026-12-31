@@ -30,15 +30,20 @@ struct CrawlLaterView: View {
     @State private var showClearConfirmation = false
 
     private var displayedAddresses: [String] {
-        guard sort == .host else { return store.addresses }
-        return store.addresses.sorted { lhs, rhs in
-            let lhsHost = host(of: lhs).lowercased()
-            let rhsHost = host(of: rhs).lowercased()
-            if lhsHost != rhsHost {
-                return lhsHost.localizedCaseInsensitiveCompare(rhsHost) == .orderedAscending
+        let ordered: [String]
+        if sort == .host {
+            ordered = store.addresses.sorted { lhs, rhs in
+                let lhsHost = host(of: lhs).lowercased()
+                let rhsHost = host(of: rhs).lowercased()
+                if lhsHost != rhsHost {
+                    return lhsHost.localizedCaseInsensitiveCompare(rhsHost) == .orderedAscending
+                }
+                return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
             }
-            return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+        } else {
+            ordered = store.addresses
         }
+        return ordered.filter { store.isPinned($0) } + ordered.filter { !store.isPinned($0) }
     }
 
     var body: some View {
@@ -83,6 +88,14 @@ struct CrawlLaterView: View {
                                         copyAddress(address)
                                     } label: {
                                         Label("Copy address", systemImage: "doc.on.doc")
+                                    }
+                                    Button {
+                                        store.setPinned(address, pinned: !store.isPinned(address))
+                                    } label: {
+                                        Label(
+                                            store.isPinned(address) ? "Unpin address" : "Pin address",
+                                            systemImage: store.isPinned(address) ? "pin.slash" : "pin"
+                                        )
                                     }
                                 }
                         }
@@ -241,10 +254,18 @@ struct CrawlLaterView: View {
     private func row(_ address: String) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(address)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                HStack(spacing: 6) {
+                    if store.isPinned(address) {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Pinned")
+                    }
+                    Text(address)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
                 Text(host(of: address))
                     .font(.caption)
                     .foregroundStyle(.secondary)
