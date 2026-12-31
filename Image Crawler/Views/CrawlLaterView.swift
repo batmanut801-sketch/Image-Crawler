@@ -7,6 +7,13 @@
 
 import SwiftUI
 
+enum CrawlLaterSort: String, CaseIterable, Identifiable {
+    case newest = "Newest first"
+    case host = "Host A–Z"
+
+    var id: String { rawValue }
+}
+
 struct CrawlLaterView: View {
     private struct CrawlTarget: Identifiable {
         let id = UUID()
@@ -15,7 +22,20 @@ struct CrawlLaterView: View {
 
     @ObservedObject private var store = CrawlLaterStore.shared
     @State private var inputText = ""
+    @State private var sort: CrawlLaterSort = .newest
     @State private var target: CrawlTarget?
+
+    private var displayedAddresses: [String] {
+        guard sort == .host else { return store.addresses }
+        return store.addresses.sorted { lhs, rhs in
+            let lhsHost = host(of: lhs).lowercased()
+            let rhsHost = host(of: rhs).lowercased()
+            if lhsHost != rhsHost {
+                return lhsHost.localizedCaseInsensitiveCompare(rhsHost) == .orderedAscending
+            }
+            return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -28,7 +48,7 @@ struct CrawlLaterView: View {
                     emptyState
                 } else {
                     List {
-                        ForEach(store.addresses, id: \.self) { address in
+                        ForEach(displayedAddresses, id: \.self) { address in
                             row(address)
                                 .listRowBackground(
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -52,6 +72,22 @@ struct CrawlLaterView: View {
         }
         .navigationTitle("Crawl later")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !store.addresses.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(CrawlLaterSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort addresses")
+                }
+            }
+        }
         .sheet(item: $target) { item in
             NewCrawlView(initialAddress: item.address)
         }
