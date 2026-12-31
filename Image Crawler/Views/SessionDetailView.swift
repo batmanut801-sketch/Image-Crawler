@@ -858,6 +858,18 @@ struct SessionDetailView: View {
         }
     }
 
+    private var hasPageFiltersToClear: Bool {
+        pageSort != .depth || pageResultFilter != .all || maxPageDepth > 0 || pagesWithImagesOnly || pageHostFilter != nil
+    }
+
+    private func clearPageFilters() {
+        pageSort = .depth
+        pageResultFilter = .all
+        maxPageDepth = 0
+        pagesWithImagesOnly = false
+        pageHostFilter = nil
+    }
+
     private var pageFilterPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -865,6 +877,11 @@ struct SessionDetailView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("Clear filters") {
+                    clearPageFilters()
+                }
+                .font(.footnote.weight(.semibold))
+                .disabled(!hasPageFiltersToClear)
                 Button("Done") {
                     withAnimation(.snappy) {
                         isAdjustingPages = false
