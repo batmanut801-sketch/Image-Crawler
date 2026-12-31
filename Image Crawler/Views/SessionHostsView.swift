@@ -267,6 +267,13 @@ struct SessionHostsView: View {
                 } label: {
                     Label("Block host", systemImage: "hand.raised.slash")
                 }
+                if blocked {
+                    Button {
+                        unblockHost(item.host)
+                    } label: {
+                        Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                    }
+                }
             }
         } else {
             row
@@ -282,6 +289,13 @@ struct SessionHostsView: View {
                         blockHost(item.host)
                     } label: {
                         Label("Block host", systemImage: "hand.raised.slash")
+                    }
+                    if blocked {
+                        Button {
+                            unblockHost(item.host)
+                        } label: {
+                            Label("Unblock host", systemImage: "hand.raised.slash.fill")
+                        }
                     }
                 }
         }
@@ -342,6 +356,24 @@ struct SessionHostsView: View {
             }
         }
         return false
+    }
+
+    private func unblockHost(_ host: String) {
+        let name = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { return }
+        let remaining = CrawlSettings.terms(from: settingsStore.settings.skipHostsText).filter { entry in
+            let blocked = entry.hasPrefix("www.") ? String(entry.dropFirst(4)) : entry
+            return !(blocked.isEmpty || name == blocked || name.hasSuffix("." + blocked))
+        }
+        settingsStore.settings.skipHostsText = remaining.joined(separator: ", ")
+        let message = "\(name) unblocked"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func blockHost(_ host: String) {
