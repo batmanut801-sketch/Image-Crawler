@@ -18,6 +18,13 @@ struct SessionsView: View {
         var id: String { rawValue }
     }
 
+    private struct StartHostCount: Identifiable {
+        let host: String
+        let count: Int
+
+        var id: String { host }
+    }
+
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
@@ -33,6 +40,7 @@ struct SessionsView: View {
     @State private var searchText = ""
     @State private var notedOnly = false
     @State private var starredOnly = false
+    @State private var selectedStartHost: String?
     @State private var compareBase: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
@@ -45,6 +53,22 @@ struct SessionsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private func startHost(of session: SessionSummary) -> String? {
+        guard let host = URL(string: session.startURL)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host
+    }
+
+    private var startHostCounts: [StartHostCount] {
+        var counts: [String: Int] = [:]
+        for session in sessions {
+            guard let host = startHost(of: session) else { continue }
+            counts[host, default: 0] += 1
+        }
+        return counts
+            .map { StartHostCount(host: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.host < $1.host }
+    }
+
     private var filteredSessions: [SessionSummary] {
         var candidates = sortedSessions
         if notedOnly {
@@ -52,6 +76,9 @@ struct SessionsView: View {
         }
         if starredOnly {
             candidates = candidates.filter { $0.favouriteCount > 0 }
+        }
+        if let selectedStartHost {
+            candidates = candidates.filter { startHost(of: $0) == selectedStartHost }
         }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
@@ -91,6 +118,12 @@ struct SessionsView: View {
 
     var body: some View {
         List {
+            if !sessions.isEmpty && !startHostCounts.isEmpty {
+                startHostFilterBar
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if isLoading && sessions.isEmpty {
                 HStack {
                     Spacer()
@@ -113,7 +146,7 @@ struct SessionsView: View {
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
                 ContentUnavailableView {
-                    Label("No matches", systemImage: query.isEmpty ? (starredOnly && !notedOnly ? "star" : "note.text") : "magnifyingglass")
+                    Label("No matches", systemImage: query.isEmpty ? (starredOnly && !notedOnly ? "star" : (selectedStartHost != nil && !notedOnly && !starredOnly ? "globe" : "note.text")) : "magnifyingglass")
                 } description: {
                     if !query.isEmpty {
                         if notedOnly && starredOnly {
@@ -124,6 +157,13 @@ struct SessionsView: View {
                             Text("No starred crawl name matches “\(query)”.")
                         } else {
                             Text("No crawl name matches “\(query)”.")
+                        }
+                    } else if let selectedStartHost {
+                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil].compactMap { $0 }
+                        if extras.isEmpty {
+                            Text("No session started from \(selectedStartHost).")
+                        } else {
+                            Text("No \(extras.joined(separator: " and ")) session started from \(selectedStartHost).")
                         }
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
@@ -139,17 +179,19 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly {
+                    if notedOnly || starredOnly || selectedStartHost != nil {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
                                 starredOnly = false
+                                selectedStartHost = nil
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
                             Button("Show all sessions") {
                                 notedOnly = false
                                 starredOnly = false
+                                selectedStartHost = nil
                             }
                             .buttonStyle(.bordered)
                         }
@@ -422,6 +464,41 @@ struct SessionsView: View {
         }
     }
 
+    private var startHostFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedStartHost = nil
+                } label: {
+                    hostChip("All hosts", isSelected: selectedStartHost == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(startHostCounts) { item in
+                    Button {
+                        selectedStartHost = item.host
+                    } label: {
+                        hostChip("\(item.host) (\(item.count))", isSelected: selectedStartHost == item.host)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func hostChip(_ text: String, isSelected: Bool) -> some View {
+        Text(text)
+            .font(.footnote.weight(isSelected ? .semibold : .regular))
+            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                Capsule().fill(isSelected ? accent : Color(.tertiarySystemFill))
+            )
+    }
+
     private var selectedSessions: [SessionSummary] {
         sessions.filter { selection.contains($0.id) }
     }
@@ -557,6 +634,7 @@ struct SessionsView: View {
         }
         sessions.removeAll { ids.contains($0.id) }
         selection.removeAll()
+        pruneStartHostFilterIfNeeded()
         if sessions.isEmpty {
             isEditingList = false
         }
@@ -565,7 +643,14 @@ struct SessionsView: View {
     @MainActor
     private func reload() async {
         sessions = await SessionStore.list()
+        pruneStartHostFilterIfNeeded()
         isLoading = false
+    }
+
+    private func pruneStartHostFilterIfNeeded() {
+        if let selectedStartHost, !startHostCounts.contains(where: { $0.host == selectedStartHost }) {
+            self.selectedStartHost = nil
+        }
     }
 
     @MainActor
@@ -602,6 +687,7 @@ struct SessionsView: View {
         }
         let removed = Set(ids)
         sessions.removeAll { removed.contains($0.id) }
+        pruneStartHostFilterIfNeeded()
     }
 }
 
