@@ -8,9 +8,11 @@ import SwiftUI
 struct NewCrawlView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settingsStore: SettingsStore
+    @ObservedObject private var presetStore = PresetStore.shared
 
     @State private var urlText = ""
     @State private var nameText = ""
+    @State private var selectedPresetID: UUID?
     @State private var starting = false
     @State private var errorMessage: String?
     @State private var run: CrawlRun?
@@ -46,6 +48,37 @@ struct NewCrawlView: View {
 
             Section("Session name") {
                 TextField(defaultName.isEmpty ? "Optional" : defaultName, text: $nameText)
+            }
+
+            Section {
+                if presetStore.presets.isEmpty {
+                    Text("No presets saved yet")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Menu {
+                        Button("None") {
+                            selectedPresetID = nil
+                        }
+                        ForEach(presetStore.presets) { preset in
+                            Button(preset.name) {
+                                selectedPresetID = preset.id
+                                settingsStore.settings = preset.settings
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Label(selectedPresetName ?? "Choose a preset", systemImage: "bookmark")
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("Preset")
+            } footer: {
+                Text("Picking a preset applies its settings to this crawl.")
             }
 
             Section {
@@ -97,6 +130,11 @@ struct NewCrawlView: View {
                 Button("Cancel") { dismiss() }
             }
         }
+    }
+
+    private var selectedPresetName: String? {
+        guard let selectedPresetID else { return nil }
+        return presetStore.presets.first { $0.id == selectedPresetID }?.name
     }
 
     private func parseStartURLs() -> [URL]? {

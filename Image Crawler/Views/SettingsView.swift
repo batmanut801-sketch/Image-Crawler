@@ -87,6 +87,16 @@ struct SettingsView: View {
                 Text("Before the first request to a website its robots.txt is read, and pages and images it disallows are skipped. The delay waits this long between two requests to the same host.")
             }
 
+            Section {
+                NavigationLink {
+                    PresetsView()
+                } label: {
+                    Label("Presets", systemImage: "bookmark")
+                }
+            } footer: {
+                Text("Save named copies of your crawl settings and reuse them when starting a crawl.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)
