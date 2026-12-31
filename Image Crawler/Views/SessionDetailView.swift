@@ -201,6 +201,10 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
+        runSheetLayer
+    }
+
+    private var baseLayer: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             content
@@ -212,6 +216,10 @@ struct SessionDetailView: View {
         .overlay(alignment: .bottom) {
             linkNoticeBanner
         }
+    }
+
+    private var searchLayer: some View {
+        baseLayer
         .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
@@ -333,6 +341,10 @@ struct SessionDetailView: View {
                 }
             }
         }
+    }
+
+    private var lifecycleLayer: some View {
+        searchLayer
         .safeAreaInset(edge: .bottom) {
             if isSelecting && mode == .images {
                 selectionBar
@@ -346,6 +358,10 @@ struct SessionDetailView: View {
             selection.removeAll()
             notice = nil
         }
+    }
+
+    private var destinationsLayerA: some View {
+        lifecycleLayer
         .navigationDestination(item: $selectedPage) { page in
             if let database {
                 PageDetailView(page: page, database: database)
@@ -363,6 +379,10 @@ struct SessionDetailView: View {
                 })
             }
         }
+    }
+
+    private var destinationsLayerB: some View {
+        destinationsLayerA
         .navigationDestination(isPresented: $showingOverview) {
             if let database {
                 SessionOverviewView(summary: summary, database: database, onOpenTag: { tag in
@@ -386,6 +406,10 @@ struct SessionDetailView: View {
                 })
             }
         }
+    }
+
+    private var sheetsLayer: some View {
+        destinationsLayerB
         .sheet(item: $selected, onDismiss: {
             Task { await reloadRecords() }
         }) { record in
@@ -403,6 +427,10 @@ struct SessionDetailView: View {
         .sheet(isPresented: $showingNewCrawl) {
             NewCrawlView(initialSettings: currentSessionSettings)
         }
+    }
+
+    private var dialogsLayerA: some View {
+        sheetsLayer
         .confirmationDialog(
             "Clear tags?",
             isPresented: $confirmingClearTags,
@@ -427,6 +455,10 @@ struct SessionDetailView: View {
         } message: {
             Text("They will be removed from this session permanently.")
         }
+    }
+
+    private var dialogsLayerB: some View {
+        dialogsLayerA
         .confirmationDialog(
             "Remove this page?",
             isPresented: $confirmingPageDelete,
@@ -456,6 +488,10 @@ struct SessionDetailView: View {
         } message: {
             Text("Their rows will be removed from this session. Their images stay in the session.")
         }
+    }
+
+    private var alertsLayerA: some View {
+        dialogsLayerB
         .alert("Rename session", isPresented: $showingRename) {
             TextField("Session name", text: $renameText)
             Button("Save") {
@@ -474,6 +510,10 @@ struct SessionDetailView: View {
         } message: {
             Text("Labels are stored with each chosen image in this session. Leave empty to remove tags.")
         }
+    }
+
+    private var alertsLayerB: some View {
+        alertsLayerA
         .alert(
             removeTagAlertTitle,
             isPresented: pendingTagRemovalBinding,
@@ -498,6 +538,10 @@ struct SessionDetailView: View {
         } message: {
             Text("The note is shown at the top of the session overview. Leave empty to remove it.")
         }
+    }
+
+    private var alertsLayerC: some View {
+        alertsLayerB
         .alert("Export failed", isPresented: archiveErrorBinding) {
             Button("OK", role: .cancel) {
                 archiveError = nil
@@ -505,6 +549,10 @@ struct SessionDetailView: View {
         } message: {
             Text(archiveError ?? "")
         }
+    }
+
+    private var runSheetLayer: some View {
+        alertsLayerC
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             Task { await load() }
         }) {
