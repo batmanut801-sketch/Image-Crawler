@@ -20,6 +20,7 @@ struct AllSessionsOverview {
     let notedSessionCount: Int
     let totalTags: Int
     let blockedHostCount: Int
+    let totalDeleted: Int
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
@@ -311,6 +312,20 @@ struct AllSessionsOverviewView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text("\(overview.blockedHostCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+            }
+            if overview.totalDeleted > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: "trash")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Recently deleted")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(overview.totalDeleted)")
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
@@ -801,6 +816,7 @@ struct AllSessionsOverviewView: View {
         var hashLargestBytes: [String: Int] = [:]
         var notedSessions = 0
         var tags = Set<String>()
+        var totalDeleted = 0
 
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -812,8 +828,10 @@ struct AllSessionsOverviewView: View {
             let hashed = await database.hashedImages()
             let sessionTags = await database.allTags()
             let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let sessionDeleted = await database.deletedCount()
             await database.close()
             tags.formUnion(sessionTags)
+            totalDeleted += sessionDeleted
             totalImages += stats.imageCount
             totalBytes += stats.totalBytes
             duplicates += stats.duplicatesSkipped
@@ -872,6 +890,7 @@ struct AllSessionsOverviewView: View {
             notedSessionCount: notedSessions,
             totalTags: tags.count,
             blockedHostCount: blockedHostCount,
+            totalDeleted: totalDeleted,
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
