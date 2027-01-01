@@ -111,6 +111,19 @@ struct SessionsView: View {
         }
     }
 
+    private var hasActiveFilters: Bool {
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        notedOnly = false
+        starredOnly = false
+        deletedOnly = false
+        pagesOnly = false
+        selectedStartHost = nil
+    }
+
     private var noMatchIcon: String {
         if !query.isEmpty { return "magnifyingglass" }
         if pagesOnly && !notedOnly && !starredOnly && !deletedOnly { return "doc.text" }
@@ -485,6 +498,16 @@ struct SessionsView: View {
                         }
                     }
                 } else {
+                    if hasActiveFilters {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                clearFilters()
+                            } label: {
+                                Image(systemName: "xmark.circle")
+                            }
+                            .accessibilityLabel("Clear filters")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Edit") {
                             isEditingList = true
