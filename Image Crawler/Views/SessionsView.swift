@@ -123,6 +123,9 @@ struct SessionsView: View {
     @State private var showingRemovePrefix = false
     @State private var removePrefixText = ""
     @State private var isRemovingPrefix = false
+    @State private var showingSuffix = false
+    @State private var suffixText = ""
+    @State private var isSuffixing = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1040,6 +1043,20 @@ struct SessionsView: View {
                  ? "Strips the prefix from the front of the selected session's name when it starts with it."
                  : "Strips the prefix from the front of the names of the \(count) selected sessions that start with it.")
         }
+        .alert("Add suffix", isPresented: $showingSuffix) {
+            TextField("Suffix", text: $suffixText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Add") {
+                applySuffixToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = selection.count
+            Text(count == 1
+                 ? "Appends the suffix to the end of the selected session's name."
+                 : "Appends the suffix to the end of the names of the \(count) selected sessions.")
+        }
         .onAppear {
             if !didApplyInitialDay, let initialDay {
                 didApplyInitialDay = true
@@ -1139,6 +1156,15 @@ struct SessionsView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(selection.isEmpty || isPrefixing || isRemovingPrefix)
+
+                Button {
+                    suffixText = ""
+                    showingSuffix = true
+                } label: {
+                    Label("Suffix", systemImage: "textformat.size.larger")
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty || isSuffixing)
 
                 Spacer(minLength: 4)
 
@@ -1440,6 +1466,36 @@ struct SessionsView: View {
             isDuplicating = false
             await reload()
             let message = "Duplicated as “\(newName)” with \(imageCount) \(imageCount == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
+    }
+
+    private func applySuffixToSelection() {
+        let suffix = suffixText
+        guard !suffix.isEmpty, !selection.isEmpty, !isSuffixing else { return }
+        let chosen = sessions.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        isSuffixing = true
+        Task { @MainActor in
+            var renamed = 0
+            for summary in chosen {
+                let newName = summary.name + suffix
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                if let database = try? SessionDatabase(fileURL: databaseURL) {
+                    await database.setMeta("name", newName)
+                    await database.close()
+                    renamed += 1
+                }
+            }
+            isSuffixing = false
+            await reload()
+            let message = renamed == 0 ? "No sessions were renamed" : "Renamed \(renamed) \(renamed == 1 ? "session" : "sessions")"
             copiedNotice = message
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
