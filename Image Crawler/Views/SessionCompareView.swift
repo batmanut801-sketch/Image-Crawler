@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct SessionComparison: Identifiable, Hashable {
     let first: SessionSummary
@@ -75,6 +76,7 @@ struct SessionCompareView: View {
     @State private var secondCrawlSeconds: Double?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
+    @State private var copiedNotice: String?
 
     var body: some View {
         ZStack {
@@ -141,6 +143,30 @@ struct SessionCompareView: View {
                     }
                     .accessibilityLabel("Share comparison")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyComparison()
+                        } label: {
+                            Label("Copy comparison", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .sheet(item: $shareFile) { payload in
@@ -149,8 +175,8 @@ struct SessionCompareView: View {
         .task { await load() }
     }
 
-    private func shareComparison() {
-        guard let firstStats, let secondStats else { return }
+    private func comparisonText() -> String? {
+        guard let firstStats, let secondStats else { return nil }
         let lines: [String] = [
             "Image Crawler — session comparison",
             "",
@@ -167,12 +193,30 @@ struct SessionCompareView: View {
             "Pages with images\t\(firstPagesWithImages)\t\(secondPagesWithImages)",
             "Duplicates skipped\t\(firstStats.duplicatesSkipped)\t\(secondStats.duplicatesSkipped)"
         ]
+        return lines.joined(separator: "\n").appending("\n")
+    }
+
+    private func shareComparison() {
+        guard let text = comparisonText() else { return }
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-comparison.txt")
         do {
-            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
             shareFile = SharePayload(urls: [fileURL])
         } catch {
             shareFile = nil
+        }
+    }
+
+    private func copyComparison() {
+        guard let text = comparisonText() else { return }
+        UIPasteboard.general.string = text
+        let message = "Comparison copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
