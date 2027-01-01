@@ -244,6 +244,11 @@ struct TagImagesView: View {
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
                         }
+                        Button {
+                            exportAddresses()
+                        } label: {
+                            Label("Export addresses", systemImage: "doc.plaintext")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -980,6 +985,42 @@ struct TagImagesView: View {
             if copiedNotice == message {
                 copiedNotice = nil
             }
+        }
+    }
+
+    private func exportAddresses() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for record in group.images {
+                var comments: [String] = []
+                if record.width > 0 && record.height > 0 {
+                    comments.append("\(record.width)×\(record.height)")
+                }
+                if !sessionName.isEmpty {
+                    comments.append(sessionName)
+                }
+                if !comments.isEmpty {
+                    lines.append("# " + comments.joined(separator: " · "))
+                }
+                lines.append(record.url)
+                lines.append("")
+            }
+        }
+        let text = lines.joined(separator: "\n")
+        let cleaned = tag
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: "-")
+        let name = cleaned.isEmpty ? "tag-links.txt" : "tag-links-\(cleaned).txt"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
