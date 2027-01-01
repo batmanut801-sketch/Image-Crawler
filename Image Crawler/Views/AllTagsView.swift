@@ -221,6 +221,14 @@ struct AllTagsView: View {
                 if !filteredGroups.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            exportCSV()
+                        } label: {
+                            Image(systemName: "tablecells")
+                        }
+                        .accessibilityLabel("Export CSV")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
                             copySummary()
                         } label: {
                             Image(systemName: "doc.on.doc")
@@ -523,6 +531,30 @@ struct AllTagsView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func exportCSV() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Tag", "Sessions", "Images"]]
+        for group in listed {
+            rows.append([group.tag, "\(group.sessions.count)", "\(group.totalImages)"])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("all-tags.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func copyTag(_ tag: String) {
