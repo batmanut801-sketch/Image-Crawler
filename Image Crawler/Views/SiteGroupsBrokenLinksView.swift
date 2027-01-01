@@ -119,6 +119,15 @@ struct SiteGroupsBrokenLinksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(failedGroups.isEmpty || isLoading)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         copySummary()
                     } label: {
                         Image(systemName: "doc.on.doc")
@@ -334,6 +343,31 @@ struct SiteGroupsBrokenLinksView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func exportCSV() {
+        guard !failedGroups.isEmpty else { return }
+        var lines: [[String]] = [["Group", "Status", "Address"]]
+        for group in failedGroups {
+            for item in group.failures {
+                lines.append([group.name, item.reason, item.address])
+            }
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-addresses.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func shareBrokenAddresses() {
