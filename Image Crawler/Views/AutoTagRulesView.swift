@@ -1,0 +1,372 @@
+//
+//  AutoTagRulesView.swift
+//  Image Crawler
+//
+//  Lists the rules that tag images automatically, lets new ones be added and
+//  says how many images the switched-on rules would tag.
+//
+
+import SwiftUI
+
+struct AutoTagRulesView: View {
+    @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var store = AutoTagRuleStore.shared
+    @ObservedObject private var tagColors = TagColorStore.shared
+
+    @State private var showingEditor = false
+    @State private var ruleToDelete: AutoTagRule?
+    @State private var toast: String?
+    @State private var previewCount: Int?
+    @State private var isChecking = false
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            List {
+                Section {
+                    if store.rules.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("No rules yet")
+                                .font(.headline)
+                            Text("Add a rule and matching images get its labels automatically, on new crawls and on a session's images.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    } else {
+                        ForEach(store.rules) { rule in
+                            ruleCard(rule)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        ruleToDelete = rule
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                                .contextMenu {
+                                    Button {
+                                        store.setEnabled(!rule.isEnabled, for: rule)
+                                    } label: {
+                                        Label(rule.isEnabled ? "Turn off" : "Turn on", systemImage: rule.isEnabled ? "pause.circle" : "play.circle")
+                                    }
+                                    Button(role: .destructive) {
+                                        ruleToDelete = rule
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                        }
+                    }
+                } header: {
+                    Text("Rules")
+                } footer: {
+                    Text(footerText)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .navigationTitle("Tag rules")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Add rule") {
+                    showingEditor = true
+                }
+            }
+        }
+        .sheet(isPresented: $showingEditor) {
+            AutoTagRuleEditorSheet { rule in
+                store.add(rule)
+                showToast("Rule added")
+            }
+        }
+        .confirmationDialog(
+            "Delete rule?",
+            isPresented: deleteBinding,
+            titleVisibility: .visible,
+            presenting: ruleToDelete
+        ) { rule in
+            Button("Delete", role: .destructive) {
+                deleteRule(rule)
+            }
+            Button("Cancel", role: .cancel) {
+                ruleToDelete = nil
+            }
+        } message: { rule in
+            Text("“\(AutoTagMatcher.summary(for: rule))” is removed. Labels it already added stay on images.")
+        }
+        .task {
+            await tagColors.loadIfNeeded()
+        }
+        .task(id: store.rules) {
+            await computePreview()
+        }
+    }
+
+    private func ruleCard(_ rule: AutoTagRule) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(AutoTagMatcher.summary(for: rule))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(rule.tags, id: \.self) { tag in
+                            let color = tagColors.color(for: tag)?.color ?? accent
+                            Text(tag)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(color)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(color.opacity(0.14), in: Capsule())
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: Binding(
+                get: { rule.isEnabled },
+                set: { store.setEnabled($0, for: rule) }
+            ))
+            .labelsHidden()
+            .accessibilityLabel(rule.isEnabled ? "Turn off rule" : "Turn on rule")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+        .opacity(rule.isEnabled ? 1 : 0.65)
+    }
+
+    private var footerText: String {
+        if store.rules.isEmpty {
+            return "Rules tag matching images as they are crawled, and can be applied to a session from its more menu."
+        }
+        if store.enabledRules.isEmpty {
+            return "Every rule is switched off, so nothing will be tagged."
+        }
+        if isChecking || previewCount == nil {
+            return "Checking which images the rules would tag…"
+        }
+        let count = previewCount ?? 0
+        if count == 0 {
+            return "Every image matching the enabled rules already carries their labels."
+        }
+        return "The enabled rules would tag \(count) \(count == 1 ? "image" : "images") that \(count == 1 ? "doesn't" : "don't") carry the labels yet."
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } })
+    }
+
+    private func deleteRule(_ rule: AutoTagRule) {
+        ruleToDelete = nil
+        store.delete(rule)
+        showToast("Rule deleted")
+    }
+
+    private func showToast(_ message: String) {
+        toast = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if toast == message {
+                toast = nil
+            }
+        }
+    }
+
+    @MainActor
+    private func computePreview() async {
+        let rules = store.enabledRules
+        guard !rules.isEmpty else {
+            previewCount = 0
+            isChecking = false
+            return
+        }
+        isChecking = true
+        let fileManager = FileManager.default
+        let entries = (try? fileManager.contentsOfDirectory(
+            at: SessionStore.rootDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        var count = 0
+        for entry in entries {
+            let databaseURL = entry.appendingPathComponent(SessionStore.databaseFileName)
+            guard fileManager.fileExists(atPath: databaseURL.path),
+                  let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let records = await database.records()
+            let formats = await database.imageFormats()
+            let tags = await database.allImageTags()
+            await database.close()
+            for record in records {
+                let ruleTags = AutoTagMatcher.tags(for: record, formatLabel: formats[record.id], rules: rules)
+                guard !ruleTags.isEmpty else { continue }
+                let existing = tags[record.id] ?? []
+                if ruleTags.contains(where: { !existing.contains($0) }) {
+                    count += 1
+                }
+            }
+        }
+        guard !Task.isCancelled else { return }
+        previewCount = count
+        isChecking = false
+    }
+}
+
+struct AutoTagRuleEditorSheet: View {
+    let onSave: (AutoTagRule) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var knownTags = KnownTagsStore.shared
+
+    @State private var condition: AutoTagConditionType = .host
+    @State private var hostText = ""
+    @State private var format: GalleryImageFormat = .jpeg
+    @State private var minWidth = 1000
+    @State private var tagsText = ""
+    @FocusState private var hostFocused: Bool
+
+    private var value: String {
+        switch condition {
+        case .host: return hostText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        case .format: return format.rawValue
+        case .minWidth: return "\(minWidth)"
+        }
+    }
+
+    private var labels: [String] {
+        CrawlSettings.terms(from: tagsText)
+    }
+
+    private var canSave: Bool {
+        !labels.isEmpty && AutoTagMatcher.validValue(for: condition, value: value)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Condition", selection: $condition) {
+                        ForEach(AutoTagConditionType.allCases) { type in
+                            Text(type.title).tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    switch condition {
+                    case .host:
+                        TextField("Image host, e.g. example.com", text: $hostText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($hostFocused)
+                    case .format:
+                        Picker("Format", selection: $format) {
+                            ForEach(GalleryImageFormat.allCases) { item in
+                                Text(item.rawValue).tag(item)
+                            }
+                        }
+                    case .minWidth:
+                        Stepper(value: $minWidth, in: 100...8000, step: 100) {
+                            HStack {
+                                Text("Min width")
+                                Spacer(minLength: 8)
+                                Text("\(minWidth) px")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Condition")
+                } footer: {
+                    Text(conditionFooter)
+                }
+
+                Section {
+                    TextField("Comma separated labels", text: $tagsText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if TagSuggestion.suggestions(from: knownTags.tags, for: tagsText).isEmpty {
+                        Text(knownTags.tags.isEmpty
+                             ? "Tags you add show up here for next time."
+                             : "No other tags match what you are typing.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        TagSuggestionChips(text: $tagsText)
+                    }
+                } header: {
+                    Text("Labels")
+                } footer: {
+                    Text("Every image matching the condition gets these labels. A rule needs at least one label.")
+                }
+            }
+            .navigationTitle("Add tag rule")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Save") {
+                        save()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+                }
+            }
+        }
+        .task {
+            await knownTags.loadIfNeeded()
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if condition == .host {
+                hostFocused = true
+            }
+        }
+    }
+
+    private var conditionFooter: String {
+        switch condition {
+        case .host:
+            return "Tags every image that comes from this host or its subdomains."
+        case .format:
+            return "Tags every image of this format."
+        case .minWidth:
+            return "Tags every image at least this many pixels wide."
+        }
+    }
+
+    private func save() {
+        let rule = AutoTagRule(isEnabled: true, condition: condition, value: value, tags: labels)
+        onSave(rule)
+        dismiss()
+    }
+}

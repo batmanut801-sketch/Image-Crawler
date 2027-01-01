@@ -203,6 +203,16 @@ struct SettingsView: View {
                 Text("Back up every session into one archive, or restore a backup archive as new sessions.")
             }
 
+            Section {
+                NavigationLink {
+                    AutoTagRulesView()
+                } label: {
+                    Label("Tag rules", systemImage: "wand.and.stars")
+                }
+            } footer: {
+                Text("Rules that tag images automatically when they match a host, format or width, on new crawls and on a session's images.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)

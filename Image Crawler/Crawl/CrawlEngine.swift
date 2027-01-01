@@ -122,6 +122,8 @@ enum CrawlEngine {
         await AntiBot.prepare()
         // Tags given to images before are applied to the same image when it is crawled again.
         let carriedTags = await TagCarryOver.load()
+        // Rules the user set up tag matching images as they are saved.
+        let autoTagRules = AutoTagRuleStore.enabledRulesSnapshot()
 
         var seenStartKeys = Set<String>()
         var starts: [(url: URL, depth: Int)] = []
@@ -233,7 +235,7 @@ enum CrawlEngine {
                             imagesFromPage += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags, autoTagRules: autoTagRules)
                                 return .image(result)
                             }
                         }
@@ -384,7 +386,8 @@ enum CrawlEngine {
         pacer: HostPacer,
         database: SessionDatabase,
         deadline: Date?,
-        carriedTags: TagCarryOver
+        carriedTags: TagCarryOver,
+        autoTagRules: [AutoTagRule]
     ) async -> ImageResult {
         // A continued session already holds this image: leave it untouched.
         if await database.hasImage(url: url.absoluteString) {
@@ -413,7 +416,7 @@ enum CrawlEngine {
             await limiter.release()
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
-        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database, carriedTags: carriedTags)
+        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database, carriedTags: carriedTags, autoTagRules: autoTagRules)
         result.crawlDelay = crawlDelay
         await limiter.release()
         return result
@@ -425,7 +428,8 @@ enum CrawlEngine {
         settings: CrawlSettings,
         session: URLSession,
         database: SessionDatabase,
-        carriedTags: TagCarryOver
+        carriedTags: TagCarryOver,
+        autoTagRules: [AutoTagRule]
     ) async -> ImageResult {
         if Task.isCancelled {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
@@ -471,11 +475,16 @@ enum CrawlEngine {
             let outcome = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, hash: hash, skipDuplicates: settings.skipDuplicateImages, data: data, thumb: thumb)
             switch outcome {
             case .inserted(let imageID):
+                var appliedTags = Set<String>()
                 if !carriedTags.isEmpty {
-                    let tags = carriedTags.tags(url: url.absoluteString, hash: hash)
-                    if !tags.isEmpty {
-                        await database.setTags(ids: [imageID], tags: tags)
-                    }
+                    appliedTags.formUnion(carriedTags.tags(url: url.absoluteString, hash: hash))
+                }
+                if !autoTagRules.isEmpty {
+                    let formatLabel = CrawlEngine.formatLabel(for: ImageDecoding.format(of: data))
+                    appliedTags.formUnion(AutoTagMatcher.tags(for: url.absoluteString, width: info.width, formatLabel: formatLabel, rules: autoTagRules))
+                }
+                if !appliedTags.isEmpty {
+                    await database.setTags(ids: [imageID], tags: Array(appliedTags))
                 }
                 let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)
                 return ImageResult(url: url.absoluteString, record: record, errorDescription: nil)
@@ -571,6 +580,16 @@ enum CrawlEngine {
     }
 
     // MARK: - Helpers
+
+    private static func formatLabel(for format: ImageFormat) -> String {
+        switch format {
+        case .jpeg: return "JPEG"
+        case .png: return "PNG"
+        case .gif: return "GIF"
+        case .webp: return "WebP"
+        case .other: return "Other"
+        }
+    }
 
     /// The key pages are deduplicated by; with query strings ignored, variants that
     /// differ only in their ?query part share one key.

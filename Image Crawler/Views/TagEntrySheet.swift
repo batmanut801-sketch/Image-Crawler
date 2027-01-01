@@ -82,6 +82,75 @@ enum TagSuggestion {
         }
         return labels.joined(separator: ", ")
     }
+
+    /// The known tags that match what is being typed, leaving out the labels
+    /// already entered.
+    static func suggestions(from allTags: [String], for text: String) -> [String] {
+        let parts = text.components(separatedBy: ",")
+        var completed = Set<String>()
+        for part in parts.dropLast() {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !trimmed.isEmpty {
+                completed.insert(trimmed)
+            }
+        }
+        let partial = (parts.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let candidates = allTags.filter { tag in
+            let lowered = tag.lowercased()
+            guard !completed.contains(lowered) else { return false }
+            if partial.isEmpty { return true }
+            return lowered.contains(partial)
+        }
+        guard !partial.isEmpty else { return candidates }
+        let prefix = candidates.filter { $0.lowercased().hasPrefix(partial) }
+        let partialMatches = candidates.filter { !$0.lowercased().hasPrefix(partial) }
+        return prefix + partialMatches
+    }
+}
+
+/// The one-tap tag suggestions used wherever labels are typed.
+struct TagSuggestionChips: View {
+    @Binding var text: String
+
+    @ObservedObject private var knownTags = KnownTagsStore.shared
+    @ObservedObject private var tagColors = TagColorStore.shared
+    @Environment(\.appAccentColor) private var accent
+
+    var body: some View {
+        Group {
+            let suggestions = TagSuggestion.suggestions(from: knownTags.tags, for: text)
+            if !suggestions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions, id: \.self) { tag in
+                            Button {
+                                text = TagSuggestion.adding(tag, to: text)
+                            } label: {
+                                suggestionLabel(tag)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add tag \(tag)")
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .task {
+            await knownTags.loadIfNeeded()
+            await tagColors.loadIfNeeded()
+        }
+    }
+
+    private func suggestionLabel(_ tag: String) -> some View {
+        let color = tagColors.color(for: tag)?.color ?? accent
+        return Text(tag)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(color.opacity(0.14), in: Capsule())
+    }
 }
 
 struct TagEntrySheet: View {
@@ -110,27 +179,14 @@ struct TagEntrySheet: View {
                 }
 
                 Section {
-                    if suggestions.isEmpty {
+                    if TagSuggestion.suggestions(from: knownTags.tags, for: text).isEmpty {
                         Text(knownTags.tags.isEmpty
                              ? "Tags you add show up here for next time."
                              : "No other tags match what you are typing.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(suggestions, id: \.self) { tag in
-                                    Button {
-                                        text = TagSuggestion.adding(tag, to: text)
-                                    } label: {
-                                        suggestionLabel(tag)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Add tag \(tag)")
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
+                        TagSuggestionChips(text: $text)
                     }
                 } header: {
                     Text("Existing tags")
@@ -158,50 +214,6 @@ struct TagEntrySheet: View {
             try? await Task.sleep(nanoseconds: 350_000_000)
             isEditing = true
         }
-    }
-
-    private func suggestionLabel(_ tag: String) -> some View {
-        let color = tagColors.color(for: tag)?.color ?? accent
-        return Text(tag)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(color)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(color.opacity(0.14), in: Capsule())
-    }
-
-    private var parts: [String] {
-        text.components(separatedBy: ",")
-    }
-
-    private var completedLabels: Set<String> {
-        var labels = Set<String>()
-        for part in parts.dropLast() {
-            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !trimmed.isEmpty {
-                labels.insert(trimmed)
-            }
-        }
-        return labels
-    }
-
-    private var partialToken: String {
-        (parts.last ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    private var suggestions: [String] {
-        let completed = completedLabels
-        let partial = partialToken
-        let candidates = knownTags.tags.filter { tag in
-            let lowered = tag.lowercased()
-            guard !completed.contains(lowered) else { return false }
-            if partial.isEmpty { return true }
-            return lowered.contains(partial)
-        }
-        guard !partial.isEmpty else { return candidates }
-        let prefix = candidates.filter { $0.lowercased().hasPrefix(partial) }
-        let partialMatches = candidates.filter { !$0.lowercased().hasPrefix(partial) }
-        return prefix + partialMatches
     }
 
     private func save() {

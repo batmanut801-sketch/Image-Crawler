@@ -328,6 +328,12 @@ struct SessionDetailView: View {
                             Label("Tags", systemImage: "tag")
                         }
                         Button {
+                            applyAutoTagRules()
+                        } label: {
+                            Label("Apply tag rules", systemImage: "wand.and.stars")
+                        }
+                        .disabled(records.isEmpty)
+                        Button {
                             showingHosts = true
                         } label: {
                             Label("Hosts", systemImage: "globe")
@@ -1810,6 +1816,38 @@ struct SessionDetailView: View {
         availableTags = await database.allTags()
         if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
             tagFilter = .all
+        }
+    }
+
+    private func applyAutoTagRules() {
+        guard let database, !isWorking, !records.isEmpty else { return }
+        let rules = AutoTagRuleStore.shared.enabledRules
+        guard !rules.isEmpty else {
+            showLinkNotice("No tag rules are switched on")
+            return
+        }
+        let targets = records
+        let formats = formatsByImage
+        let existingTags = tagsByImage
+        isWorking = true
+        Task { @MainActor in
+            var tagged = 0
+            for record in targets {
+                let ruleTags = AutoTagMatcher.tags(for: record, formatLabel: formats[record.id], rules: rules)
+                guard !ruleTags.isEmpty else { continue }
+                let current = existingTags[record.id] ?? []
+                let additions = ruleTags.filter { !current.contains($0) }
+                guard !additions.isEmpty else { continue }
+                await database.setTags(ids: [record.id], tags: current + additions)
+                tagged += 1
+            }
+            isWorking = false
+            await reloadTags()
+            if tagged > 0 {
+                showLinkNotice("Tagged \(tagged) \(tagged == 1 ? "image" : "images") with rules")
+            } else {
+                showLinkNotice("Matching images already carry their rule tags")
+            }
         }
     }
 
