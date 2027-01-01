@@ -117,6 +117,51 @@ final class SiteGroupStore: ObservableObject {
                 "https://www.macstories.net"
             ],
             isBuiltIn: true
+        ),
+        SiteGroup(
+            id: "builtin.4chan",
+            name: "4chan boards",
+            sites: [
+                "https://www.4chan.org",
+                "https://boards.4chan.org/a/",
+                "https://boards.4chan.org/b/",
+                "https://boards.4chan.org/c/",
+                "https://boards.4chan.org/g/",
+                "https://boards.4chan.org/k/",
+                "https://boards.4chan.org/m/",
+                "https://boards.4chan.org/o/",
+                "https://boards.4chan.org/p/",
+                "https://boards.4chan.org/pol/",
+                "https://boards.4chan.org/s/",
+                "https://boards.4chan.org/sci/",
+                "https://boards.4chan.org/tg/",
+                "https://boards.4chan.org/tv/",
+                "https://boards.4chan.org/v/",
+                "https://boards.4chan.org/vg/",
+                "https://boards.4chan.org/vip/",
+                "https://boards.4chan.org/vm/",
+                "https://boards.4chan.org/vp/",
+                "https://boards.4chan.org/vr/",
+                "https://boards.4chan.org/w/",
+                "https://boards.4chan.org/wg/",
+                "https://boards.4chan.org/wsr/",
+                "https://boards.4chan.org/x/",
+                "https://boards.4chan.org/h/",
+                "https://boards.4chan.org/hm/",
+                "https://boards.4chan.org/diy/",
+                "https://boards.4chan.org/fit/",
+                "https://boards.4chan.org/int/",
+                "https://boards.4chan.org/lit/",
+                "https://boards.4chan.org/mu/",
+                "https://boards.4chan.org/out/",
+                "https://boards.4chan.org/po/",
+                "https://boards.4chan.org/qst/",
+                "https://boards.4chan.org/r9k/",
+                "https://boards.4chan.org/trv/",
+                "https://boards.4chan.org/wall/",
+                "https://boards.4chan.org/wsg/"
+            ],
+            isBuiltIn: true
         )
     ]
 
