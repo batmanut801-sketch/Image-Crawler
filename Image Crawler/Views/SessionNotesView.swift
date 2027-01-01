@@ -29,6 +29,7 @@ struct SessionNotesView: View {
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var sort: SessionNotesSort = .newest
+    @State private var pinnedOnly = false
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
     @State private var noteToRemove: SessionNoteEntry?
@@ -38,11 +39,12 @@ struct SessionNotesView: View {
     }
 
     private var filteredEntries: [SessionNoteEntry] {
+        let base = pinnedOnly ? entries.filter { $0.pinned } : entries
         let matched: [SessionNoteEntry]
         if query.isEmpty {
-            matched = entries
+            matched = base
         } else {
-            matched = entries.filter { entry in
+            matched = base.filter { entry in
                 entry.summary.name.lowercased().contains(query)
                     || entry.note.lowercased().contains(query)
             }
@@ -68,17 +70,31 @@ struct SessionNotesView: View {
                     searchField
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
+                    if pinnedOnly {
+                        pinnedFilterChip
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 4)
+                    }
                     if filteredEntries.isEmpty {
                         VStack(spacing: 12) {
-                            Text("No note matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                            Text(emptyResultText)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
-                            Button("Clear search") {
-                                searchText = ""
+                            if !query.isEmpty {
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent)
+                            if pinnedOnly {
+                                Button("Show all notes") {
+                                    pinnedOnly = false
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
                         .padding(.top, 32)
                         Spacer(minLength: 0)
@@ -125,6 +141,17 @@ struct SessionNotesView: View {
                     .accessibilityLabel("Sort notes")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $pinnedOnly) {
+                            Text("All notes").tag(false)
+                            Text("Pinned notes").tag(true)
+                        }
+                    } label: {
+                        Image(systemName: pinnedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter notes")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         exportCSV()
                     } label: {
@@ -166,6 +193,41 @@ struct SessionNotesView: View {
             Text("The note on “\(entry.summary.name)” is cleared. The session and its images are kept.")
         }
         .task { await load() }
+    }
+
+    private var pinnedFilterChip: some View {
+        HStack {
+            Button {
+                pinnedOnly = false
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                    Text("Pinned notes")
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove Pinned notes filter")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var emptyResultText: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if pinnedOnly {
+            if trimmed.isEmpty {
+                return "No pinned notes yet. Pin a note from its menu to keep it here."
+            }
+            return "No pinned note matches “\(trimmed)”."
+        }
+        return "No note matches “\(trimmed)”."
     }
 
     private func copySummary() {
