@@ -759,6 +759,9 @@ struct AllSessionsOverviewView: View {
         if deleted > 0 {
             text += " · \(deleted) deleted · \(byteText(deletedBytes))"
         }
+        if let durationText = summary.durationText {
+            text += " · \(durationText)"
+        }
         return text
     }
 
