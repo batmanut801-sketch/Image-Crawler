@@ -151,6 +151,14 @@ struct PresetsView: View {
                     }
                     .accessibilityLabel("Copy summary")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareSummary()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share as text")
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -224,11 +232,8 @@ struct PresetsView: View {
         showNotice("Duplicated as “\(copyName)”")
     }
 
-    private func copySummary() {
-        let listed = filteredPresets
-        guard !listed.isEmpty else { return }
-        var blocks: [String] = []
-        for preset in listed {
+    private func presetBlocks(_ listed: [CrawlPreset]) -> [String] {
+        listed.map { preset in
             var lines: [String] = ["\(preset.name)"]
             if presetStore.defaultPresetID == preset.id {
                 lines.append("Default preset")
@@ -238,10 +243,28 @@ struct PresetsView: View {
                 lines.append("Addresses:")
                 lines.append(contentsOf: addresses)
             }
-            blocks.append(lines.joined(separator: "\n"))
+            return lines.joined(separator: "\n")
         }
-        UIPasteboard.general.string = blocks.joined(separator: "\n\n")
+    }
+
+    private func copySummary() {
+        let listed = filteredPresets
+        guard !listed.isEmpty else { return }
+        UIPasteboard.general.string = presetBlocks(listed).joined(separator: "\n\n")
         showNotice(listed.count == 1 ? "Copied 1 preset" : "Copied \(listed.count) presets")
+    }
+
+    private func shareSummary() {
+        let listed = filteredPresets
+        guard !listed.isEmpty else { return }
+        let text = presetBlocks(listed).joined(separator: "\n\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-presets.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            showNotice("Could not write the file.")
+        }
     }
 
     private func sharePreset(_ preset: CrawlPreset) {
