@@ -20,9 +20,26 @@ struct UntaggedImagesView: View {
     @State private var groups: [SessionUntagged] = []
     @State private var isLoading = true
     @State private var openSession: SessionSummary?
+    @State private var searchText = ""
 
     private var totalCount: Int {
         groups.reduce(0) { $0 + $1.images.count }
+    }
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredGroups: [SessionUntagged] {
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group -> SessionUntagged? in
+            if group.summary.name.lowercased().contains(query) {
+                return group
+            }
+            let matched = group.images.filter { $0.url.lowercased().contains(query) }
+            guard !matched.isEmpty else { return nil }
+            return SessionUntagged(summary: group.summary, images: matched)
+        }
     }
 
     var body: some View {
@@ -39,11 +56,17 @@ struct UntaggedImagesView: View {
                         .padding(.top, 8)
                         .padding(.bottom, 8)
                     List {
-                        ForEach(groups) { group in
-                            sessionCard(group)
-                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        if filteredGroups.isEmpty {
+                            ContentUnavailableView.search(text: searchText)
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
+                        } else {
+                            ForEach(filteredGroups) { group in
+                                sessionCard(group)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
                         }
                     }
                     .listStyle(.insetGrouped)
@@ -53,6 +76,7 @@ struct UntaggedImagesView: View {
         }
         .navigationTitle("Untagged images")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images or sessions")
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
         }
