@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct StorageBreakdownView: View {
     @Environment(\.appAccentColor) private var accent
@@ -110,6 +111,11 @@ struct StorageBreakdownView: View {
                             Label("Trim small images", systemImage: "scissors")
                         }
                         Button {
+                            copySummary()
+                        } label: {
+                            Label("Copy summary", systemImage: "doc.on.doc")
+                        }
+                        Button {
                             exportCSV()
                         } label: {
                             Label("Export CSV", systemImage: "tablecells")
@@ -198,6 +204,26 @@ struct StorageBreakdownView: View {
                 showNotice("Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted")
             }
         }
+    }
+
+    private func copySummary() {
+        let listed = rows
+        guard !listed.isEmpty else { return }
+        var lines: [String] = [
+            "Image Crawler — storage breakdown",
+            "",
+            "Total storage: \(byteText(totalBytes))",
+            "Images: \(totalImages)",
+            "Sessions: \(listed.count)",
+            ""
+        ]
+        for row in listed {
+            let summary = row.summary
+            let imageLabel = summary.imageCount == 1 ? "1 image" : "\(summary.imageCount) images"
+            lines.append("\(summary.name) · \(imageLabel) · \(byteText(summary.storageBytes)) images · \(byteText(summary.deletedBytes)) deleted · \(byteText(row.totalBytes)) total")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showNotice("Storage breakdown copied")
     }
 
     private func exportCSV() {
