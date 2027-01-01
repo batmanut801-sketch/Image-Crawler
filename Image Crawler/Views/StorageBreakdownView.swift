@@ -34,6 +34,7 @@ struct StorageBreakdownView: View {
     @State private var searchText = ""
     @State private var sort: StorageSort = .largestStorage
     @State private var emptyTarget: Row?
+    @State private var confirmingEmptyAll = false
     @State private var isEmptying = false
 
     private struct Row: Identifiable {
@@ -84,6 +85,10 @@ struct StorageBreakdownView: View {
 
     private var totalDeleted: Int {
         sessions.reduce(0) { $0 + $1.deletedCount }
+    }
+
+    private var totalDeletedBytes: Int {
+        sessions.reduce(0) { $0 + max(0, $1.deletedBytes) }
     }
 
     private var query: String {
@@ -182,6 +187,12 @@ struct StorageBreakdownView: View {
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
                         }
+                        Button(role: .destructive) {
+                            confirmingEmptyAll = true
+                        } label: {
+                            Label("Empty all recently deleted", systemImage: "trash")
+                        }
+                        .disabled(totalDeleted == 0 || isEmptying || isPreparingTrim || isTrimming)
                         Button {
                             copySummary()
                         } label: {
@@ -228,6 +239,18 @@ struct StorageBreakdownView: View {
             let imagesText = count == 1 ? "1 image" : "\(count) images"
             Text("Permanently removes \(imagesText) (\(byteText(row.summary.deletedBytes))). They can no longer be restored.")
         }
+        .confirmationDialog(
+            "Empty all recently deleted?",
+            isPresented: $confirmingEmptyAll,
+            titleVisibility: .visible
+        ) {
+            Button("Empty", role: .destructive) {
+                emptyAllDeleted()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(emptyAllMessage)
+        }
         .navigationDestination(isPresented: $showingLargest) {
             LargestImagesView()
         }
@@ -235,6 +258,37 @@ struct StorageBreakdownView: View {
             DuplicateImagesView()
         }
         .task { await load() }
+    }
+
+    private var emptyAllMessage: String {
+        let count = totalDeleted
+        let imagesText = count == 1 ? "1 image" : "\(count) images"
+        return "Permanently removes \(imagesText) (\(byteText(totalDeletedBytes))) from every session's recently deleted list. They can no longer be restored."
+    }
+
+    private func emptyAllDeleted() {
+        guard !isEmptying, totalDeleted > 0 else { return }
+        isEmptying = true
+        let sessionIDs = sessions.map { $0.id }
+        Task { @MainActor in
+            var removed = 0
+            var freed = 0
+            for sessionID in sessionIDs {
+                let url = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: url) else { continue }
+                removed += await database.deletedCount()
+                freed += await database.deletedStorageBytes()
+                await database.clearDeletedImages()
+                await database.close()
+            }
+            isEmptying = false
+            await load()
+            if removed > 0 {
+                showNotice("Emptied \(removed) \(removed == 1 ? "image" : "images") · freed \(byteText(freed))")
+            } else {
+                showNotice("Nothing to empty")
+            }
+        }
     }
 
     private var workingOverlay: some View {
