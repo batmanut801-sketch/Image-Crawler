@@ -158,6 +158,7 @@ struct SessionCompareView: View {
             "Images\t\(firstStats.imageCount)\t\(secondStats.imageCount)",
             "Storage\t\(byteText(firstStats.totalBytes))\t\(byteText(secondStats.totalBytes))",
             "Pages\t\(firstStats.pageCount)\t\(secondStats.pageCount)",
+            "Crawl time\t\(crawlTimeText(firstCrawlSeconds))\t\(crawlTimeText(secondCrawlSeconds))",
             "2xx success\t\(firstStats.status2xx)\t\(secondStats.status2xx)",
             "3xx redirect\t\(firstStats.status3xx)\t\(secondStats.status3xx)",
             "4xx client error\t\(firstStats.status4xx)\t\(secondStats.status4xx)",
