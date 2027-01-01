@@ -120,6 +120,9 @@ struct SessionsView: View {
     @State private var showingPrefix = false
     @State private var prefixText = ""
     @State private var isPrefixing = false
+    @State private var showingRemovePrefix = false
+    @State private var removePrefixText = ""
+    @State private var isRemovingPrefix = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1023,6 +1026,20 @@ struct SessionsView: View {
                  ? "Puts the prefix in front of the selected session's name."
                  : "Puts the prefix in front of the names of the \(count) selected sessions.")
         }
+        .alert("Remove prefix", isPresented: $showingRemovePrefix) {
+            TextField("Prefix", text: $removePrefixText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Remove") {
+                applyRemovePrefixToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = selection.count
+            Text(count == 1
+                 ? "Strips the prefix from the front of the selected session's name when it starts with it."
+                 : "Strips the prefix from the front of the names of the \(count) selected sessions that start with it.")
+        }
         .onAppear {
             if !didApplyInitialDay, let initialDay {
                 didApplyInitialDay = true
@@ -1104,14 +1121,24 @@ struct SessionsView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button {
-                    prefixText = ""
-                    showingPrefix = true
+                Menu {
+                    Button {
+                        prefixText = ""
+                        showingPrefix = true
+                    } label: {
+                        Label("Add prefix", systemImage: "textformat")
+                    }
+                    Button {
+                        removePrefixText = ""
+                        showingRemovePrefix = true
+                    } label: {
+                        Label("Remove prefix", systemImage: "textformat.size.smaller")
+                    }
                 } label: {
                     Label("Prefix", systemImage: "textformat")
                 }
                 .buttonStyle(.bordered)
-                .disabled(selection.isEmpty || isPrefixing)
+                .disabled(selection.isEmpty || isPrefixing || isRemovingPrefix)
 
                 Spacer(minLength: 4)
 
@@ -1413,6 +1440,38 @@ struct SessionsView: View {
             isDuplicating = false
             await reload()
             let message = "Duplicated as “\(newName)” with \(imageCount) \(imageCount == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
+    }
+
+    private func applyRemovePrefixToSelection() {
+        let prefix = removePrefixText
+        guard !prefix.isEmpty, !selection.isEmpty, !isRemovingPrefix else { return }
+        let chosen = sessions.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        isRemovingPrefix = true
+        Task { @MainActor in
+            var renamed = 0
+            for summary in chosen where summary.name.hasPrefix(prefix) {
+                let stripped = String(summary.name.dropFirst(prefix.count))
+                let newName = stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !newName.isEmpty else { continue }
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                if let database = try? SessionDatabase(fileURL: databaseURL) {
+                    await database.setMeta("name", newName)
+                    await database.close()
+                    renamed += 1
+                }
+            }
+            isRemovingPrefix = false
+            await reload()
+            let message = renamed == 0 ? "No sessions were renamed" : "Renamed \(renamed) \(renamed == 1 ? "session" : "sessions")"
             copiedNotice = message
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
