@@ -2613,10 +2613,18 @@ struct SessionDetailView: View {
         guard !list.isEmpty else { return }
         var lines: [String] = []
         for page in list {
-            let label = page.hasTitle ? page.displayTitle : page.url
+            var parts: [String] = []
+            if page.hasTitle {
+                parts.append(page.displayTitle)
+            }
             let status = page.status == 0 ? "no response" : "HTTP \(page.status)"
             let images = "\(page.imageCount) \(page.imageCount == 1 ? "image" : "images")"
-            lines.append("\(label) · depth \(page.depth) · \(status) · \(images)")
+            parts.append("depth \(page.depth)")
+            parts.append(status)
+            parts.append(images)
+            lines.append("# " + parts.joined(separator: " · "))
+            lines.append(page.url)
+            lines.append("")
         }
         let text = lines.joined(separator: "\n")
         let cleanedName = (currentName.isEmpty ? summary.name : currentName)
