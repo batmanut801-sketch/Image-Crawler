@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NewCrawlView: View {
     @Environment(\.dismiss) private var dismiss
@@ -25,6 +26,8 @@ struct NewCrawlView: View {
     @State private var sitemapAddress = ""
     @State private var isImportingSitemap = false
     @State private var sitemapMessage: String?
+    @State private var showingAddressFilePicker = false
+    @State private var addressFileMessage: String?
 
     private struct PendingStart {
         let urls: [URL]
@@ -74,6 +77,20 @@ struct NewCrawlView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Enter the address of a sitemap.xml file. Its page addresses are added to the start addresses.")
+            }
+            .fileImporter(
+                isPresented: $showingAddressFilePicker,
+                allowedContentTypes: [.plainText],
+                allowsMultipleSelection: false
+            ) { outcome in
+                switch outcome {
+                case .success(let urls):
+                    if let url = urls.first {
+                        importAddressFile(url)
+                    }
+                case .failure:
+                    errorMessage = "The file could not be opened from Files."
+                }
             }
         }
     }
@@ -172,6 +189,16 @@ struct NewCrawlView: View {
                 .disabled(isImportingSitemap)
                 if let sitemapMessage {
                     Label(sitemapMessage, systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
+                Button {
+                    showingAddressFilePicker = true
+                } label: {
+                    Label("Import addresses", systemImage: "doc.text")
+                }
+                if let addressFileMessage {
+                    Label(addressFileMessage, systemImage: "checkmark.circle.fill")
                         .font(.footnote)
                         .foregroundStyle(.green)
                 }
@@ -334,6 +361,52 @@ struct NewCrawlView: View {
                 errorMessage = error.localizedDescription
             }
             isImportingSitemap = false
+        }
+    }
+
+    private func importAddressFile(_ url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        addressFileMessage = nil
+        errorMessage = nil
+        guard let data = try? Data(contentsOf: url) else {
+            errorMessage = "The file could not be read."
+            return
+        }
+        let text = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1)
+            ?? ""
+        var usable: [String] = []
+        var seen = Set<String>()
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            let candidate = trimmed.contains("://") ? trimmed : "https://" + trimmed
+            guard let parsed = URL(string: candidate),
+                  let scheme = parsed.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  let host = parsed.host,
+                  !host.isEmpty else { continue }
+            if seen.insert(parsed.absoluteString).inserted {
+                usable.append(parsed.absoluteString)
+            }
+        }
+        guard !usable.isEmpty else {
+            errorMessage = "No usable addresses were found in “\(url.lastPathComponent)”."
+            return
+        }
+        let added = addAddresses(usable)
+        let total = usable.count
+        if added == 0 {
+            addressFileMessage = "All \(total) address\(total == 1 ? "" : "es") from the file \(total == 1 ? "is" : "are") already listed."
+        } else if added == total {
+            addressFileMessage = "Added \(added) address\(added == 1 ? "" : "es") from the file."
+        } else {
+            addressFileMessage = "Added \(added) new address\(added == 1 ? "" : "es") from the file (\(total - added) already listed)."
         }
     }
 
