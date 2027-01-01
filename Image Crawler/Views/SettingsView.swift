@@ -213,6 +213,16 @@ struct SettingsView: View {
                 Text("Rules that tag images automatically when they match a host, format or width, on new crawls and on a session's images.")
             }
 
+            Section {
+                NavigationLink {
+                    StorageBreakdownView()
+                } label: {
+                    Label("Storage", systemImage: "internaldrive")
+                }
+            } footer: {
+                Text("Shows how much space your sessions use, with each session's images and recently deleted items.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)
