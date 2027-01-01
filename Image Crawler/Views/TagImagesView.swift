@@ -18,6 +18,14 @@ struct TagSessionImages: Identifiable {
     var id: String { summary.id }
 }
 
+enum TagImagesSort: String, CaseIterable, Identifiable {
+    case newest = "Newest first"
+    case largestFile = "Largest file"
+    case largestDimensions = "Largest dimensions"
+
+    var id: String { rawValue }
+}
+
 struct TagImagesView: View {
     let tag: String
 
@@ -26,6 +34,7 @@ struct TagImagesView: View {
     @State private var isLoading = true
     @State private var searchText = ""
     @State private var viewerRequest: ViewerRequest?
+    @State private var sort: TagImagesSort = .newest
     @State private var copiedNotice: String?
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
@@ -82,7 +91,7 @@ struct TagImagesView: View {
     }
 
     private var filteredGroups: [TagSessionImages] {
-        groups.compactMap { group in
+        let narrowed: [TagSessionImages] = groups.compactMap { group -> TagSessionImages? in
             let matched = group.images.filter { record in
                 guard galleryFilter.matches(record, formatLabel: group.formatsByImage[record.id]) else { return false }
                 guard !query.isEmpty else { return true }
@@ -91,6 +100,30 @@ struct TagImagesView: View {
             }
             guard !matched.isEmpty else { return nil }
             return TagSessionImages(summary: group.summary, images: matched, tagsByImage: group.tagsByImage, formatsByImage: group.formatsByImage)
+        }
+        guard sort != .newest else { return narrowed }
+        return narrowed.map { group in
+            TagSessionImages(
+                summary: group.summary,
+                images: sorted(group.images),
+                tagsByImage: group.tagsByImage,
+                formatsByImage: group.formatsByImage
+            )
+        }
+    }
+
+    private func sorted(_ images: [ImageRecord]) -> [ImageRecord] {
+        switch sort {
+        case .newest:
+            return images
+        case .largestFile:
+            return images.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
+        case .largestDimensions:
+            return images.sorted { lhs, rhs in
+                let leftArea = lhs.width * lhs.height
+                let rightArea = rhs.width * rhs.height
+                return leftArea != rightArea ? leftArea > rightArea : lhs.id > rhs.id
+            }
         }
     }
 
@@ -162,6 +195,18 @@ struct TagImagesView: View {
                 }
             }
             if !filteredGroups.isEmpty && !isSelecting {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(TagImagesSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort images")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save to album") {
                         saveToAlbum()
