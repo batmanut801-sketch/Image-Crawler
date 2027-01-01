@@ -38,6 +38,9 @@ struct SessionHostsView: View {
     @State private var sharePayload: SharePayload?
     @State private var searchText = ""
     @State private var sort: HostsSort = .mostImages
+    @State private var compareBase: HostCompareBase?
+    @State private var pendingComparison: HostCompareRequest?
+    @State private var comparison: HostCompareRequest?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -124,6 +127,26 @@ struct SessionHostsView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingComparison {
+                pendingComparison = nil
+                comparison = pending
+            }
+        }) { base in
+            HostComparePicker(baseHost: base.host, hosts: hosts.map { (host: $0.host, count: $0.count) }) { other in
+                pendingComparison = HostCompareRequest(firstHost: base.host, secondHost: other)
+                compareBase = nil
+            }
+        }
+        .navigationDestination(item: $comparison) { request in
+            HostCompareView(
+                summary: summary,
+                database: database,
+                hosts: hosts.map { (host: $0.host, count: $0.count) },
+                firstHost: request.firstHost,
+                secondHost: request.secondHost
+            )
         }
         .task { await load() }
     }
@@ -265,6 +288,11 @@ struct SessionHostsView: View {
                     Label("Copy host", systemImage: "doc.on.doc")
                 }
                 Button {
+                    compareBase = HostCompareBase(host: item.host)
+                } label: {
+                    Label("Compare hosts with…", systemImage: "square.split.2x1")
+                }
+                Button {
                     blockHost(item.host)
                 } label: {
                     Label("Block host", systemImage: "hand.raised.slash")
@@ -286,6 +314,11 @@ struct SessionHostsView: View {
                         copyHost(item.host)
                     } label: {
                         Label("Copy host", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        compareBase = HostCompareBase(host: item.host)
+                    } label: {
+                        Label("Compare hosts with…", systemImage: "square.split.2x1")
                     }
                     Button {
                         blockHost(item.host)
