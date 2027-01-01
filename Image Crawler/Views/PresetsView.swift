@@ -84,6 +84,11 @@ struct PresetsView: View {
                                         } label: {
                                             Label("Duplicate", systemImage: "plus.square.on.square")
                                         }
+                                        Button {
+                                            saveForLater(of: preset)
+                                        } label: {
+                                            Label("Save for later", systemImage: "clock")
+                                        }
                                         if presetStore.defaultPresetID == preset.id {
                                             Button {
                                                 presetStore.setDefault(nil)
@@ -220,6 +225,21 @@ struct PresetsView: View {
         } message: {
             Text("The preset keeps its settings and default marking.")
         }
+    }
+
+    private func saveForLater(of preset: CrawlPreset) {
+        let addresses = (preset.addresses ?? []).filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !addresses.isEmpty else {
+            showNotice("This preset carries no addresses")
+            return
+        }
+        var added = 0
+        for address in addresses where CrawlLaterStore.shared.add(address) {
+            added += 1
+        }
+        showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
     }
 
     private func duplicatePreset(_ preset: CrawlPreset) {
