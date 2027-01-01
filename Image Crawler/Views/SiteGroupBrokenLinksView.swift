@@ -214,6 +214,29 @@ struct SiteGroupBrokenLinksView: View {
             } label: {
                 Label("Open address", systemImage: "globe")
             }
+            Button {
+                saveForLater(item.address)
+            } label: {
+                Label("Save for later", systemImage: "clock")
+            }
+        }
+    }
+
+    private func saveForLater(_ address: String) {
+        guard CrawlLaterStore.shared.add(address) else {
+            showNotice("The address could not be saved")
+            return
+        }
+        showNotice("Added to Crawl later")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
