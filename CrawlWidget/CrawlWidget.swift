@@ -16,6 +16,7 @@ private struct WidgetSnapshotData: Codable {
     let favouriteCount: Int
     let deletedCount: Int
     let deletedBytes: Int
+    let pageCount: Int
 
     enum CodingKeys: String, CodingKey {
         case sessionName
@@ -23,6 +24,7 @@ private struct WidgetSnapshotData: Codable {
         case favouriteCount
         case deletedCount
         case deletedBytes
+        case pageCount
     }
 
     init(from decoder: Decoder) throws {
@@ -32,6 +34,7 @@ private struct WidgetSnapshotData: Codable {
         favouriteCount = try container.decodeIfPresent(Int.self, forKey: .favouriteCount) ?? 0
         deletedCount = try container.decodeIfPresent(Int.self, forKey: .deletedCount) ?? 0
         deletedBytes = try container.decodeIfPresent(Int.self, forKey: .deletedBytes) ?? 0
+        pageCount = try container.decodeIfPresent(Int.self, forKey: .pageCount) ?? 0
     }
 }
 
@@ -52,12 +55,13 @@ struct CrawlWidgetEntry: TimelineEntry {
     let favouriteCount: Int
     let deletedCount: Int
     let deletedBytes: Int
+    let pageCount: Int
     let images: [UIImage]
 }
 
 struct CrawlWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> CrawlWidgetEntry {
-        CrawlWidgetEntry(date: Date(), sessionName: "Image Crawler", imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, images: [])
+        CrawlWidgetEntry(date: Date(), sessionName: "Image Crawler", imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, pageCount: 0, images: [])
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CrawlWidgetEntry) -> Void) {
@@ -73,12 +77,12 @@ struct CrawlWidgetProvider: TimelineProvider {
     private func loadEntry() -> CrawlWidgetEntry {
         let now = Date()
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetShared.groupIdentifier) else {
-            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, images: [])
+            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, pageCount: 0, images: [])
         }
         let snapshotURL = container.appendingPathComponent(WidgetShared.snapshotFileName)
         guard let data = try? Data(contentsOf: snapshotURL),
               let snapshot = try? JSONDecoder().decode(WidgetSnapshotData.self, from: data) else {
-            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, images: [])
+            return CrawlWidgetEntry(date: now, sessionName: nil, imageCount: 0, favouriteCount: 0, deletedCount: 0, deletedBytes: 0, pageCount: 0, images: [])
         }
         var images: [UIImage] = []
         for index in 0..<WidgetShared.thumbnailCount {
@@ -87,7 +91,7 @@ struct CrawlWidgetProvider: TimelineProvider {
                 images.append(image)
             }
         }
-        return CrawlWidgetEntry(date: now, sessionName: snapshot.sessionName, imageCount: snapshot.imageCount, favouriteCount: snapshot.favouriteCount, deletedCount: snapshot.deletedCount, deletedBytes: snapshot.deletedBytes, images: images)
+        return CrawlWidgetEntry(date: now, sessionName: snapshot.sessionName, imageCount: snapshot.imageCount, favouriteCount: snapshot.favouriteCount, deletedCount: snapshot.deletedCount, deletedBytes: snapshot.deletedBytes, pageCount: snapshot.pageCount, images: images)
     }
 }
 
@@ -123,8 +127,13 @@ struct CrawlWidgetEntryView: View {
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        if entry.favouriteCount > 0 || entry.deletedCount > 0 {
+                        if entry.favouriteCount > 0 || entry.deletedCount > 0 || entry.pageCount > 0 {
                             Spacer(minLength: 0)
+                            if entry.pageCount > 0 {
+                                Label("\(entry.pageCount)", systemImage: "doc.text")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             if entry.favouriteCount > 0 {
                                 Label("\(entry.favouriteCount)", systemImage: "star.fill")
                                     .font(.caption2)
@@ -186,6 +195,9 @@ struct CrawlWidgetEntryView: View {
                     }
                     HStack(spacing: 6) {
                         Text("\(entry.imageCount) \(entry.imageCount == 1 ? "image" : "images")")
+                        if entry.pageCount > 0 {
+                            Label("\(entry.pageCount)", systemImage: "doc.text")
+                        }
                         if entry.favouriteCount > 0 {
                             Label("\(entry.favouriteCount)", systemImage: "star.fill")
                         }

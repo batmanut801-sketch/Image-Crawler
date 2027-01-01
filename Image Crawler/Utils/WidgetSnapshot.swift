@@ -16,6 +16,7 @@ struct WidgetSnapshotData: Codable {
     let favouriteCount: Int
     let deletedCount: Int
     let deletedBytes: Int
+    let pageCount: Int
 
     enum CodingKeys: String, CodingKey {
         case sessionName
@@ -23,14 +24,16 @@ struct WidgetSnapshotData: Codable {
         case favouriteCount
         case deletedCount
         case deletedBytes
+        case pageCount
     }
 
-    init(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int) {
+    init(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int, pageCount: Int) {
         self.sessionName = sessionName
         self.imageCount = imageCount
         self.favouriteCount = favouriteCount
         self.deletedCount = deletedCount
         self.deletedBytes = deletedBytes
+        self.pageCount = pageCount
     }
 
     init(from decoder: Decoder) throws {
@@ -40,6 +43,7 @@ struct WidgetSnapshotData: Codable {
         favouriteCount = try container.decodeIfPresent(Int.self, forKey: .favouriteCount) ?? 0
         deletedCount = try container.decodeIfPresent(Int.self, forKey: .deletedCount) ?? 0
         deletedBytes = try container.decodeIfPresent(Int.self, forKey: .deletedBytes) ?? 0
+        pageCount = try container.decodeIfPresent(Int.self, forKey: .pageCount) ?? 0
     }
 }
 
@@ -52,11 +56,11 @@ enum WidgetSnapshot {
         "widget-thumb-\(index).jpg"
     }
 
-    static func update(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int, thumbnails: [Data]) {
+    static func update(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int, pageCount: Int, thumbnails: [Data]) {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
             return
         }
-        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount, favouriteCount: favouriteCount, deletedCount: deletedCount, deletedBytes: deletedBytes)) {
+        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount, favouriteCount: favouriteCount, deletedCount: deletedCount, deletedBytes: deletedBytes, pageCount: pageCount)) {
             try? data.write(to: container.appendingPathComponent(snapshotFileName), options: .atomic)
         }
         for index in 0..<thumbnailCount {
