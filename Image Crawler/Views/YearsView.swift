@@ -22,6 +22,7 @@ struct YearsView: View {
     @State private var isLoading = true
     @State private var selectedYear: ActivityYear?
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
 
     private var totalSessions: Int {
         years.reduce(0) { $0 + $1.sessionCount }
@@ -73,10 +74,34 @@ struct YearsView: View {
                     }
                     .accessibilityLabel("Share years")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyBreakdown()
+                        } label: {
+                            Label("Copy breakdown", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .navigationDestination(item: $selectedYear) { year in
             SessionsView(initialYear: year.year)
@@ -93,6 +118,20 @@ struct YearsView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copyBreakdown() {
+        let listed = years
+        guard !listed.isEmpty else { return }
+        UIPasteboard.general.string = breakdownText()
+        let message = "Breakdown copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
