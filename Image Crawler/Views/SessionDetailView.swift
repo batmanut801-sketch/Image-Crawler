@@ -408,6 +408,12 @@ struct SessionDetailView: View {
                             Label("Copy links", systemImage: "link")
                         }
                         Button {
+                            exportAddresses()
+                        } label: {
+                            Label("Export addresses", systemImage: "doc.plaintext")
+                        }
+                        .disabled(records.isEmpty)
+                        Button {
                             showingRecentlyDeleted = true
                         } label: {
                             Label("Recently deleted", systemImage: "trash")
@@ -2488,6 +2494,22 @@ struct SessionDetailView: View {
                 sharePayload = SharePayload(urls: [archiveURL])
             } catch {
                 isExportingArchive = false
+                archiveError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportAddresses() {
+        guard let database, !records.isEmpty else { return }
+        let name = currentName.isEmpty ? summary.name : currentName
+        let allRecords = records
+        archiveError = nil
+        Task { @MainActor in
+            let tags = await database.allImageTags()
+            do {
+                let url = try ImageLinkExporter.export(sessionName: name, records: allRecords, tagsByImage: tags)
+                sharePayload = SharePayload(urls: [url])
+            } catch {
                 archiveError = error.localizedDescription
             }
         }
