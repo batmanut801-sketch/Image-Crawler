@@ -32,6 +32,7 @@ struct RecentlyViewedView: View {
     @State private var removedEntry: ViewedImageEntry?
     @State private var removedIndex: Int?
     @State private var undoNotice: String?
+    @State private var copiedNotice: String?
 
     private var visibleEntries: [ViewedImageEntry] {
         store.entries.filter { !missing.contains($0.id) }
@@ -136,6 +137,15 @@ struct RecentlyViewedView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 16)
                 .transition(.opacity)
+            } else if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("Recently viewed")
@@ -156,6 +166,15 @@ struct RecentlyViewedView: View {
                 }
                 .disabled(visibleEntries.isEmpty)
                 .accessibilityLabel("Filter by session")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copySummary()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(filteredEntries.isEmpty)
+                .accessibilityLabel("Copy summary")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -185,6 +204,7 @@ struct RecentlyViewedView: View {
                 missing = []
                 selectedSessionID = nil
                 undoNotice = nil
+                copiedNotice = nil
                 removedEntry = nil
                 removedIndex = nil
             }
@@ -293,6 +313,25 @@ struct RecentlyViewedView: View {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
         return "Opened \(formatter.localizedString(for: date, relativeTo: Date()))"
+    }
+
+    private func copySummary() {
+        let listed = filteredEntries
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { entry -> String in
+            let name = entry.sessionName.isEmpty ? "Untitled crawl" : entry.sessionName
+            let opened = Date(timeIntervalSince1970: entry.openedAt).formatted(date: .abbreviated, time: .shortened)
+            return "\(name) — \(entry.width)×\(entry.height) px — \(opened)"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = "Copied \(listed.count) \(listed.count == 1 ? "image" : "images")"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func shareRecentlyViewed() {
