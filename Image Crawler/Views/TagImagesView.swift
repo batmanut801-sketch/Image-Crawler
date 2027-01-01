@@ -217,14 +217,6 @@ struct TagImagesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        copyLinks()
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .accessibilityLabel("Copy links")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
                         showingContactSheetOptions = true
                     } label: {
                         Image(systemName: "doc.richtext")
@@ -243,6 +235,11 @@ struct TagImagesView: View {
                             showingTrimSheet = true
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
+                        }
+                        Button {
+                            copyLinks()
+                        } label: {
+                            Label("Copy links", systemImage: "link")
                         }
                         Button {
                             exportAddresses()
