@@ -239,6 +239,16 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    AllBrokenLinksView()
+                } label: {
+                    Label("Check all image links", systemImage: "link")
+                }
+            } footer: {
+                Text("Asks the network whether the image links of every session still respond and lists the ones that fail, grouped by session.")
+            }
+
+            Section {
                 Picker("Keep deleted images", selection: $retentionStore.days) {
                     ForEach(RecentlyDeletedRetentionStore.optionDays, id: \.self) { days in
                         Text(RecentlyDeletedRetentionStore.label(for: days)).tag(days)

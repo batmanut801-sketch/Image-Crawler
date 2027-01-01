@@ -235,28 +235,21 @@ struct BrokenLinksView: View {
     private func checkLinks() async {
         let all = await database.records()
         records = all
-        let checkable = all.filter { record in
-            guard let scheme = URL(string: record.url)?.scheme?.lowercased() else { return false }
-            return scheme == "http" || scheme == "https"
-        }
+        let checkable = ImageLinkChecker.checkableRecords(all)
         checkedCount = checkable.count
         guard !checkable.isEmpty else {
             failed = []
             isLoading = false
             return
         }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 30
-        configuration.httpMaximumConnectionsPerHost = 6
-        let session = URLSession(configuration: configuration)
+        let session = ImageLinkChecker.makeSession()
         let limiter = AsyncLimiter(limit: 6)
         var failures: [BrokenLink] = []
         await withTaskGroup(of: BrokenLink?.self) { group in
             for record in checkable {
                 group.addTask {
                     await limiter.acquire()
-                    let reason = await BrokenLinksView.check(urlString: record.url, session: session)
+                    let reason = await ImageLinkChecker.check(urlString: record.url, session: session)
                     await limiter.release()
                     if let reason {
                         return BrokenLink(record: record, reason: reason)
@@ -273,23 +266,5 @@ struct BrokenLinksView: View {
         session.finishTasksAndInvalidate()
         failed = failures.sorted { $0.record.id < $1.record.id }
         isLoading = false
-    }
-
-    private static func check(urlString: String, session: URLSession) async -> String? {
-        guard let url = URL(string: urlString) else { return "Invalid address" }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        request.setValue(CrawlSettings.defaultUserAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("image/avif,image/webp,image/apng,image/*,*/*;q=0.6", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 15
-        do {
-            let (_, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return "No response" }
-            if (200..<400).contains(http.statusCode) { return nil }
-            return "HTTP \(http.statusCode)"
-        } catch {
-            return error.localizedDescription
-        }
     }
 }
