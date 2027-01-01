@@ -235,6 +235,26 @@ actor SessionDatabase {
         return result
     }
 
+    /// The session's biggest saved image by file size, if it has any.
+    func largestImage() -> ImageRecord? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images ORDER BY byte_size DESC, id ASC LIMIT 1;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        let id = sqlite3_column_int64(statement, 0)
+        let url = SessionDatabase.columnText(statement, 1) ?? ""
+        let source = SessionDatabase.columnText(statement, 2) ?? ""
+        let byteSize = Int(sqlite3_column_int64(statement, 3))
+        let width = Int(sqlite3_column_int64(statement, 4))
+        let height = Int(sqlite3_column_int64(statement, 5))
+        let thumb = SessionDatabase.columnBlob(statement, 6)
+        let createdAt = sqlite3_column_double(statement, 7)
+        let favourite = sqlite3_column_int64(statement, 8) != 0
+        return ImageRecord(id: id, url: url, sourcePage: source, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite)
+    }
+
     func searchImages(query: String) -> [ImageRecord] {
         guard let handle else { return [] }
         let pattern = "%\(SessionDatabase.likeEscaped(query))%"

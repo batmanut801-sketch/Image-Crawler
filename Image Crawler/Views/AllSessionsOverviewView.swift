@@ -104,6 +104,11 @@ enum SessionRanking: String, CaseIterable, Identifiable {
 }
 
 struct AllSessionsOverviewView: View {
+    private struct LargestImageEntry {
+        let summary: SessionSummary
+        let record: ImageRecord
+    }
+
     @EnvironmentObject private var settingsStore: SettingsStore
 
     @State private var overview: AllSessionsOverview?
@@ -120,6 +125,8 @@ struct AllSessionsOverviewView: View {
     @State private var copiedNotice: String?
     @State private var confirmingClearDeleted = false
     @State private var isClearingDeleted = false
+    @State private var largestImage: LargestImageEntry?
+    @State private var viewerRequest: ViewerRequest?
     @State private var recentlyDeletedTarget: SessionSummary?
     @State private var overviewTarget: SessionSummary?
     @State private var restoreTarget: SessionSummary?
@@ -137,6 +144,7 @@ struct AllSessionsOverviewView: View {
                         sessionsCard(overview)
                         hostsCard(overview)
                         weekCard(overview)
+                        largestImageCard
                     }
                     .padding(16)
                 }
@@ -239,6 +247,9 @@ struct AllSessionsOverviewView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $viewerRequest) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
         .sheet(item: $compareHostBase, onDismiss: {
             if let pending = pendingHostComparison {
@@ -792,6 +803,58 @@ struct AllSessionsOverviewView: View {
         }
     }
 
+    private var largestImageCard: some View {
+        card(title: "Largest image") {
+            if let largest = largestImage {
+                Button {
+                    openLargest(largest)
+                } label: {
+                    HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color(.tertiarySystemFill))
+                            if let image = UIImage(data: largest.record.thumbData) {
+                                Image(uiImage: image)
+                                    .resizable()
+                                    .scaledToFill()
+                            } else {
+                                Image(systemName: "photo")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(largest.summary.name)
+                                .font(.footnote.weight(.medium))
+                                .lineLimit(1)
+                            Text("\(largest.record.width) × \(largest.record.height) · \(byteText(largest.record.byteSize))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No images downloaded yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func openLargest(_ entry: LargestImageEntry) {
+        let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        viewerRequest = ViewerRequest(records: [entry.record], initialID: entry.record.id, database: database)
+    }
+
     private func hostsCard(_ overview: AllSessionsOverview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -1121,7 +1184,11 @@ struct AllSessionsOverviewView: View {
             let note = (await database.meta("note"))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let sessionDeleted = await database.deletedCount()
             let sessionDeletedBytes = await database.deletedStorageBytes()
+            let sessionLargest = await database.largestImage()
             await database.close()
+            if let sessionLargest, sessionLargest.byteSize > (largestImage?.record.byteSize ?? -1) {
+                largestImage = LargestImageEntry(summary: summary, record: sessionLargest)
+            }
             tags.formUnion(sessionTags)
             deletedCounts[summary.id] = sessionDeleted
             deletedBytesCounts[summary.id] = sessionDeletedBytes
