@@ -28,6 +28,19 @@ struct SiteGroupBrokenLinksView: View {
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
     @State private var browserTarget: BrowserTarget?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredFailed: [BrokenAddress] {
+        guard !query.isEmpty else { return failed }
+        return failed.filter {
+            $0.address.lowercased().contains(query)
+                || $0.reason.lowercased().contains(query)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -48,9 +61,11 @@ struct SiteGroupBrokenLinksView: View {
                             .padding(.bottom, 8)
                         if failed.isEmpty {
                             emptyState
+                        } else if filteredFailed.isEmpty {
+                            ContentUnavailableView.search(text: searchText)
                         } else {
                             List {
-                                ForEach(failed) { item in
+                                ForEach(filteredFailed) { item in
                                     row(item)
                                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                         .listRowBackground(Color.clear)
@@ -65,6 +80,7 @@ struct SiteGroupBrokenLinksView: View {
             }
             .navigationTitle("Broken addresses")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search broken addresses")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") {
