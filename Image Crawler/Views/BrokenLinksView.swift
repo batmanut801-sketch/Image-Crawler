@@ -26,6 +26,9 @@ struct BrokenLinksView: View {
     @State private var checkedCount = 0
     @State private var isLoading = true
     @State private var viewerRecord: ImageRecord?
+    @State private var confirmingRemove = false
+    @State private var isRemoving = false
+    @State private var notice: String?
 
     var body: some View {
         ZStack {
@@ -62,10 +65,82 @@ struct BrokenLinksView: View {
         }
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    confirmingRemove = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .disabled(failed.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Remove broken images")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .confirmationDialog(
+            removeTitle,
+            isPresented: $confirmingRemove,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                removeBrokenImages()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(removeMessage)
+        }
         .sheet(item: $viewerRecord) { record in
             ImageViewer(records: records, initialID: record.id, database: database)
         }
         .task { await checkLinks() }
+    }
+
+    private var removeTitle: String {
+        "Remove broken images?"
+    }
+
+    private var removeMessage: String {
+        let count = failed.count
+        let imagesText = count == 1 ? "1 image" : "\(count) images"
+        return "Moves \(imagesText) to this session's recently deleted list. \(count == 1 ? "It can" : "They can") be restored from there."
+    }
+
+    private func removeBrokenImages() {
+        let ids = failed.map { $0.record.id }
+        guard !ids.isEmpty, !isRemoving else { return }
+        isRemoving = true
+        Task { @MainActor in
+            let removed = await database.deleteImages(ids: ids)
+            failed = []
+            records = await database.records()
+            isRemoving = false
+            if removed > 0 {
+                showNotice("Moved \(removed) \(removed == 1 ? "image" : "images") to recently deleted")
+            } else {
+                showNotice("Nothing was moved")
+            }
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
     }
 
     private var headerCard: some View {
