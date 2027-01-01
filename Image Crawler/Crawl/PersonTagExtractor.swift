@@ -29,9 +29,10 @@ enum PersonTagExtractor {
     private static let fullNameRegex = try! NSRegularExpression(pattern: #"\b(?:full\s+name)\s*[:\-–]\s*([^\n]{2,70})"#, options: [.caseInsensitive])
     private static let stateRegex = try! NSRegularExpression(pattern: #"\b(?:state|province|region)\s*[:\-–]\s*([A-Za-z][^\n]{1,45})"#, options: [.caseInsensitive])
     private static let countyRegex = try! NSRegularExpression(pattern: #"\bcounty\s*[:\-–]\s*([A-Za-z][^\n]{1,45})"#, options: [.caseInsensitive])
+    private static let countyNameRegex = try! NSRegularExpression(pattern: #"\b([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,2}\s+County)\b"#, options: [])
     private static let zipRegex = try! NSRegularExpression(pattern: #"\b(?:zip|zip\s*code|postal\s*code|postcode)\s*[:\-–]\s*([A-Za-z0-9][A-Za-z0-9 -]{2,12})"#, options: [.caseInsensitive])
     private static let nicknameRegex = try! NSRegularExpression(pattern: #"\b(?:nickname|nick\s*name|username|user\s*name|handle|screen\s*name|alias)\s*[:\-–]\s*@?([A-Za-z0-9._-]{2,40})"#, options: [.caseInsensitive])
-    private static let phoneLabelRegex = try! NSRegularExpression(pattern: #"\b(?:phone|tel|telephone|mobile|cell|whatsapp|contact\s*number|call)\b[^\n\d+]{0,15}(\+?\d[\d\s().-]{6,}\d)"#, options: [.caseInsensitive])
+    private static let phoneLabelRegex = try! NSRegularExpression(pattern: #"\b(?:phone|tel|telephone|mobile|cell|whatsapp|contact\s*number|call)\b[^\n\d+(]{0,15}(\(?\+?\d[\d\s().-]{6,}\d)"#, options: [.caseInsensitive])
     private static let phoneUSRegex = try! NSRegularExpression(pattern: #"(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b"#, options: [])
     private static let phoneIntlRegex = try! NSRegularExpression(pattern: #"\+\d[\d\s().-]{7,}\d"#, options: [])
     private static let tellHrefRegex = try! NSRegularExpression(pattern: #"tel:([+\d().\s-]{7,})"#, options: [.caseInsensitive])
@@ -71,19 +72,7 @@ enum PersonTagExtractor {
         }
 
         mutating func addFullName(_ raw: String) {
-            let segments = raw.components(separatedBy: CharacterSet(charactersIn: "|•·\n"))
-            guard let first = segments.first else { return }
-            let tokens = first
-                .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," })
-                .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: " \"'()[]")) }
-                .filter { !$0.isEmpty }
-            guard tokens.count >= 2, tokens.count <= 4 else { return }
-            let valid = tokens.allSatisfy { token in
-                let lower = token.lowercased()
-                guard !PersonTagExtractor.stopWords.contains(lower) else { return false }
-                return token.range(of: #"^[A-Za-z][A-Za-z'.-]*$"#, options: .regularExpression) != nil
-            }
-            guard valid else { return }
+            guard let tokens = PersonTagExtractor.nameTokens(from: raw) else { return }
             if let firstToken = PersonTagExtractor.nameToken(tokens[0]) { personTags.insert(firstToken) }
             if let lastToken = PersonTagExtractor.nameToken(tokens[tokens.count - 1]) { personTags.insert(lastToken) }
             let combined = tokens.map { $0.lowercased() }.joined(separator: " ")
@@ -116,12 +105,14 @@ enum PersonTagExtractor {
             personSignal = true
         }
 
-        mutating func addPlace(_ raw: String) {
+        mutating func addPlace(_ raw: String, isSignal: Bool = true) {
             let cleaned = PersonTagExtractor.placeValue(raw)
             guard cleaned.count >= 2, cleaned.count <= 50,
                   cleaned.rangeOfCharacter(from: .letters) != nil else { return }
             personTags.insert(cleaned)
-            personSignal = true
+            if isSignal {
+                personSignal = true
+            }
         }
 
         mutating func addZip(_ raw: String) {
@@ -145,9 +136,10 @@ enum PersonTagExtractor {
             let formatted = raw
                 .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
                 .joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet(charactersIn: " .,;:()[]\"'"))
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .,;:[]\"'"))
                 .lowercased()
-            if formatted.count >= 7, formatted.count <= 30, formatted != digits {
+            if formatted.count >= 7, formatted.count <= 30, formatted != digits,
+               formatted.filter({ $0 == "(" }).count == formatted.filter({ $0 == ")" }).count {
                 personTags.insert(formatted)
             }
             personSignal = true
@@ -351,6 +343,11 @@ enum PersonTagExtractor {
             collector.scanDates(raw)
         }
 
+        // The page's heading and share titles often hold the person's full name.
+        for raw in captures(h1Regex, in: html, group: 1) {
+            collector.addNameCandidate(raw)
+        }
+
         // A newspaper clipping or announcement page often shows the date and a
         // person's name without any profile markup.
         if !collector.personSignal, !collector.dateTags.isEmpty, hasClippingWord(in: text) {
@@ -360,10 +357,6 @@ enum PersonTagExtractor {
             }
         }
 
-        // The page's heading and share titles often hold the person's full name.
-        for raw in captures(h1Regex, in: html, group: 1) {
-            collector.addNameCandidate(raw)
-        }
         if collector.personSignal {
             for candidate in collector.nameCandidates {
                 collector.addFullName(candidate)
@@ -517,6 +510,11 @@ enum PersonTagExtractor {
                 collector.addPlace((text as NSString).substring(with: match.range(at: 1)))
             }
         }
+        for match in countyNameRegex.matches(in: text, options: [], range: NSRange(location: 0, length: (text as NSString).length)) {
+            if match.numberOfRanges >= 2 {
+                collector.addPlace((text as NSString).substring(with: match.range(at: 1)), isSignal: false)
+            }
+        }
         for match in zipRegex.matches(in: text, options: [], range: NSRange(location: 0, length: (text as NSString).length)) {
             if match.numberOfRanges >= 2 {
                 collector.addZip((text as NSString).substring(with: match.range(at: 1)))
@@ -554,18 +552,39 @@ enum PersonTagExtractor {
     }
 
     private static func isLikelyPersonName(_ raw: String) -> Bool {
-        let segments = raw.components(separatedBy: CharacterSet(charactersIn: "|•·\n"))
-        guard let first = segments.first else { return false }
-        let tokens = first
-            .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," })
-            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: " \"'()[]")) }
-            .filter { !$0.isEmpty }
-        guard tokens.count >= 2, tokens.count <= 4 else { return false }
-        return tokens.allSatisfy { token in
-            let lower = token.lowercased()
-            guard !stopWords.contains(lower) else { return false }
-            return token.range(of: #"^[A-Za-z][A-Za-z'.-]*$"#, options: .regularExpression) != nil
+        nameTokens(from: raw) != nil
+    }
+
+    private static func nameTokens(from raw: String) -> [String]? {
+        let pieces = raw.components(separatedBy: CharacterSet(charactersIn: "|•·\n"))
+        var candidates: [String] = []
+        for piece in pieces {
+            candidates.append(piece)
+            for separator in [":", " - ", " – ", " — "] {
+                if let range = piece.range(of: separator) {
+                    let after = String(piece[range.upperBound...])
+                    let before = String(piece[..<range.lowerBound])
+                    candidates.append(after)
+                    candidates.append(before)
+                }
+            }
         }
+        for candidate in candidates {
+            let tokens = candidate
+                .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," })
+                .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: " \"'()[]")) }
+                .filter { !$0.isEmpty }
+            guard tokens.count >= 2, tokens.count <= 4 else { continue }
+            let valid = tokens.allSatisfy { token in
+                let lower = token.lowercased()
+                guard !stopWords.contains(lower) else { return false }
+                return token.range(of: #"^[A-Za-z][A-Za-z'.-]*$"#, options: .regularExpression) != nil
+            }
+            if valid {
+                return tokens
+            }
+        }
+        return nil
     }
 
     private static func nameToken(_ raw: String) -> String? {
@@ -588,7 +607,7 @@ enum PersonTagExtractor {
             }
         }
         let lower = value.lowercased()
-        for keyword in [" first name", " last name", " full name", " age", " born", " birth", " state", " county", " zip", " postal", " nickname", " username", " email", " phone"] {
+        for keyword in [" first name", " last name", " full name", " age", " born", " birth", " state", " zip", " postal", " nickname", " username", " email", " phone"] {
             if let range = lower.range(of: keyword) {
                 let cut = lower.distance(from: lower.startIndex, to: range.lowerBound)
                 if cut > 0, cut < value.count {
@@ -624,6 +643,13 @@ enum PersonTagExtractor {
         var slug = last
         if let dot = slug.lastIndex(of: ".") {
             let ext = String(slug[slug.index(after: dot)...]).lowercased()
+            let assetExtensions: Set<String> = [
+                "jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "avif", "tif", "tiff",
+                "mp3", "mp4", "m4a", "m4v", "mov", "avi", "mkv", "wav", "ogg", "pdf", "zip", "css", "js", "json", "xml"
+            ]
+            if assetExtensions.contains(ext) {
+                return nil
+            }
             if ["php", "html", "htm", "aspx", "jsp", "asp"].contains(ext) {
                 slug = String(slug[..<dot])
             }
