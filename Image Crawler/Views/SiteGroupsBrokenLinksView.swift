@@ -37,6 +37,7 @@ struct SiteGroupsBrokenLinksView: View {
     @State private var isLoading = true
     @State private var isChecking = false
     @State private var shareFile: SharePayload?
+    @State private var copiedNotice: String?
 
     private var failedCount: Int {
         failedGroups.reduce(0) { $0 + $1.failures.count }
@@ -85,6 +86,15 @@ struct SiteGroupsBrokenLinksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(failedGroups.isEmpty || isLoading)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareBrokenAddresses()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -104,6 +114,18 @@ struct SiteGroupsBrokenLinksView: View {
             }
             .sheet(item: $shareFile) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .overlay(alignment: .bottom) {
+                if let copiedNotice {
+                    Text(copiedNotice)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 16)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
             }
             .task {
                 await checkAddresses()
@@ -187,6 +209,34 @@ struct SiteGroupsBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func summaryText() -> String {
+        var lines: [String] = []
+        for group in failedGroups {
+            lines.append(group.name)
+            for item in group.failures {
+                if !item.reason.isEmpty {
+                    lines.append(item.reason)
+                }
+                lines.append(item.address)
+            }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func copySummary() {
+        guard !failedGroups.isEmpty else { return }
+        UIPasteboard.general.string = summaryText()
+        let message = "Broken addresses copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func shareBrokenAddresses() {
