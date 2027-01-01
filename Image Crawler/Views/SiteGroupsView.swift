@@ -83,6 +83,15 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(matchingGroups.isEmpty)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareGroups()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -200,6 +209,32 @@ struct SiteGroupsView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = matchingGroups
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [["Group", "Address"]]
+        for group in listed {
+            for site in group.sites {
+                lines.append([group.name, site])
+            }
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("site-groups.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func importGroups(from url: URL) {
