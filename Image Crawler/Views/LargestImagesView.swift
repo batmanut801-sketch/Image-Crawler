@@ -25,6 +25,7 @@ struct LargestImagesView: View {
     @State private var entries: [Entry] = []
     @State private var sessionOptions: [SessionSummary] = []
     @State private var selectedSessionID: String?
+    @State private var selectedFormat: GalleryImageFormat?
     @State private var searchText = ""
     @State private var sort: LargestImagesSort = .largestFile
     @State private var isLoading = true
@@ -35,6 +36,7 @@ struct LargestImagesView: View {
         let sessionID: String
         let sessionName: String
         let record: ImageRecord
+        let format: GalleryImageFormat?
 
         var id: String { "\(sessionID)-\(record.id)" }
     }
@@ -47,6 +49,9 @@ struct LargestImagesView: View {
         var matched = entries
         if let selectedSessionID {
             matched = matched.filter { $0.sessionID == selectedSessionID }
+        }
+        if let selectedFormat {
+            matched = matched.filter { $0.format == selectedFormat }
         }
         if !query.isEmpty {
             matched = matched.filter { entry in
@@ -111,23 +116,28 @@ struct LargestImagesView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    sessionPicker
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                    HStack(spacing: 8) {
+                        sessionPicker
+                        formatFilter
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     ScrollView {
                         VStack(spacing: 12) {
                             headerCard
                             if displayedEntries.isEmpty {
                                 VStack(spacing: 10) {
-                                    Text("No image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                    Text(emptyResultMessage)
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                         .multilineTextAlignment(.center)
-                                    Button("Clear search") {
-                                        searchText = ""
+                                    if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Button("Clear search") {
+                                            searchText = ""
+                                        }
+                                        .buttonStyle(.bordered)
                                     }
-                                    .buttonStyle(.bordered)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 20)
@@ -221,6 +231,74 @@ struct LargestImagesView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .accessibilityLabel("Filter by session")
+    }
+
+    private var formatOptions: [GalleryImageFormat] {
+        [.jpeg, .png, .gif, .webp]
+    }
+
+    @ViewBuilder
+    private var formatFilter: some View {
+        if let selectedFormat {
+            Button {
+                self.selectedFormat = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.footnote)
+                    Text(selectedFormat.rawValue)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(selectedFormat.rawValue) filter")
+        } else {
+            Menu {
+                Button("All formats") {
+                    selectedFormat = nil
+                }
+                ForEach(formatOptions) { format in
+                    Button(format.rawValue) {
+                        selectedFormat = format
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .font(.footnote)
+                    Text("All formats")
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .accessibilityLabel("Filter by format")
+        }
+    }
+
+    private var emptyResultMessage: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, let selectedFormat {
+            return "No \(selectedFormat.rawValue) image matches “\(trimmed)”."
+        }
+        if !trimmed.isEmpty {
+            return "No image matches “\(trimmed)”."
+        }
+        if let selectedFormat {
+            return "No \(selectedFormat.rawValue) images to show."
+        }
+        return "No images match the current filters."
     }
 
     private var headerCard: some View {
@@ -367,12 +445,14 @@ struct LargestImagesView: View {
         var collected: [Entry] = []
         for summary in summaries {
             byID[summary.id] = summary
-            let url = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
-            guard let database = try? SessionDatabase(fileURL: url) else { continue }
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let records = await database.records()
+            let formats = await database.imageFormats()
             await database.close()
             for record in records {
-                collected.append(Entry(sessionID: summary.id, sessionName: summary.name, record: record))
+                let format = GalleryImageFormat.detect(label: formats[record.id], url: record.url)
+                collected.append(Entry(sessionID: summary.id, sessionName: summary.name, record: record, format: format))
             }
         }
         summariesByID = byID
@@ -385,6 +465,9 @@ struct LargestImagesView: View {
         }
         if let selectedSessionID, !sessionOptions.contains(where: { $0.id == selectedSessionID }) {
             self.selectedSessionID = nil
+        }
+        if let selectedFormat, !entries.contains(where: { $0.format == selectedFormat }) {
+            self.selectedFormat = nil
         }
         isLoading = false
     }
