@@ -15,6 +15,7 @@ struct AllSessionsOverview {
     let duplicatesSkipped: Int
     let totalFavourites: Int
     let totalPages: Int
+    let totalCrawlSeconds: Double?
     let crossSessionDuplicateGroups: Int
     let crossSessionExtraCopies: Int
     let crossSessionDuplicatedBytes: Int
@@ -371,6 +372,20 @@ struct AllSessionsOverviewView: View {
                 Text("\(overview.totalPages)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
+            }
+            if let totalCrawlSeconds = overview.totalCrawlSeconds {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Total crawl time")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text(SessionSummary.formatDuration(totalCrawlSeconds))
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
             }
             HStack(spacing: 8) {
                 Image(systemName: "square.on.square")
@@ -1164,6 +1179,8 @@ struct AllSessionsOverviewView: View {
         var deletedCounts: [String: Int] = [:]
         var deletedBytesCounts: [String: Int] = [:]
         let totalPages = summaries.reduce(0) { $0 + $1.pageCount }
+        let crawlDurations = summaries.compactMap { $0.durationSeconds }
+        let totalCrawlSeconds: Double? = crawlDurations.isEmpty ? nil : crawlDurations.reduce(0, +)
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
         var hashCopies: [String: Int] = [:]
@@ -1253,6 +1270,7 @@ struct AllSessionsOverviewView: View {
             duplicatesSkipped: duplicates,
             totalFavourites: totalFavourites,
             totalPages: totalPages,
+            totalCrawlSeconds: totalCrawlSeconds,
             crossSessionDuplicateGroups: repeatedHashes.count,
             crossSessionExtraCopies: extraCopies,
             crossSessionDuplicatedBytes: duplicatedBytes,
