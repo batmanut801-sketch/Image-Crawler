@@ -93,6 +93,7 @@ struct SessionsView: View {
     @State private var imageComparison: ImageComparisonRequest?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
+    @State private var duplicatesSession: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
     @State private var isExportingArchive = false
@@ -541,6 +542,11 @@ struct SessionsView: View {
                             } label: {
                                 Label("Copy links", systemImage: "link")
                             }
+                            Button {
+                                duplicatesSession = session
+                            } label: {
+                                Label("Duplicates", systemImage: "square.on.square")
+                            }
                             if session.deletedCount > 0 {
                                 Button {
                                     restoreTarget = session
@@ -839,6 +845,9 @@ struct SessionsView: View {
         }
         .navigationDestination(item: $overviewSession) { summary in
             SessionDetailView(summary: summary, initialOverview: true)
+        }
+        .navigationDestination(item: $duplicatesSession) { summary in
+            DuplicateImagesView(initialSessionID: summary.id)
         }
         .navigationDestination(item: $comparison) { pair in
             SessionCompareView(first: pair.first, second: pair.second)
