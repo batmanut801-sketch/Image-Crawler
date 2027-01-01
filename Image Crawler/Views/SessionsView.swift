@@ -17,6 +17,7 @@ struct SessionsView: View {
         case mostDeletedStorage = "Most deleted storage"
         case mostPages = "Most pages"
         case largestStorage = "Largest storage"
+        case shortestCrawl = "Shortest crawl"
 
         var id: String { rawValue }
     }
@@ -194,6 +195,21 @@ struct SessionsView: View {
         case .mostPages:
             ordered = sessions.sorted { lhs, rhs in
                 if lhs.pageCount != rhs.pageCount { return lhs.pageCount > rhs.pageCount }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
+            }
+        case .shortestCrawl:
+            ordered = sessions.sorted { lhs, rhs in
+                switch (lhs.durationSeconds, rhs.durationSeconds) {
+                case let (lhsSeconds?, rhsSeconds?):
+                    if lhsSeconds != rhsSeconds { return lhsSeconds < rhsSeconds }
+                case (nil, _?):
+                    return false
+                case (_?, nil):
+                    return true
+                default:
+                    break
+                }
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.createdAt > rhs.createdAt
             }
