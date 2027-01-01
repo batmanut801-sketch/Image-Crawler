@@ -114,11 +114,12 @@ struct TagSuggestionChips: View {
 
     @ObservedObject private var knownTags = KnownTagsStore.shared
     @ObservedObject private var tagColors = TagColorStore.shared
+    @ObservedObject private var starredTags = StarredTagStore.shared
     @Environment(\.appAccentColor) private var accent
 
     var body: some View {
         Group {
-            let suggestions = TagSuggestion.suggestions(from: knownTags.tags, for: text)
+            let suggestions = starredTags.starredFirst(TagSuggestion.suggestions(from: knownTags.tags, for: text))
             if !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {

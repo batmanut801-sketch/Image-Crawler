@@ -35,6 +35,7 @@ struct TagManagerView: View {
 
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var tagColors = TagColorStore.shared
+    @ObservedObject private var starredTags = StarredTagStore.shared
 
     var onTagsChanged: (() -> Void)? = nil
 
@@ -303,6 +304,14 @@ struct TagManagerView: View {
                                 } label: {
                                     Label("Compare tags with…", systemImage: "square.split.2x1")
                                 }
+                                Button {
+                                    starredTags.toggle(row.tag)
+                                } label: {
+                                    Label(
+                                        starredTags.isStarred(row.tag) ? "Unstar tag" : "Star tag",
+                                        systemImage: starredTags.isStarred(row.tag) ? "star.slash" : "star"
+                                    )
+                                }
                                 Menu {
                                     ForEach(TagColor.allCases) { option in
                                         Button(option.label) {
@@ -383,9 +392,17 @@ struct TagManagerView: View {
             }
             .accessibilityLabel("Colour for \(row.tag)")
             VStack(alignment: .leading, spacing: 4) {
-                Text(row.tag)
-                    .font(.headline)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(row.tag)
+                        .font(.headline)
+                        .lineLimit(1)
+                    if starredTags.isStarred(row.tag) {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("Starred")
+                    }
+                }
                 Text(byteText(row.storageBytes))
                     .font(.caption)
                     .foregroundStyle(.secondary)

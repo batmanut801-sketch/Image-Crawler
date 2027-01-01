@@ -46,6 +46,7 @@ struct AllTagsView: View {
 
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var tagColors = TagColorStore.shared
+    @ObservedObject private var starredTags = StarredTagStore.shared
 
     @State private var groups: [GlobalTagGroup] = []
     @State private var sessions: [SessionSummary] = []
@@ -390,6 +391,12 @@ struct AllTagsView: View {
                     Text(group.tag)
                         .font(.headline)
                         .lineLimit(1)
+                    if starredTags.isStarred(group.tag) {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundStyle(.yellow)
+                            .accessibilityLabel("Starred")
+                    }
                     Spacer(minLength: 8)
                     Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(byteText(group.totalStorageBytes)) · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
                         .font(.caption)
