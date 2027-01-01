@@ -124,6 +124,7 @@ struct FavouritesView: View {
     @State private var galleryFilter = GalleryFilter()
     @State private var showingFilterSheet = false
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var showingTrimSheet = false
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -229,6 +230,18 @@ struct FavouritesView: View {
                         .accessibilityLabel("Play slideshow")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                showingTrimSheet = true
+                            } label: {
+                                Label("Trim small images", systemImage: "scissors")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More actions")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         if isSavingToAlbum {
                             ProgressView()
                         } else {
@@ -250,6 +263,13 @@ struct FavouritesView: View {
 
     private var dialogContent: some View {
         listContent
+            .sheet(isPresented: $showingTrimSheet) {
+                TrimSmallImagesSheet(sources: groups.map { group in
+                    TrimSource(id: group.summary.id, name: group.summary.name, records: group.images)
+                }) { results in
+                    trimImages(results)
+                }
+            }
             .sheet(item: $sharePayload) { payload in
                 ActivityView(items: payload.urls)
             }
@@ -1398,6 +1418,22 @@ struct FavouritesView: View {
                 isExportingArchive = false
                 archiveError = error.localizedDescription
             }
+        }
+    }
+
+    private func trimImages(_ results: [(sessionID: String, ids: [Int64])]) {
+        let total = results.reduce(0) { $0 + $1.ids.count }
+        guard total > 0 else { return }
+        Task { @MainActor in
+            var moved = 0
+            for result in results {
+                let databaseURL = SessionStore.directory(for: result.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                moved += await database.deleteImages(ids: result.ids)
+                await database.close()
+            }
+            showNotice(moved > 0 ? "Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted" : "Nothing was trimmed")
+            await load()
         }
     }
 
