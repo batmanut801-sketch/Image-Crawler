@@ -180,6 +180,9 @@ struct SessionDetailView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
+    @State private var isSavingAlbum = false
+    @State private var albumMessage = ""
+    @State private var showingAlbumAlert = false
     @State private var linkNotice: String?
 
     @ViewBuilder
@@ -308,6 +311,12 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Export archive", systemImage: "doc.zipper")
                         }
+                        Button {
+                            saveSessionToAlbum()
+                        } label: {
+                            Label("Save to album", systemImage: "photo.on.rectangle.angled")
+                        }
+                        .disabled(isSavingAlbum)
                         Button {
                             copyAllLinks()
                         } label: {
@@ -570,6 +579,11 @@ struct SessionDetailView: View {
             }
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert("Save to album", isPresented: $showingAlbumAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(albumMessage)
         }
     }
 
@@ -2155,6 +2169,124 @@ struct SessionDetailView: View {
                 continuation.resume(returning: status)
             }
         }
+    }
+
+    private var sessionAlbumName: String {
+        let name = currentName.isEmpty ? summary.name : currentName
+        return name.isEmpty ? "Image Crawler" : "Image Crawler \(name)"
+    }
+
+    private func saveSessionToAlbum() {
+        guard let database, !isSavingAlbum else { return }
+        let albumTitle = sessionAlbumName
+        isSavingAlbum = true
+        Task { @MainActor in
+            let status = await requestAlbumPhotoAccess()
+            guard status == .authorized || status == .limited else {
+                isSavingAlbum = false
+                albumMessage = "Photos access is off. Allow it in Settings to save this session to an album."
+                showingAlbumAlert = true
+                return
+            }
+
+            let allRecords = await database.records()
+            var payloads: [Data] = []
+            for record in allRecords {
+                if let data = await database.imageData(id: record.id) {
+                    payloads.append(data)
+                }
+            }
+            guard !payloads.isEmpty else {
+                isSavingAlbum = false
+                albumMessage = "Could not load the session's images."
+                showingAlbumAlert = true
+                return
+            }
+
+            do {
+                let saved = try await saveToAlbum(payloads: payloads, albumTitle: albumTitle)
+                albumMessage = "Saved \(saved) \(saved == 1 ? "image" : "images") to the album \(albumTitle)."
+            } catch {
+                albumMessage = "Could not save to the album: \(error.localizedDescription)"
+            }
+            isSavingAlbum = false
+            showingAlbumAlert = true
+        }
+    }
+
+    private func requestAlbumPhotoAccess() async -> PHAuthorizationStatus {
+        await withCheckedContinuation { (continuation: CheckedContinuation<PHAuthorizationStatus, Never>) in
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+                continuation.resume(returning: status)
+            }
+        }
+    }
+
+    private func saveToAlbum(payloads: [Data], albumTitle: String) async throws -> Int {
+        let albumID = try await albumIdentifier(albumTitle: albumTitle)
+        guard let collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject else {
+            return 0
+        }
+        var added = 0
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                guard let albumRequest = PHAssetCollectionChangeRequest(for: collection) else { return }
+                var placeholders: [PHObjectPlaceholder] = []
+                for data in payloads {
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: .photo, data: data, options: nil)
+                    if let placeholder = request.placeholderForCreatedAsset {
+                        placeholders.append(placeholder)
+                    }
+                }
+                added = placeholders.count
+                albumRequest.addAssets(placeholders as NSArray)
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 1, userInfo: [NSLocalizedDescriptionKey: "The photo library refused the images for \(albumTitle)."])
+                    continuation.resume(throwing: failure)
+                }
+            })
+        }
+        return added
+    }
+
+    private func albumIdentifier(albumTitle: String) async throws -> String {
+        if let existing = findAlbum(title: albumTitle)?.localIdentifier {
+            return existing
+        }
+        var createdID: String?
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumTitle)
+                createdID = request.placeholderForCreatedAssetCollection.localIdentifier
+            }, completionHandler: { success, error in
+                if success {
+                    continuation.resume()
+                } else {
+                    let failure = error ?? NSError(domain: "ImageCrawler", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not create the album \(albumTitle)."])
+                    continuation.resume(throwing: failure)
+                }
+            })
+        }
+        guard let createdID else {
+            throw NSError(domain: "ImageCrawler", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not create the album."])
+        }
+        return createdID
+    }
+
+    private func findAlbum(title: String) -> PHAssetCollection? {
+        let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+        var found: PHAssetCollection?
+        collections.enumerateObjects { collection, _, stop in
+            if collection.localizedTitle == title {
+                found = collection
+                stop.pointee = true
+            }
+        }
+        return found
     }
 
     private func performPhotoLibraryChanges(_ block: @escaping () -> Void) async throws {
