@@ -44,6 +44,7 @@ struct AutoTagRulesView: View {
     @State private var confirmingRemoveOff = false
     @State private var showingImporter = false
     @State private var importMessage: String?
+    @State private var previewRule: AutoTagRule?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -157,6 +158,11 @@ struct AutoTagRulesView: View {
                                     }
                                 }
                                 .contextMenu {
+                                    Button {
+                                        previewRule = rule
+                                    } label: {
+                                        Label("Preview", systemImage: "magnifyingglass")
+                                    }
                                     Button {
                                         store.setEnabled(!rule.isEnabled, for: rule)
                                     } label: {
@@ -302,6 +308,9 @@ struct AutoTagRulesView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .navigationDestination(item: $previewRule) { rule in
+            AutoTagRulePreviewView(rule: rule)
         }
         .sheet(isPresented: $showingEditor) {
             AutoTagRuleEditorSheet { rule in

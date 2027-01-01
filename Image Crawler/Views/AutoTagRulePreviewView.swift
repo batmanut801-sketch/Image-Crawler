@@ -1,0 +1,234 @@
+//
+//  AutoTagRulePreviewView.swift
+//  Image Crawler
+//
+//  Lists the images across every session a tag rule matches and would label,
+//  grouped by session, with each row opening the image in the viewer.
+//
+
+import SwiftUI
+import UIKit
+
+struct AutoTagRulePreviewView: View {
+    let rule: AutoTagRule
+
+    private struct SessionMatch: Identifiable {
+        let summary: SessionSummary
+        let images: [ImageRecord]
+
+        var id: String { summary.id }
+    }
+
+    @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var tagColors = TagColorStore.shared
+
+    @State private var groups: [SessionMatch] = []
+    @State private var isLoading = true
+    @State private var viewerRequest: ViewerRequest?
+
+    private var totalCount: Int {
+        groups.reduce(0) { $0 + $1.images.count }
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Checking matching images…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if groups.isEmpty {
+                emptyState
+            } else {
+                VStack(spacing: 0) {
+                    headerCard
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 8)
+                    List {
+                        ForEach(groups) { group in
+                            sessionCard(group)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+        }
+        .navigationTitle(AutoTagMatcher.summary(for: rule))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $viewerRequest) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .task {
+            await tagColors.loadIfNeeded()
+            await load()
+        }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No image matches this rule yet", systemImage: "photo.on.rectangle.angled")
+        } description: {
+            Text("Images that fit this rule show up here with the labels it gives them.")
+        }
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Matches")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(totalCount == 1 ? "1 image" : "\(totalCount) images")
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
+            }
+            Text("Labels this rule gives")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(rule.tags, id: \.self) { tag in
+                        let color = tagColors.color(for: tag)?.color ?? accent
+                        Text(tag)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(color)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(color.opacity(0.14), in: Capsule())
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func sessionCard(_ group: SessionMatch) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(group.summary.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(group.images.count)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .accessibilityLabel("\(group.images.count) \(group.images.count == 1 ? "matching image" : "matching images")")
+            }
+            ForEach(Array(group.images.enumerated()), id: \.element.id) { index, record in
+                if index > 0 {
+                    Divider()
+                }
+                Button {
+                    open(record, in: group)
+                } label: {
+                    row(record)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func row(_ record: ImageRecord) -> some View {
+        HStack(spacing: 12) {
+            thumbnail(for: record)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(record.width) × \(record.height)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                if let host = hostText(record) {
+                    Text(host)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(record.url)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+
+    private func hostText(_ record: ImageRecord) -> String? {
+        guard let host = URL(string: record.url)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    private func thumbnail(for record: ImageRecord) -> some View {
+        Group {
+            if !record.thumbData.isEmpty, let image = UIImage(data: record.thumbData) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color(.tertiarySystemFill)
+                    Image(systemName: "photo")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: 48, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func open(_ record: ImageRecord, in group: SessionMatch) {
+        let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        viewerRequest = ViewerRequest(records: group.images, initialID: record.id, database: database)
+    }
+
+    @MainActor
+    private func load() async {
+        let summaries = await SessionStore.list()
+        var found: [SessionMatch] = []
+        for summary in summaries {
+            let url = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: url) else { continue }
+            let records = await database.records()
+            let formats = await database.imageFormats()
+            let tags = await database.allImageTags()
+            await database.close()
+            let matched = records.filter { record in
+                guard AutoTagMatcher.matches(rule, url: record.url, width: record.width, formatLabel: formats[record.id]) else {
+                    return false
+                }
+                let existing = tags[record.id] ?? []
+                return rule.tags.contains(where: { !existing.contains($0) })
+            }
+            if !matched.isEmpty {
+                found.append(SessionMatch(summary: summary, images: matched))
+            }
+        }
+        guard !Task.isCancelled else { return }
+        groups = found
+        isLoading = false
+    }
+}

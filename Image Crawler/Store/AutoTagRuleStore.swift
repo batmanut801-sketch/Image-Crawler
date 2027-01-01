@@ -26,7 +26,7 @@ enum AutoTagConditionType: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct AutoTagRule: Codable, Identifiable, Equatable {
+struct AutoTagRule: Codable, Identifiable, Equatable, Hashable {
     var id: UUID = UUID()
     var isEnabled: Bool = true
     var condition: AutoTagConditionType
