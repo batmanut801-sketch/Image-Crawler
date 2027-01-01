@@ -61,6 +61,8 @@ struct HostImagesView: View {
     @State private var isWorking = false
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
+    @State private var showingTagAllPrompt = false
+    @State private var tagAllText = ""
     @State private var confirmingDeleteSelection = false
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
@@ -306,6 +308,12 @@ struct HostImagesView: View {
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
                         }
+                        Button {
+                            tagAllText = ""
+                            showingTagAllPrompt = true
+                        } label: {
+                            Label("Tag all images", systemImage: "tag")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -370,6 +378,15 @@ struct HostImagesView: View {
                 text: $selectionTagText
             ) {
                 applyTagsToSelection()
+            }
+        }
+        .sheet(isPresented: $showingTagAllPrompt) {
+            TagEntrySheet(
+                title: "Tag all images",
+                message: "Labels are added to every image from \(host), keeping the tags each image already has.",
+                text: $tagAllText
+            ) {
+                applyTagsToAll()
             }
         }
         .confirmationDialog(
@@ -1142,6 +1159,32 @@ struct HostImagesView: View {
             }
             isWorking = false
             showNotice(chosen.count == 1 ? "Tagged 1 image" : "Tagged \(chosen.count) images")
+            await load()
+        }
+    }
+
+    private func applyTagsToAll() {
+        let tags = CrawlSettings.terms(from: tagAllText)
+        let listed = groups
+        guard !listed.isEmpty, !tags.isEmpty, !isWorking else { return }
+        isWorking = true
+        Task { @MainActor in
+            var tagged = 0
+            for group in listed {
+                guard let database = openDatabase(for: group.summary.id) else { continue }
+                let existing = await database.allImageTags()
+                var idsByExisting: [[String]: [Int64]] = [:]
+                for record in group.images {
+                    idsByExisting[existing[record.id] ?? [], default: []].append(record.id)
+                }
+                for (current, ids) in idsByExisting {
+                    await database.setTags(ids: ids, tags: current + tags)
+                }
+                await database.close()
+                tagged += group.images.count
+            }
+            isWorking = false
+            showNotice(tagged == 1 ? "Tagged 1 image" : "Tagged \(tagged) images")
             await load()
         }
     }
