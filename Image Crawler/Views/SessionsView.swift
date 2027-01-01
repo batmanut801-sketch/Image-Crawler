@@ -528,6 +528,18 @@ struct SessionsView: View {
                             }
                             .accessibilityLabel("Share crawls list")
                         }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                Button {
+                                    copyCrawlList()
+                                } label: {
+                                    Label("Copy list", systemImage: "doc.on.doc")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .accessibilityLabel("More actions")
+                        }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -793,23 +805,42 @@ struct SessionsView: View {
         }
     }
 
-    private func shareCrawlList() {
-        let listed = filteredSessions
-        guard !listed.isEmpty else { return }
+    private func crawlListLines(for listed: [SessionSummary]) -> [String] {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
-        var lines: [String] = ["Image Crawler — crawls list", ""]
-        for summary in listed {
+        return listed.map { summary in
             let size = ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file)
-            lines.append("\(summary.name)\t\(summary.host)\t\(summary.imageCount) images\t\(summary.pageCount) pages\t\(size)\t\(formatter.string(from: summary.createdAt))")
+            return "\(summary.name)\t\(summary.host)\t\(summary.imageCount) images\t\(summary.pageCount) pages\t\(size)\t\(formatter.string(from: summary.createdAt))"
         }
+    }
+
+    private func shareCrawlList() {
+        let listed = filteredSessions
+        guard !listed.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — crawls list", ""]
+        lines.append(contentsOf: crawlListLines(for: listed))
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawls-list.txt")
         do {
             try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copyCrawlList() {
+        let listed = filteredSessions
+        guard !listed.isEmpty else { return }
+        let lines = crawlListLines(for: listed)
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = listed.count == 1 ? "Copied 1 session" : "Copied \(listed.count) sessions"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
