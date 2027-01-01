@@ -24,6 +24,8 @@ struct UntaggedImagesView: View {
         var id: String { "\(sessionID)-\(record.id)" }
     }
 
+    @Environment(\.appAccentColor) private var accent
+
     @State private var groups: [SessionUntagged] = []
     @State private var isLoading = true
     @State private var openSession: SessionSummary?
@@ -31,6 +33,7 @@ struct UntaggedImagesView: View {
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
     @State private var sharePayload: SharePayload?
+    @State private var selectedSessionID: String?
 
     private var totalCount: Int {
         groups.reduce(0) { $0 + $1.images.count }
@@ -40,9 +43,20 @@ struct UntaggedImagesView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return groups.first { $0.summary.id == selectedSessionID }?.summary.name
+    }
+
+    private var scopedGroups: [SessionUntagged] {
+        guard let selectedSessionID else { return groups }
+        return groups.filter { $0.summary.id == selectedSessionID }
+    }
+
     private var filteredGroups: [SessionUntagged] {
-        guard !query.isEmpty else { return groups }
-        return groups.compactMap { group -> SessionUntagged? in
+        let base = scopedGroups
+        guard !query.isEmpty else { return base }
+        return base.compactMap { group -> SessionUntagged? in
             if group.summary.name.lowercased().contains(query) {
                 return group
             }
@@ -65,6 +79,11 @@ struct UntaggedImagesView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
+                    if let selectedSessionName {
+                        filterChip(selectedSessionName)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     List {
                         if filteredGroups.isEmpty {
                             ContentUnavailableView.search(text: searchText)
@@ -87,6 +106,22 @@ struct UntaggedImagesView: View {
         .navigationTitle("Untagged images")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("All sessions") {
+                        selectedSessionID = nil
+                    }
+                    ForEach(groups) { group in
+                        Button(group.summary.name) {
+                            selectedSessionID = group.summary.id
+                        }
+                    }
+                } label: {
+                    Image(systemName: selectedSessionID == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .disabled(groups.isEmpty)
+                .accessibilityLabel("Filter by session")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     exportCSV()
@@ -126,6 +161,31 @@ struct UntaggedImagesView: View {
             Label("Every image has a tag", systemImage: "tag")
         } description: {
             Text("Images with no tags show up here so they can be reviewed and given tags.")
+        }
+    }
+
+    private func filterChip(_ name: String) -> some View {
+        HStack {
+            Button {
+                selectedSessionID = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(name) filter")
+            Spacer(minLength: 0)
         }
     }
 
@@ -326,6 +386,9 @@ struct UntaggedImagesView: View {
             }
         }
         groups = found
+        if let selected = selectedSessionID, !found.contains(where: { $0.summary.id == selected }) {
+            selectedSessionID = nil
+        }
         isLoading = false
     }
 }
