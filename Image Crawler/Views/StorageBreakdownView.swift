@@ -9,6 +9,15 @@
 import SwiftUI
 import UIKit
 
+enum StorageSort: String, CaseIterable, Identifiable {
+    case largestStorage = "Largest storage"
+    case mostImages = "Most images"
+    case mostRecentlyDeleted = "Most recently deleted"
+    case nameAZ = "Name A to Z"
+
+    var id: String { rawValue }
+}
+
 struct StorageBreakdownView: View {
     @Environment(\.appAccentColor) private var accent
 
@@ -23,6 +32,7 @@ struct StorageBreakdownView: View {
     @State private var notice: String?
     @State private var shareFile: SharePayload?
     @State private var searchText = ""
+    @State private var sort: StorageSort = .largestStorage
 
     private struct Row: Identifiable {
         let summary: SessionSummary
@@ -32,12 +42,34 @@ struct StorageBreakdownView: View {
     }
 
     private var rows: [Row] {
-        sessions
-            .map { Row(summary: $0, totalBytes: max(0, $0.storageBytes) + max(0, $0.deletedBytes)) }
-            .sorted { lhs, rhs in
+        let built = sessions.map { Row(summary: $0, totalBytes: max(0, $0.storageBytes) + max(0, $0.deletedBytes)) }
+        switch sort {
+        case .largestStorage:
+            return built.sorted { lhs, rhs in
                 if lhs.totalBytes != rhs.totalBytes { return lhs.totalBytes > rhs.totalBytes }
                 return lhs.summary.createdAt > rhs.summary.createdAt
             }
+        case .mostImages:
+            return built.sorted { lhs, rhs in
+                if lhs.summary.imageCount != rhs.summary.imageCount { return lhs.summary.imageCount > rhs.summary.imageCount }
+                if lhs.totalBytes != rhs.totalBytes { return lhs.totalBytes > rhs.totalBytes }
+                return lhs.summary.createdAt > rhs.summary.createdAt
+            }
+        case .mostRecentlyDeleted:
+            return built.sorted { lhs, rhs in
+                if lhs.summary.deletedCount != rhs.summary.deletedCount { return lhs.summary.deletedCount > rhs.summary.deletedCount }
+                if lhs.summary.deletedBytes != rhs.summary.deletedBytes { return lhs.summary.deletedBytes > rhs.summary.deletedBytes }
+                if lhs.totalBytes != rhs.totalBytes { return lhs.totalBytes > rhs.totalBytes }
+                return lhs.summary.createdAt > rhs.summary.createdAt
+            }
+        case .nameAZ:
+            return built.sorted { lhs, rhs in
+                let order = lhs.summary.name.localizedCaseInsensitiveCompare(rhs.summary.name)
+                if order != .orderedSame { return order == .orderedAscending }
+                if lhs.totalBytes != rhs.totalBytes { return lhs.totalBytes > rhs.totalBytes }
+                return lhs.summary.createdAt > rhs.summary.createdAt
+            }
+        }
     }
 
     private var totalBytes: Int {
@@ -119,6 +151,18 @@ struct StorageBreakdownView: View {
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
         .toolbar {
             if !rows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(StorageSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort sessions")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
