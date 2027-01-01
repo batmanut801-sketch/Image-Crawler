@@ -21,6 +21,10 @@ struct NewCrawlView: View {
     @State private var run: CrawlRun?
     @State private var firstPageRequest: FirstPageRequest?
     @State private var pendingStart: PendingStart?
+    @State private var showingSitemapPrompt = false
+    @State private var sitemapAddress = ""
+    @State private var isImportingSitemap = false
+    @State private var sitemapMessage: String?
 
     private struct PendingStart {
         let urls: [URL]
@@ -60,6 +64,16 @@ struct NewCrawlView: View {
                     }
                     firstPageRequest = nil
                 }
+            }
+            .alert("Import sitemap", isPresented: $showingSitemapPrompt) {
+                TextField("https://example.com/sitemap.xml", text: $sitemapAddress)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Import") { importSitemap() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Enter the address of a sitemap.xml file. Its page addresses are added to the start addresses.")
             }
         }
     }
@@ -142,6 +156,24 @@ struct NewCrawlView: View {
                         .padding(.vertical, 2)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                }
+                Button {
+                    sitemapAddress = ""
+                    showingSitemapPrompt = true
+                } label: {
+                    HStack {
+                        Label("Import sitemap", systemImage: "globe")
+                        if isImportingSitemap {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isImportingSitemap)
+                if let sitemapMessage {
+                    Label(sitemapMessage, systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
                 }
             } header: {
                 Text("Start URLs")
@@ -277,6 +309,48 @@ struct NewCrawlView: View {
         } else if !existing.contains(address) {
             urlText = (existing + [address]).joined(separator: "\n")
         }
+    }
+
+    private func importSitemap() {
+        let address = sitemapAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, !isImportingSitemap else { return }
+        isImportingSitemap = true
+        sitemapMessage = nil
+        errorMessage = nil
+        let userAgent = settingsStore.settings.userAgent
+        Task { @MainActor in
+            do {
+                let result = try await SitemapImporter.importPageURLs(from: address, userAgent: userAgent)
+                let added = addAddresses(result.pageURLs.map { $0.absoluteString })
+                let total = result.pageURLs.count
+                if added == 0 {
+                    sitemapMessage = "All \(total) page addresses from the sitemap are already listed."
+                } else if added == total {
+                    sitemapMessage = "Added \(added) address\(added == 1 ? "" : "es") from the sitemap."
+                } else {
+                    sitemapMessage = "Added \(added) new address\(added == 1 ? "" : "es") from the sitemap (\(total - added) already listed)."
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isImportingSitemap = false
+        }
+    }
+
+    private func addAddresses(_ addresses: [String]) -> Int {
+        var lines = urlText.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var seen = Set(lines)
+        var added = 0
+        for address in addresses where seen.insert(address).inserted {
+            lines.append(address)
+            added += 1
+        }
+        if added > 0 {
+            urlText = lines.joined(separator: "\n")
+        }
+        return added
     }
 
     private func parseStartURLs() -> [URL]? {
