@@ -26,6 +26,7 @@ struct AutoTagRulePreviewView: View {
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
+    @State private var copiedNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -89,6 +90,29 @@ struct AutoTagRulePreviewView: View {
         }
         .navigationTitle(AutoTagMatcher.summary(for: rule))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copySummary()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Copy summary")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
         }
@@ -268,6 +292,29 @@ struct AutoTagRulePreviewView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func copySummary() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                lines.append("\(sessionName) — \(record.width)×\(record.height) px — \(record.url)")
+            }
+        }
+        guard !lines.isEmpty else { return }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = lines.count == 1 ? "Copied 1 image" : "Copied \(lines.count) images"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func open(_ record: ImageRecord, in group: SessionMatch) {
