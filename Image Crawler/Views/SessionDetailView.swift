@@ -437,6 +437,14 @@ struct SessionDetailView: View {
             if mode == .pages && !displayedPages.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportPagesCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         sharePagesList()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -2444,6 +2452,37 @@ struct SessionDetailView: View {
                 pageHostFilter = nil
             }
         }
+    }
+
+    private func exportPagesCSV() {
+        let list = displayedPages
+        guard !list.isEmpty else { return }
+        var rows: [[String]] = [["URL", "Depth", "HTTP status", "Images", "Title"]]
+        for page in list {
+            rows.append([
+                page.url,
+                "\(page.depth)",
+                "\(page.status)",
+                "\(page.imageCount)",
+                page.title ?? ""
+            ])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-pages.csv")
+        archiveError = nil
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            archiveError = "Could not write the CSV."
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func sharePagesList() {
