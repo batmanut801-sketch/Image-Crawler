@@ -234,6 +234,18 @@ struct SiteGroupsView: View {
         }
     }
 
+    private func duplicateGroup(_ group: SiteGroup) {
+        guard let copy = store.addGroup(name: "\(group.name) copy", sites: group.sites) else { return }
+        let message = "Created “\(copy.name)”"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
     private func shareGroups() {
         let listed = matchingGroups
         guard !listed.isEmpty else { return }
@@ -416,6 +428,11 @@ struct SiteGroupsView: View {
                     editor = GroupEditorRequest(id: group.id, group: group)
                 } label: {
                     Label("Edit group", systemImage: "pencil")
+                }
+                Button {
+                    duplicateGroup(group)
+                } label: {
+                    Label("Duplicate group", systemImage: "plus.square.on.square")
                 }
                 Button {
                     store.setPinned(group.id, pinned: !store.isPinned(group.id))
