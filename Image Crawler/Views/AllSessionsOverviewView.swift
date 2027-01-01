@@ -40,6 +40,7 @@ enum SessionRanking: String, CaseIterable, Identifiable {
     case storage = "Largest storage"
     case favourites = "Most favourites"
     case deleted = "Most deleted"
+    case pages = "Most pages"
     case name = "Name A–Z"
 
     var id: String { rawValue }
@@ -50,6 +51,7 @@ enum SessionRanking: String, CaseIterable, Identifiable {
         case .storage: return "Sessions by storage"
         case .favourites: return "Sessions by favourites"
         case .deleted: return "Sessions by deleted"
+        case .pages: return "Sessions by pages"
         case .name: return "Sessions by name"
         }
     }
@@ -81,6 +83,12 @@ enum SessionRanking: String, CaseIterable, Identifiable {
                 let left = deleted[lhs.id] ?? 0
                 let right = deleted[rhs.id] ?? 0
                 if left != right { return left > right }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
+            }
+        case .pages:
+            return sessions.sorted { lhs, rhs in
+                if lhs.pageCount != rhs.pageCount { return lhs.pageCount > rhs.pageCount }
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.createdAt > rhs.createdAt
             }
@@ -693,6 +701,8 @@ struct AllSessionsOverviewView: View {
             return starred
         case .deleted:
             return deleted
+        case .pages:
+            return summary.pageCount
         case .images, .name:
             return summary.imageCount
         }
@@ -703,6 +713,8 @@ struct AllSessionsOverviewView: View {
         switch sort {
         case .storage:
             base = byteText(summary.storageBytes)
+        case .pages:
+            base = "\(summary.pageCount)"
         case .images, .favourites, .deleted, .name:
             base = "\(summary.imageCount)"
         }
