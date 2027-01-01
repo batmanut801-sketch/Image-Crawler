@@ -10,6 +10,8 @@ import SwiftUI
 import UIKit
 
 struct AllBrokenLinksView: View {
+    @Environment(\.appAccentColor) private var accent
+
     private struct BrokenLink: Identifiable {
         let record: ImageRecord
         let reason: String
@@ -33,9 +35,20 @@ struct AllBrokenLinksView: View {
     @State private var isRemoving = false
     @State private var notice: String?
     @State private var shareFile: SharePayload?
+    @State private var selectedSessionID: String?
 
     private var failedCount: Int {
         groups.reduce(0) { $0 + $1.links.count }
+    }
+
+    private var displayedGroups: [SessionBrokenLinks] {
+        guard let selectedSessionID else { return groups }
+        return groups.filter { $0.summary.id == selectedSessionID }
+    }
+
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return groups.first { $0.summary.id == selectedSessionID }?.summary.name
     }
 
     var body: some View {
@@ -54,11 +67,16 @@ struct AllBrokenLinksView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
+                    if let selectedSessionName {
+                        filterChip(selectedSessionName)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     if groups.isEmpty {
                         emptyState
                     } else {
                         List {
-                            ForEach(groups) { group in
+                            ForEach(displayedGroups) { group in
                                 sessionCard(group)
                                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                     .listRowBackground(Color.clear)
@@ -74,6 +92,22 @@ struct AllBrokenLinksView: View {
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("All sessions") {
+                        selectedSessionID = nil
+                    }
+                    ForEach(groups) { group in
+                        Button(group.summary.name) {
+                            selectedSessionID = group.summary.id
+                        }
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                }
+                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Filter by session")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     Task { await checkAll() }
@@ -144,6 +178,31 @@ struct AllBrokenLinksView: View {
         .task { await checkAll() }
     }
 
+    private func filterChip(_ name: String) -> some View {
+        HStack {
+            Button {
+                selectedSessionID = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(name) filter")
+            Spacer(minLength: 0)
+        }
+    }
+
     private func shareBrokenLinks() {
         guard !groups.isEmpty else { return }
         let text = brokenLinksText(commentPrefix: "# ")
@@ -210,6 +269,7 @@ struct AllBrokenLinksView: View {
                 moved += removed
             }
             groups = []
+            selectedSessionID = nil
             isRemoving = false
             if moved > 0 {
                 showNotice("Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted")
@@ -418,6 +478,9 @@ struct AllBrokenLinksView: View {
             grouped.append(SessionBrokenLinks(summary: target.summary, links: links))
         }
         groups = grouped
+        if let selectedSessionID, !grouped.contains(where: { $0.summary.id == selectedSessionID }) {
+            self.selectedSessionID = nil
+        }
         isLoading = false
         isChecking = false
     }
