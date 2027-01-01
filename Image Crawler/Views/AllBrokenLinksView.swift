@@ -93,6 +93,15 @@ struct AllBrokenLinksView: View {
                 .accessibilityLabel("Share broken links")
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copyBrokenLinks()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Copy summary")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) {
                     confirmingRemove = true
                 } label: {
@@ -137,6 +146,23 @@ struct AllBrokenLinksView: View {
 
     private func shareBrokenLinks() {
         guard !groups.isEmpty else { return }
+        let text = brokenLinksText(commentPrefix: "# ")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func copyBrokenLinks() {
+        guard !groups.isEmpty else { return }
+        UIPasteboard.general.string = brokenLinksText(commentPrefix: "")
+        showNotice("Broken links copied")
+    }
+
+    private func brokenLinksText(commentPrefix: String) -> String {
         var lines: [String] = []
         for group in groups {
             let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -153,20 +179,13 @@ struct AllBrokenLinksView: View {
                     comments.append(link.reason)
                 }
                 if !comments.isEmpty {
-                    lines.append("# " + comments.joined(separator: " · "))
+                    lines.append(commentPrefix + comments.joined(separator: " · "))
                 }
                 lines.append(record.url)
                 lines.append("")
             }
         }
-        let text = lines.joined(separator: "\n")
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
-        do {
-            try text.write(to: fileURL, atomically: true, encoding: .utf8)
-            shareFile = SharePayload(urls: [fileURL])
-        } catch {
-            shareFile = nil
-        }
+        return lines.joined(separator: "\n")
     }
 
     private var removeMessage: String {
