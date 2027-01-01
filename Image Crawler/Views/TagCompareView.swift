@@ -100,6 +100,7 @@ struct TagCompareView: View {
     @State private var pickerSlot: PickerSlot?
     @State private var sharePayload: SharePayload?
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var copiedNotice: String?
 
     private struct TagImageEntry {
         let key: String
@@ -155,12 +156,32 @@ struct TagCompareView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copyComparison()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareComparison()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("Share comparison")
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .sheet(item: $sharePayload) { payload in
@@ -370,7 +391,7 @@ struct TagCompareView: View {
         compute()
     }
 
-    private func shareComparison() {
+    private func comparisonText() -> String {
         let firstCount = imagesByTag[firstTag]?.count ?? 0
         let secondCount = imagesByTag[secondTag]?.count ?? 0
         let lines: [String] = [
@@ -383,7 +404,23 @@ struct TagCompareView: View {
             "Only in B: \(onlySecond.count)",
             "In both: \(both.count)"
         ]
-        let text = lines.joined(separator: "\n").appending("\n")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private func copyComparison() {
+        UIPasteboard.general.string = comparisonText()
+        let message = "Comparison copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func shareComparison() {
+        let text = comparisonText()
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tag-comparison.txt")
         do {
             try text.write(to: fileURL, atomically: true, encoding: .utf8)
