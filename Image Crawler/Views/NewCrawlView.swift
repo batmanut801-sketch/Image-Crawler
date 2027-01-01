@@ -28,6 +28,8 @@ struct NewCrawlView: View {
     @State private var sitemapMessage: String?
     @State private var showingAddressFilePicker = false
     @State private var addressFileMessage: String?
+    @State private var showingSiteGroups = false
+    @State private var siteGroupMessage: String?
 
     private struct PendingStart {
         let urls: [URL]
@@ -90,6 +92,11 @@ struct NewCrawlView: View {
                     }
                 case .failure:
                     errorMessage = "The file could not be opened from Files."
+                }
+            }
+            .sheet(isPresented: $showingSiteGroups) {
+                SiteGroupsView { group in
+                    applySiteGroup(group)
                 }
             }
         }
@@ -199,6 +206,16 @@ struct NewCrawlView: View {
                 }
                 if let addressFileMessage {
                     Label(addressFileMessage, systemImage: "checkmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
+                Button {
+                    showingSiteGroups = true
+                } label: {
+                    Label("Site groups", systemImage: "square.grid.2x2")
+                }
+                if let siteGroupMessage {
+                    Label(siteGroupMessage, systemImage: "checkmark.circle.fill")
                         .font(.footnote)
                         .foregroundStyle(.green)
                 }
@@ -407,6 +424,21 @@ struct NewCrawlView: View {
             addressFileMessage = "Added \(added) address\(added == 1 ? "" : "es") from the file."
         } else {
             addressFileMessage = "Added \(added) new address\(added == 1 ? "" : "es") from the file (\(total - added) already listed)."
+        }
+    }
+
+    private func applySiteGroup(_ group: SiteGroup) {
+        sitemapMessage = nil
+        addressFileMessage = nil
+        errorMessage = nil
+        let added = addAddresses(group.sites)
+        let total = group.sites.count
+        if added == 0 {
+            siteGroupMessage = "All \(total) address\(total == 1 ? "" : "es") from “\(group.name)” are already listed."
+        } else if added == total {
+            siteGroupMessage = "Added \(added) address\(added == 1 ? "" : "es") from “\(group.name)”."
+        } else {
+            siteGroupMessage = "Added \(added) new address\(added == 1 ? "" : "es") from “\(group.name)” (\(total - added) already listed)."
         }
     }
 
