@@ -79,6 +79,11 @@ struct PresetsView: View {
                                         } label: {
                                             Label("Rename", systemImage: "pencil")
                                         }
+                                        Button {
+                                            duplicatePreset(preset)
+                                        } label: {
+                                            Label("Duplicate", systemImage: "plus.square.on.square")
+                                        }
                                         if presetStore.defaultPresetID == preset.id {
                                             Button {
                                                 presetStore.setDefault(nil)
@@ -207,6 +212,16 @@ struct PresetsView: View {
         } message: {
             Text("The preset keeps its settings and default marking.")
         }
+    }
+
+    private func duplicatePreset(_ preset: CrawlPreset) {
+        let copyName = "\(preset.name) copy"
+        presetStore.add(
+            name: copyName,
+            settings: preset.settings,
+            addresses: preset.addresses ?? []
+        )
+        showNotice("Duplicated as “\(copyName)”")
     }
 
     private func copySummary() {
