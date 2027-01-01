@@ -35,6 +35,12 @@ struct TagManagerView: View {
         let target: String
     }
 
+    private enum TagColorFilter: Hashable {
+        case all
+        case defaultColor
+        case color(TagColor)
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var tagColors = TagColorStore.shared
     @ObservedObject private var starredTags = StarredTagStore.shared
@@ -49,6 +55,7 @@ struct TagManagerView: View {
     @State private var searchText = ""
     @State private var sort: TagManagerSort = .mostUsed
     @State private var starredOnly = false
+    @State private var colorFilter: TagColorFilter = .all
     @State private var notice: String?
 
     @State private var renameTarget: ManagedTagRow?
@@ -71,7 +78,15 @@ struct TagManagerView: View {
     }
 
     private var filteredRows: [ManagedTagRow] {
-        let base = starredOnly ? starredRows : rows
+        var base = starredOnly ? starredRows : rows
+        switch colorFilter {
+        case .all:
+            break
+        case .defaultColor:
+            base = base.filter { tagColors.color(for: $0.tag) == nil }
+        case .color(let color):
+            base = base.filter { tagColors.color(for: $0.tag) == color }
+        }
         let matched: [ManagedTagRow]
         if query.isEmpty {
             matched = base
@@ -171,6 +186,13 @@ struct TagManagerView: View {
                         Picker("Filter", selection: $starredOnly) {
                             Text("All tags").tag(false)
                             Text("Starred tags").tag(true)
+                        }
+                        Picker("Colour", selection: $colorFilter) {
+                            Text("All colours").tag(TagColorFilter.all)
+                            Text("Default colour").tag(TagColorFilter.defaultColor)
+                            ForEach(TagColor.allCases) { option in
+                                Text(option.label).tag(TagColorFilter.color(option))
+                            }
                         }
                     } label: {
                         Image(systemName: "line.3.horizontal.decrease.circle")
@@ -284,9 +306,9 @@ struct TagManagerView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
-            if starredOnly {
+            if starredOnly || colorFilter != .all {
                 Section {
-                    starredFilterChip
+                    activeFilterChips
                         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -300,7 +322,7 @@ struct TagManagerView: View {
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         if !query.isEmpty {
-                            if starredOnly {
+                            if starredOnly || colorFilter != .all {
                                 Button("Clear search") {
                                     searchText = ""
                                 }
@@ -312,9 +334,10 @@ struct TagManagerView: View {
                                 .buttonStyle(.borderedProminent)
                             }
                         }
-                        if starredOnly {
+                        if starredOnly || colorFilter != .all {
                             Button("Show all tags") {
                                 starredOnly = false
+                                colorFilter = .all
                                 searchText = ""
                             }
                             .buttonStyle(.borderedProminent)
@@ -407,32 +430,89 @@ struct TagManagerView: View {
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tags")
     }
 
-    private var starredFilterChip: some View {
-        HStack {
-            Button {
-                starredOnly = false
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "star.fill")
-                        .font(.caption2)
-                    Text("Starred tags")
-                        .font(.footnote.weight(.medium))
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
-                }
-                .foregroundStyle(accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(accent.opacity(0.12), in: Capsule())
+    private var activeFilterChips: some View {
+        HStack(spacing: 8) {
+            if starredOnly {
+                starredFilterChip
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove Starred tags filter")
+            if colorFilter != .all {
+                colorFilterChip
+            }
             Spacer(minLength: 0)
+        }
+    }
+
+    private var starredFilterChip: some View {
+        Button {
+            starredOnly = false
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "star.fill")
+                    .font(.caption2)
+                Text("Starred tags")
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(accent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(accent.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove Starred tags filter")
+    }
+
+    private var colorFilterChip: some View {
+        let tint: Color
+        let title: String
+        switch colorFilter {
+        case .all:
+            tint = accent
+            title = "All colours"
+        case .defaultColor:
+            tint = accent
+            title = "Default colour"
+        case .color(let color):
+            tint = color.color
+            title = "\(color.label) tags"
+        }
+        return Button {
+            colorFilter = .all
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "paintpalette.fill")
+                    .font(.caption2)
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(tint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove \(title) filter")
+    }
+
+    private var colorFilterLabel: String? {
+        switch colorFilter {
+        case .all: return nil
+        case .defaultColor: return "default colour"
+        case .color(let color): return color.label.lowercased()
         }
     }
 
     private var emptyResultText: String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let label = colorFilterLabel {
+            if trimmed.isEmpty {
+                return "No \(label) tags here yet."
+            }
+            return "No \(label) tag matches “\(trimmed)”."
+        }
         if starredOnly {
             if trimmed.isEmpty {
                 return "No starred tags yet. Star a tag from its menu to keep it here."
