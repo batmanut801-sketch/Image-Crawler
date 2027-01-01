@@ -15,6 +15,7 @@ struct SessionsView: View {
         case mostStarred = "Most starred"
         case mostDeleted = "Most deleted"
         case mostDeletedStorage = "Most deleted storage"
+        case mostPages = "Most pages"
         case largestStorage = "Largest storage"
 
         var id: String { rawValue }
@@ -155,6 +156,12 @@ struct SessionsView: View {
             }
         case .largestStorage:
             ordered = sessions.sorted { $0.storageBytes != $1.storageBytes ? $0.storageBytes > $1.storageBytes : $0.createdAt > $1.createdAt }
+        case .mostPages:
+            ordered = sessions.sorted { lhs, rhs in
+                if lhs.pageCount != rhs.pageCount { return lhs.pageCount > rhs.pageCount }
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.createdAt > rhs.createdAt
+            }
         }
         return ordered.filter { $0.pinned } + ordered.filter { !$0.pinned }
     }
