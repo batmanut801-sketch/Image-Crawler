@@ -309,7 +309,7 @@ struct SessionsView: View {
                         Text(pagesOnlyNoMatchText)
                     } else if deletedOnly {
                         Text(deletedOnlyNoMatchText)
-                    } else if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly {
+                    } else if crawlLength != .any {
                         Text(crawlLengthNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
