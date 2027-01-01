@@ -60,6 +60,9 @@ struct AllTagsView: View {
     @State private var isRenaming = false
     @State private var tagToDelete: PendingTagDelete?
     @State private var isDeletingTag = false
+    @State private var compareBase: TagCompareBase?
+    @State private var pendingCompare: TagCompareRequest?
+    @State private var compareRequest: TagCompareRequest?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -164,6 +167,11 @@ struct AllTagsView: View {
                                             } label: {
                                                 Label("Copy tag", systemImage: "doc.on.doc")
                                             }
+                                            Button {
+                                                compareBase = TagCompareBase(tag: group.tag)
+                                            } label: {
+                                                Label("Compare tags with…", systemImage: "square.split.2x1")
+                                            }
                                         }
                                 }
                             }
@@ -223,6 +231,29 @@ struct AllTagsView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingCompare {
+                pendingCompare = nil
+                compareRequest = pending
+            }
+        }) { base in
+            TagComparePicker(baseTag: base.tag, tags: groups.map { (tag: $0.tag, count: $0.totalImages) }) { other in
+                pendingCompare = TagCompareRequest(firstTag: base.tag, secondTag: other)
+                compareBase = nil
+            }
+        }
+        .sheet(item: $compareRequest) { request in
+            NavigationStack {
+                TagCompareView(firstTag: request.firstTag, secondTag: request.secondTag)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close") {
+                                compareRequest = nil
+                            }
+                        }
+                    }
+            }
         }
         .alert("Rename tag", isPresented: renameAlertBinding, presenting: renamingTag) { tag in
             TextField("New label", text: $renameText)

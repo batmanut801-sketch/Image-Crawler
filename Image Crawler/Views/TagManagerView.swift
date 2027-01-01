@@ -54,6 +54,9 @@ struct TagManagerView: View {
     @State private var mergeCandidate: MergeCandidate?
     @State private var confirmingMerge = false
     @State private var shareFile: SharePayload?
+    @State private var compareBase: TagCompareBase?
+    @State private var pendingCompare: TagCompareRequest?
+    @State private var compareRequest: TagCompareRequest?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -145,6 +148,29 @@ struct TagManagerView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingCompare {
+                pendingCompare = nil
+                compareRequest = pending
+            }
+        }) { base in
+            TagComparePicker(baseTag: base.tag, tags: tagOptions) { other in
+                pendingCompare = TagCompareRequest(firstTag: base.tag, secondTag: other)
+                compareBase = nil
+            }
+        }
+        .sheet(item: $compareRequest) { request in
+            NavigationStack {
+                TagCompareView(firstTag: request.firstTag, secondTag: request.secondTag)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close") {
+                                compareRequest = nil
+                            }
+                        }
+                    }
+            }
         }
         .alert("Rename tag", isPresented: renameBinding, presenting: renameTarget) { row in
             TextField("New label", text: $renameText)
@@ -266,6 +292,11 @@ struct TagManagerView: View {
                                     startMerge(row)
                                 } label: {
                                     Label("Merge into…", systemImage: "arrow.triangle.merge")
+                                }
+                                Button {
+                                    compareBase = TagCompareBase(tag: row.tag)
+                                } label: {
+                                    Label("Compare tags with…", systemImage: "square.split.2x1")
                                 }
                                 Menu {
                                     ForEach(TagColor.allCases) { option in
@@ -501,6 +532,10 @@ struct TagManagerView: View {
                 notice = nil
             }
         }
+    }
+
+    private var tagOptions: [(tag: String, count: Int)] {
+        rows.map { (tag: $0.tag, count: $0.imageCount) }
     }
 
     private func exportCSV() {
