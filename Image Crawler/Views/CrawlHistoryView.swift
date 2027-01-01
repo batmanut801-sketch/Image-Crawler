@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct CrawlHistoryView: View {
     private struct ReCrawlRequest: Identifiable {
@@ -29,6 +30,7 @@ struct CrawlHistoryView: View {
     @State private var removedEntry: CrawlHistoryEntry?
     @State private var removedIndex: Int?
     @State private var undoNotice: String?
+    @State private var copyNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -138,6 +140,15 @@ struct CrawlHistoryView: View {
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 16)
                 .transition(.opacity)
+            } else if let copyNotice {
+                Text(copyNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .navigationTitle("History")
@@ -155,6 +166,15 @@ struct CrawlHistoryView: View {
                 }
                 .disabled(store.entries.isEmpty)
                 .accessibilityLabel("Filter the crawl history")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copySummary()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(filteredEntries.isEmpty)
+                .accessibilityLabel("Copy summary")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -349,6 +369,34 @@ struct CrawlHistoryView: View {
 
     private func dateText(_ timestamp: Double) -> String {
         Date(timeIntervalSince1970: timestamp).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func copySummary() {
+        let shown = filteredEntries
+        guard !shown.isEmpty else { return }
+        let lines = shown.map { entry in
+            var parts: [String] = []
+            let name = entry.sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
+            parts.append(name.isEmpty ? "Untitled crawl" : name)
+            parts.append(dateText(entry.date))
+            if !entry.startAddress.isEmpty {
+                parts.append(entry.startAddress)
+            }
+            parts.append("\(entry.imagesSaved) \(entry.imagesSaved == 1 ? "image" : "images") saved")
+            if let error = entry.error, !error.isEmpty {
+                parts.append("Error: \(error)")
+            }
+            return parts.joined(separator: " · ")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = "History copied"
+        copyNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if copyNotice == message {
+                copyNotice = nil
+            }
+        }
     }
 
     private func exportCSV() {
