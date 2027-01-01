@@ -39,7 +39,7 @@ private struct WidgetSnapshotData: Codable {
 }
 
 private enum WidgetShared {
-    static let groupIdentifier = "group.com.organizationName.Image-Crawler.shared"
+    static let groupIdentifier = "group.com.batmanut801.ImageCrawler.shared"
     static let snapshotFileName = "widget-snapshot.json"
     static let thumbnailCount = 4
 
@@ -219,7 +219,7 @@ struct CrawlWidgetEntryView: View {
 }
 
 struct CrawlWidgetWidget: Widget {
-    let kind: String = "com.organizationName.Image-Crawler.crawlwidget.widget"
+    let kind: String = "com.batmanut801.ImageCrawler.crawlwidget.widget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: CrawlWidgetProvider()) { entry in
