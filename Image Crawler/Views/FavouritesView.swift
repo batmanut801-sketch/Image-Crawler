@@ -121,6 +121,7 @@ struct FavouritesView: View {
     @State private var selectionTagText = ""
     @State private var galleryFilter = GalleryFilter()
     @State private var showingFilterSheet = false
+    @State private var slideshowRequest: SlideshowRequest?
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -147,6 +148,9 @@ struct FavouritesView: View {
                 Task { await load() }
             }) { request in
                 ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+            }
+            .fullScreenCover(item: $slideshowRequest) { request in
+                SlideshowView(title: request.title, items: request.items)
             }
             .navigationDestination(item: $openSessionSummary) { summary in
                 SessionDetailView(summary: summary)
@@ -205,6 +209,14 @@ struct FavouritesView: View {
                         }
                         .disabled(isExportingContactSheet)
                         .accessibilityLabel("Export contact sheet")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            startSlideshow()
+                        } label: {
+                            Image(systemName: "play.rectangle")
+                        }
+                        .accessibilityLabel("Play slideshow")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         if isSavingToAlbum {
@@ -1376,6 +1388,17 @@ struct FavouritesView: View {
                 archiveError = error.localizedDescription
             }
         }
+    }
+
+    private func startSlideshow() {
+        let listed = displayedGroups
+        let items = listed.flatMap { group in
+            group.images.map { record in
+                SlideshowItem(sessionID: group.summary.id, imageID: record.id)
+            }
+        }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: "Favourites", items: items)
     }
 
     private func exportContactSheet() {
