@@ -59,6 +59,11 @@ struct AutoTagRulesView: View {
                                     } label: {
                                         Label(rule.isEnabled ? "Turn off" : "Turn on", systemImage: rule.isEnabled ? "pause.circle" : "play.circle")
                                     }
+                                    Button {
+                                        duplicateRule(rule)
+                                    } label: {
+                                        Label("Duplicate", systemImage: "plus.square.on.square")
+                                    }
                                     Button(role: .destructive) {
                                         ruleToDelete = rule
                                     } label: {
@@ -182,6 +187,17 @@ struct AutoTagRulesView: View {
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } })
+    }
+
+    private func duplicateRule(_ rule: AutoTagRule) {
+        let copy = AutoTagRule(
+            isEnabled: rule.isEnabled,
+            condition: rule.condition,
+            value: rule.value,
+            tags: rule.tags
+        )
+        store.add(copy)
+        showToast("Duplicated “\(AutoTagMatcher.summary(for: copy))”")
     }
 
     private func deleteRule(_ rule: AutoTagRule) {
