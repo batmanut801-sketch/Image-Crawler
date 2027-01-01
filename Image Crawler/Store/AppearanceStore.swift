@@ -39,12 +39,41 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     }
 }
 
+enum AppearanceChoice: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 final class AppearanceStore: ObservableObject {
     @Published var accent: AccentChoice {
         didSet { save() }
     }
 
+    @Published var appearance: AppearanceChoice {
+        didSet { save() }
+    }
+
     private static let storageKey = "imagecrawler.accent.v1"
+    private static let appearanceKey = "imagecrawler.appearance.v1"
 
     init() {
         if let stored = UserDefaults.standard.string(forKey: AppearanceStore.storageKey),
@@ -53,10 +82,17 @@ final class AppearanceStore: ObservableObject {
         } else {
             accent = .teal
         }
+        if let stored = UserDefaults.standard.string(forKey: AppearanceStore.appearanceKey),
+           let choice = AppearanceChoice(rawValue: stored) {
+            appearance = choice
+        } else {
+            appearance = .system
+        }
     }
 
     private func save() {
         UserDefaults.standard.set(accent.rawValue, forKey: AppearanceStore.storageKey)
+        UserDefaults.standard.set(appearance.rawValue, forKey: AppearanceStore.appearanceKey)
     }
 }
 

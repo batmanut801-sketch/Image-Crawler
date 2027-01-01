@@ -20,6 +20,19 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Appearance", selection: $appearanceStore.appearance) {
+                    ForEach(AppearanceChoice.allCases) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("System follows the device's light or dark setting. The choice applies to the whole app, including its sheets and the image viewer.")
+            }
+
+            Section {
                 HStack(spacing: 14) {
                     ForEach(AccentChoice.allCases) { choice in
                         Button {
