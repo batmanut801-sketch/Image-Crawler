@@ -23,6 +23,9 @@ struct MonthsView: View {
     @State private var selectedMonth: ActivityMonth?
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var compareBase: MonthComparisonStats?
+    @State private var pendingComparison: MonthComparison?
+    @State private var monthComparison: MonthComparison?
 
     private var totalSessions: Int {
         months.reduce(0) { $0 + $1.sessionCount }
@@ -93,6 +96,20 @@ struct MonthsView: View {
         }
         .navigationDestination(item: $selectedMonth) { month in
             SessionsView(initialMonth: month.month)
+        }
+        .navigationDestination(item: $monthComparison) { pair in
+            CompareMonthsView(first: pair.first, second: pair.second)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingComparison {
+                pendingComparison = nil
+                monthComparison = pending
+            }
+        }) { base in
+            CompareMonthsPicker(base: base, months: comparisonStats) { other in
+                pendingComparison = MonthComparison(first: base, second: other)
+                compareBase = nil
+            }
         }
         .overlay(alignment: .bottom) {
             if let copiedNotice {
@@ -189,6 +206,28 @@ struct MonthsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                compareBase = comparisonStats(for: month)
+            } label: {
+                Label("Compare with…", systemImage: "rectangle.split.2x1")
+            }
+        }
+    }
+
+    private var comparisonStats: [MonthComparisonStats] {
+        let calendar = Calendar.current
+        let currentMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
+        return (0..<12).compactMap { offset in
+            guard let month = calendar.date(byAdding: .month, value: -offset, to: currentMonth),
+                  let start = calendar.date(from: calendar.dateComponents([.year, .month], from: month)) else { return nil }
+            let entry = months.first { $0.month == start }
+            return MonthComparisonStats(month: start, sessions: entry?.sessionCount ?? 0, images: entry?.imageCount ?? 0)
+        }
+    }
+
+    private func comparisonStats(for month: ActivityMonth) -> MonthComparisonStats {
+        MonthComparisonStats(month: month.month, sessions: month.sessionCount, images: month.imageCount)
     }
 
     private func load() async {
