@@ -1,0 +1,138 @@
+name: Apply compile fix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/apply-fix.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Patch SessionsView
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("Image Crawler/Views/SessionsView.swift")
+          s = p.read_text(encoding="utf-8")
+          start = s.index("    private func clearFilters() {")
+          end = s.index("    private var noMatchIcon: String {", start)
+          helper = r'''    private var hasNonSearchFilters: Bool {
+                  notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
+              }
+
+              private func clearNonSearchFilters() {
+                  notedOnly = false
+                  starredOnly = false
+                  deletedOnly = false
+                  pagesOnly = false
+                  selectedStartHost = nil
+                  crawlLength = .any
+                  imageCountFilter = .any
+                  dayFilter = nil
+                  monthFilter = nil
+                  yearFilter = nil
+              }
+
+              private func clearFilters() {
+                  searchText = ""
+                  clearNonSearchFilters()
+              }
+
+              private var noMatchMessage: String {
+                  if !query.isEmpty {
+                      if pagesOnly { return "No crawl with pages matches “\(query)”." }
+                      if deletedOnly { return "No crawl with deleted images matches “\(query)”." }
+                      if notedOnly && starredOnly { return "No noted crawl with a starred image matches “\(query)”." }
+                      if notedOnly { return "No noted crawl name matches “\(query)”." }
+                      if starredOnly { return "No starred crawl name matches “\(query)”." }
+                      return "No crawl name matches “\(query)”."
+                  }
+                  if let selectedStartHost {
+                      var extras: [String] = []
+                      if notedOnly { extras.append("noted") }
+                      if starredOnly { extras.append("starred") }
+                      if deletedOnly { extras.append("deleted") }
+                      if pagesOnly { extras.append("paged") }
+                      if extras.isEmpty {
+                          return "No session started from \(selectedStartHost)."
+                      }
+                      return "No \(extras.joined(separator: " and ")) session started from \(selectedStartHost)."
+                  }
+                  if pagesOnly { return pagesOnlyNoMatchText }
+                  if deletedOnly { return deletedOnlyNoMatchText }
+                  if crawlLength != .any { return crawlLengthNoMatchText }
+                  if imageCountFilter != .any { return imageCountNoMatchText }
+                  if dayFilter != nil { return dayNoMatchText }
+                  if monthFilter != nil { return monthNoMatchText }
+                  if yearFilter != nil { return yearNoMatchText }
+                  if notedOnly && starredOnly { return "No session is both noted and starred." }
+                  if starredOnly { return "No session has a starred image." }
+                  return "No session carries a note."
+              }
+
+              private var noMatchesView: some View {
+                  ContentUnavailableView {
+                      Label("No matches", systemImage: noMatchIcon)
+                  } description: {
+                      Text(noMatchMessage)
+                  } actions: {
+                      if !query.isEmpty {
+                          Button("Clear search") {
+                              searchText = ""
+                          }
+                          .buttonStyle(.borderedProminent)
+                      }
+                      if hasNonSearchFilters {
+                          showAllSessionsButton
+                      }
+                  }
+                  .listRowBackground(Color.clear)
+                  .listRowSeparator(.hidden)
+              }
+
+              @ViewBuilder
+              private var showAllSessionsButton: some View {
+                  if query.isEmpty {
+                      Button("Show all sessions") {
+                          clearNonSearchFilters()
+                      }
+                      .buttonStyle(.borderedProminent)
+                  } else {
+                      Button("Show all sessions") {
+                          clearNonSearchFilters()
+                      }
+                      .buttonStyle(.bordered)
+                  }
+              }
+
+          '''
+          s = s[:start] + helper + s[end:]
+          a = s.index("            } else if filteredSessions.isEmpty {")
+          b = s.index("            } else {\n                ForEach(filteredSessions)", a)
+          s = s[:a] + "            } else if filteredSessions.isEmpty {\n                noMatchesView\n" + s[b:]
+          p.write_text(s, encoding="utf-8")
+          print("patched")
+          PY
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Image Crawler/Views/SessionsView.swift"
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "Split SessionsView no-match view so the type checker can compile it"
+          git push
