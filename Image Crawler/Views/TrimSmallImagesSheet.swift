@@ -22,10 +22,19 @@ struct TrimSmallImagesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAccentColor) private var accent
 
-    @State private var minWidth = 300
-    @State private var minHeight = 300
-    @State private var minSizeKB = 50
+    @State private var minWidth: Int
+    @State private var minHeight: Int
+    @State private var minSizeKB: Int
     @State private var confirming = false
+
+    init(sources: [TrimSource], onTrim: @escaping ([(sessionID: String, ids: [Int64])]) -> Void) {
+        self.sources = sources
+        self.onTrim = onTrim
+        let saved = TrimThresholdStore.current
+        _minWidth = State(initialValue: saved.minWidth)
+        _minHeight = State(initialValue: saved.minHeight)
+        _minSizeKB = State(initialValue: saved.minSizeKB)
+    }
 
     private var totalRecordCount: Int {
         sources.reduce(0) { $0 + $1.records.count }
@@ -101,6 +110,7 @@ struct TrimSmallImagesSheet: View {
             ) {
                 Button("Move to recently deleted", role: .destructive) {
                     let results = matching
+                    TrimThresholdStore.save(TrimThresholds(minWidth: minWidth, minHeight: minHeight, minSizeKB: minSizeKB))
                     dismiss()
                     onTrim(results)
                 }
