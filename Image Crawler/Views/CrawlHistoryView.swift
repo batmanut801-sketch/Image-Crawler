@@ -25,14 +25,20 @@ struct CrawlHistoryView: View {
     @State private var searchText = ""
     @State private var shareFile: SharePayload?
     @State private var reCrawlRequest: ReCrawlRequest?
+    @State private var errorsOnly = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var errorEntries: [CrawlHistoryEntry] {
+        store.entries.filter { hasError($0) }
+    }
+
     private var filteredEntries: [CrawlHistoryEntry] {
-        guard !query.isEmpty else { return store.entries }
-        return store.entries.filter {
+        let base = errorsOnly ? errorEntries : store.entries
+        guard !query.isEmpty else { return base }
+        return base.filter {
             $0.sessionName.lowercased().contains(query)
                 || $0.startAddress.lowercased().contains(query)
         }
@@ -45,25 +51,48 @@ struct CrawlHistoryView: View {
                 ProgressView()
             } else if store.entries.isEmpty {
                 emptyState
-            } else if filteredEntries.isEmpty {
-                ContentUnavailableView.search(text: searchText)
             } else {
-                List {
-                    ForEach(filteredEntries) { entry in
-                        row(entry)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                VStack(spacing: 0) {
+                    if errorsOnly {
+                        errorFilterChip
+                    }
+                    if filteredEntries.isEmpty {
+                        if errorsOnly && errorEntries.isEmpty {
+                            errorsEmptyState
+                        } else {
+                            ContentUnavailableView.search(text: searchText)
+                        }
+                    } else {
+                        List {
+                            ForEach(filteredEntries) { entry in
+                                row(entry)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
+                        }
+                        .listStyle(.insetGrouped)
+                        .scrollContentBackground(.hidden)
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
             }
         }
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search history")
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Filter", selection: $errorsOnly) {
+                        Text("All entries").tag(false)
+                        Text("With errors").tag(true)
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                }
+                .disabled(store.entries.isEmpty)
+                .accessibilityLabel("Filter the crawl history")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     exportCSV()
@@ -109,6 +138,45 @@ struct CrawlHistoryView: View {
             Label("No crawl history", systemImage: "clock")
         } description: {
             Text("Finished crawls appear here with their date, start address and how many images they saved.")
+        }
+    }
+
+    private var errorFilterChip: some View {
+        HStack {
+            Button {
+                errorsOnly = false
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.caption2)
+                    Text("With errors")
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove With errors filter")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var errorsEmptyState: some View {
+        ContentUnavailableView {
+            Label("No errors in the history", systemImage: "checkmark.circle")
+        } description: {
+            Text("Every finished crawl in the history ended without an error.")
+        } actions: {
+            Button("Show all entries") {
+                errorsOnly = false
+            }
+            .buttonStyle(.borderedProminent)
         }
     }
 
