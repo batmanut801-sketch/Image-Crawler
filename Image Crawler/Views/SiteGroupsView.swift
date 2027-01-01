@@ -16,6 +16,7 @@ struct SiteGroupsView: View {
     @State private var editor: GroupEditorRequest?
     @State private var deleteTarget: SiteGroup?
     @State private var searchText = ""
+    @State private var sharePayload: SharePayload?
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -60,6 +61,15 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        shareGroups()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(matchingGroups.isEmpty)
+                    .accessibilityLabel("Share site groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         editor = GroupEditorRequest(id: "new", group: nil)
                     } label: {
                         Image(systemName: "plus")
@@ -74,6 +84,9 @@ struct SiteGroupsView: View {
                     }
                     return store.addGroup(name: name, sites: sites)
                 }
+            }
+            .sheet(item: $sharePayload) { payload in
+                ActivityView(items: payload.urls)
             }
             .confirmationDialog(
                 deleteTarget.map { "Delete “\($0.name)”?" } ?? "Delete group?",
@@ -93,6 +106,23 @@ struct SiteGroupsView: View {
             } message: { _ in
                 Text("Removes this custom group. Addresses already added to a crawl stay.")
             }
+        }
+    }
+
+    private func shareGroups() {
+        let listed = matchingGroups
+        guard !listed.isEmpty else { return }
+        var blocks: [String] = []
+        for group in listed {
+            blocks.append(([group.name] + group.sites).joined(separator: "\n"))
+        }
+        let text = blocks.joined(separator: "\n\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("site-groups.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
