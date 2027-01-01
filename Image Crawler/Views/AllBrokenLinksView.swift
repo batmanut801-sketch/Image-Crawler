@@ -31,6 +31,7 @@ struct AllBrokenLinksView: View {
     @State private var confirmingRemove = false
     @State private var isRemoving = false
     @State private var notice: String?
+    @State private var shareFile: SharePayload?
 
     private var failedCount: Int {
         groups.reduce(0) { $0 + $1.links.count }
@@ -73,6 +74,15 @@ struct AllBrokenLinksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareBrokenLinks()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Share broken links")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) {
                     confirmingRemove = true
                 } label: {
@@ -109,7 +119,44 @@ struct AllBrokenLinksView: View {
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
         }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await checkAll() }
+    }
+
+    private func shareBrokenLinks() {
+        guard !groups.isEmpty else { return }
+        var lines: [String] = []
+        for group in groups {
+            let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for link in group.links {
+                var comments: [String] = []
+                if !sessionName.isEmpty {
+                    comments.append(sessionName)
+                }
+                let record = link.record
+                if record.width > 0 && record.height > 0 {
+                    comments.append("\(record.width)×\(record.height)")
+                }
+                if !link.reason.isEmpty {
+                    comments.append(link.reason)
+                }
+                if !comments.isEmpty {
+                    lines.append("# " + comments.joined(separator: " · "))
+                }
+                lines.append(record.url)
+                lines.append("")
+            }
+        }
+        let text = lines.joined(separator: "\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
     }
 
     private var removeMessage: String {
