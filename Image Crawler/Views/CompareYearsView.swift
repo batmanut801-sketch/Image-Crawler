@@ -183,11 +183,18 @@ struct CompareYearsView: View {
     }
 
     private func yearHeader(_ year: YearComparisonStats) -> some View {
-        Text(year.name)
-            .font(.headline)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity)
+        NavigationLink {
+            SessionsView(initialYear: year.year)
+        } label: {
+            Text(year.name)
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var averageCard: some View {
