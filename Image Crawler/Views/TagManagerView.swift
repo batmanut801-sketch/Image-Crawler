@@ -53,6 +53,7 @@ struct TagManagerView: View {
     @State private var mergeSource: ManagedTagRow?
     @State private var mergeCandidate: MergeCandidate?
     @State private var confirmingMerge = false
+    @State private var shareFile: SharePayload?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -65,14 +66,18 @@ struct TagManagerView: View {
         } else {
             matched = rows.filter { $0.tag.lowercased().contains(query) }
         }
+        return ordered(matched)
+    }
+
+    private func ordered(_ list: [ManagedTagRow]) -> [ManagedTagRow] {
         switch sort {
         case .mostUsed:
-            return matched.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
             }
         case .name:
-            return matched.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
             }
         }
@@ -114,6 +119,18 @@ struct TagManagerView: View {
             if !rows.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
                         Picker("Sort", selection: $sort) {
                             ForEach(TagManagerSort.allCases) { option in
                                 Text(option.rawValue).tag(option)
@@ -125,6 +142,9 @@ struct TagManagerView: View {
                     .accessibilityLabel("Sort tags")
                 }
             }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
         }
         .alert("Rename tag", isPresented: renameBinding, presenting: renameTarget) { row in
             TextField("New label", text: $renameText)
@@ -481,6 +501,29 @@ struct TagManagerView: View {
                 notice = nil
             }
         }
+    }
+
+    private func exportCSV() {
+        let list = ordered(rows)
+        var lines: [[String]] = [["Tag", "Images", "Sessions", "Storage bytes"]]
+        for row in list {
+            lines.append([row.tag, "\(row.imageCount)", "\(row.sessionCount)", "\(row.storageBytes)"])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tags.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            showNotice("Could not write the CSV.")
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     @MainActor
