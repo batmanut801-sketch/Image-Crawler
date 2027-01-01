@@ -96,6 +96,7 @@ struct SessionsView: View {
     @State private var showingArchiveImporter = false
     @State private var importRequest: ArchiveImportRequest?
     @State private var importPickError: String?
+    @State private var recrawlRequest: RecrawlRequest?
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
     @State private var copiedNotice: String?
@@ -116,6 +117,12 @@ struct SessionsView: View {
     private func startHost(of session: SessionSummary) -> String? {
         guard let host = URL(string: session.startURL)?.host?.lowercased(), !host.isEmpty else { return nil }
         return host
+    }
+
+    private func canRecrawl(_ session: SessionSummary) -> Bool {
+        guard let url = URL(string: session.startURL) else { return false }
+        let scheme = url.scheme?.lowercased()
+        return scheme == "http" || scheme == "https"
     }
 
     private var startHostCounts: [StartHostCount] {
@@ -480,6 +487,13 @@ struct SessionsView: View {
                             } label: {
                                 Label("Continue", systemImage: "arrow.clockwise")
                             }
+                            if canRecrawl(session) {
+                                Button {
+                                    recrawlRequest = RecrawlRequest(sessionID: session.id, sessionName: session.name)
+                                } label: {
+                                    Label("Re-crawl for new images", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
                             if session.pageCount > 0 {
                                 Button {
                                     pagesSession = session
@@ -831,6 +845,11 @@ struct SessionsView: View {
             Task { await reload() }
         }) { request in
             ArchiveImportSheet(archiveURL: request.url)
+        }
+        .sheet(item: $recrawlRequest, onDismiss: {
+            Task { await reload() }
+        }) { request in
+            RecrawlFlowView(request: request)
         }
         .alert("Import failed", isPresented: Binding(get: { importPickError != nil }, set: { if !$0 { importPickError = nil } })) {
             Button("OK", role: .cancel) {

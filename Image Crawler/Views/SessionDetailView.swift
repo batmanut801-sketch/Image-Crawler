@@ -116,6 +116,7 @@ struct SessionDetailView: View {
     @State private var sessionSettingsOverride: CrawlSettings?
     @State private var activeRun: CrawlRun?
     @State private var isPresentingRun = false
+    @State private var recrawlRequest: RecrawlRequest?
     @State private var firstPageRequest: FirstPageRequest?
     @State private var pendingRun: CrawlRun?
     @State private var isLoading = true
@@ -261,6 +262,16 @@ struct SessionDetailView: View {
                             showingNewCrawl = true
                         } label: {
                             Label("New crawl", systemImage: "plus.circle")
+                        }
+                        if canContinue {
+                            Button {
+                                recrawlRequest = RecrawlRequest(
+                                    sessionID: summary.id,
+                                    sessionName: currentName.isEmpty ? summary.name : currentName
+                                )
+                            } label: {
+                                Label("Re-crawl for new images", systemImage: "arrow.triangle.2.circlepath")
+                            }
                         }
                         Button {
                             renameText = currentName.isEmpty ? summary.name : currentName
@@ -614,6 +625,11 @@ struct SessionDetailView: View {
                     run.stop()
                 }
             }
+        }
+        .sheet(item: $recrawlRequest, onDismiss: {
+            Task { await load() }
+        }) { request in
+            RecrawlFlowView(request: request)
         }
     }
 

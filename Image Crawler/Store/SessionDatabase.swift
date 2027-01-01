@@ -1259,6 +1259,32 @@ actor SessionDatabase {
         return sqlite3_changes(handle) > 0
     }
 
+    /// Records the URLs (and hashes) a session already holds in a fresh database,
+    /// without storing any bytes, so a crawl into it skips everything stored.
+    func seedExistingImages(_ entries: [(url: String, hash: String?)]) {
+        guard let handle, !entries.isEmpty else { return }
+        try? SessionDatabase.run(handle, "BEGIN TRANSACTION;")
+        var statement: OpaquePointer?
+        let sql = "INSERT OR IGNORE INTO images(url, source_page, mime, byte_size, width, height, hash, created_at) VALUES(?, '', '', 0, 0, 0, ?, ?);"
+        if sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement {
+            defer { sqlite3_finalize(statement) }
+            let now = Date().timeIntervalSince1970
+            for entry in entries {
+                sqlite3_reset(statement)
+                sqlite3_clear_bindings(statement)
+                sqlite3_bind_text(statement, 1, entry.url, -1, sqliteTransient)
+                if let hash = entry.hash, !hash.isEmpty {
+                    sqlite3_bind_text(statement, 2, hash, -1, sqliteTransient)
+                } else {
+                    sqlite3_bind_null(statement, 2)
+                }
+                sqlite3_bind_double(statement, 3, now)
+                sqlite3_step(statement)
+            }
+        }
+        try? SessionDatabase.run(handle, "COMMIT;")
+    }
+
     func hasImage(url: String) -> Bool {
         guard let handle else { return false }
         var statement: OpaquePointer?
