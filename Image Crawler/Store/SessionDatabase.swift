@@ -662,6 +662,25 @@ actor SessionDatabase {
         return totals
     }
 
+    /// Every page host in the session with how many pages were crawled on it.
+    func hostPageCounts() -> [String: Int] {
+        guard let handle else { return [:] }
+        var counts: [String: Int] = [:]
+        var statement: OpaquePointer?
+        if sqlite3_prepare_v2(handle, "SELECT url FROM pages;", -1, &statement, nil) == SQLITE_OK,
+           let statement {
+            defer { sqlite3_finalize(statement) }
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let urlString = SessionDatabase.columnText(statement, 0),
+                      let host = URL(string: urlString)?.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let normalized = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                counts[normalized, default: 0] += 1
+            }
+        }
+        return counts
+    }
+
     // MARK: - Lifecycle
 
     /// The thumbnails of the most recently saved images, newest first.

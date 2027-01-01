@@ -20,6 +20,7 @@ struct SessionHostsView: View {
         let host: String
         let count: Int
         var bytes: Int = 0
+        var pages: Int = 0
 
         var id: String { host }
     }
@@ -239,7 +240,7 @@ struct SessionHostsView: View {
             host: item.host,
             count: barValue(for: item),
             maxCount: max(maxCount, 1),
-            valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes))",
+            valueText: "\(item.count) · \(percentText(item.count)) · \(byteText(item.bytes)) · \(item.pages) \(item.pages == 1 ? "page" : "pages")",
             isBlocked: blocked
         )
         if let onOpenHost {
@@ -398,8 +399,9 @@ struct SessionHostsView: View {
     private func load() async {
         let counts = await database.hostCounts()
         let storage = await database.hostStorageBytes()
+        let pageCounts = await database.hostPageCounts()
         hosts = counts
-            .map { HostCount(host: $0.key, count: $0.value, bytes: storage[$0.key] ?? 0) }
+            .map { HostCount(host: $0.key, count: $0.value, bytes: storage[$0.key] ?? 0, pages: pageCounts[$0.key] ?? 0) }
             .sorted { lhs, rhs in
                 if lhs.count != rhs.count { return lhs.count > rhs.count }
                 return lhs.host.localizedCaseInsensitiveCompare(rhs.host) == .orderedAscending
