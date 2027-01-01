@@ -60,6 +60,14 @@ struct DuplicateImagesView: View {
     @State private var openSessionSummary: SessionSummary?
     @State private var workingCopyID: String?
 
+    let initialSessionID: String?
+
+    init(initialSessionID: String? = nil) {
+        self.initialSessionID = initialSessionID
+        _selectedSessionID = State(initialValue: initialSessionID)
+        _includeSameSession = State(initialValue: initialSessionID != nil)
+    }
+
     private var deleteDialogBinding: Binding<Bool> {
         Binding(
             get: { deleteTarget != nil },

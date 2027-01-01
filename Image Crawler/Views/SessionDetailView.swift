@@ -193,6 +193,7 @@ struct SessionDetailView: View {
     @State private var showingTagSessionPrompt = false
     @State private var sessionTagText = ""
     @State private var showingTrimSheet = false
+    @State private var showingDuplicates = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -418,6 +419,12 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Recently deleted", systemImage: "trash")
                         }
+                        Button {
+                            showingDuplicates = true
+                        } label: {
+                            Label("Duplicates", systemImage: "square.on.square")
+                        }
+                        .disabled(records.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -545,6 +552,9 @@ struct SessionDetailView: View {
                     openImages(host: host)
                 })
             }
+        }
+        .navigationDestination(isPresented: $showingDuplicates) {
+            DuplicateImagesView(initialSessionID: summary.id)
         }
     }
 
