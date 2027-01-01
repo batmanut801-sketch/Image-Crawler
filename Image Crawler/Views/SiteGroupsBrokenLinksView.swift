@@ -38,6 +38,26 @@ struct SiteGroupsBrokenLinksView: View {
     @State private var isChecking = false
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredGroups: [GroupFailures] {
+        guard !query.isEmpty else { return failedGroups }
+        return failedGroups.compactMap { group in
+            if group.name.lowercased().contains(query) {
+                return group
+            }
+            let matches = group.failures.filter {
+                $0.address.lowercased().contains(query)
+                    || $0.reason.lowercased().contains(query)
+            }
+            guard !matches.isEmpty else { return nil }
+            return GroupFailures(id: group.id, name: group.name, failures: matches)
+        }
+    }
 
     private var failedCount: Int {
         failedGroups.reduce(0) { $0 + $1.failures.count }
@@ -62,10 +82,12 @@ struct SiteGroupsBrokenLinksView: View {
                             .padding(.bottom, 8)
                         if failedGroups.isEmpty {
                             emptyState
+                        } else if filteredGroups.isEmpty {
+                            ContentUnavailableView.search(text: searchText)
                         } else {
                             ScrollView {
                                 VStack(spacing: 12) {
-                                    ForEach(failedGroups) { group in
+                                    ForEach(filteredGroups) { group in
                                         groupCard(group)
                                     }
                                 }
@@ -78,6 +100,7 @@ struct SiteGroupsBrokenLinksView: View {
             }
             .navigationTitle("Broken addresses")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search broken addresses")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") {
