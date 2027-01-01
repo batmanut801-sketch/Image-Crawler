@@ -1,0 +1,497 @@
+//
+//  TagManagerView.swift
+//  Image Crawler
+//
+//  Every tag in the app with its image count and total size across all
+//  sessions, where a tag can be renamed, merged into another tag or deleted
+//  everywhere at once.
+//
+
+import SwiftUI
+
+struct ManagedTagRow: Identifiable, Equatable {
+    let tag: String
+    let imageCount: Int
+    let storageBytes: Int
+    let sessionCount: Int
+
+    var id: String { tag }
+}
+
+struct TagManagerView: View {
+    private struct MergeCandidate {
+        let source: ManagedTagRow
+        let target: String
+    }
+
+    @Environment(\.appAccentColor) private var accent
+
+    var onTagsChanged: (() -> Void)? = nil
+
+    @State private var rows: [ManagedTagRow] = []
+    @State private var sessionIDs: [String] = []
+    @State private var totalTaggedImages = 0
+    @State private var isLoading = true
+    @State private var isWorking = false
+    @State private var searchText = ""
+    @State private var notice: String?
+
+    @State private var renameTarget: ManagedTagRow?
+    @State private var renameText = ""
+    @State private var deleteTarget: ManagedTagRow?
+    @State private var mergeSource: ManagedTagRow?
+    @State private var mergeCandidate: MergeCandidate?
+    @State private var confirmingMerge = false
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredRows: [ManagedTagRow] {
+        guard !query.isEmpty else { return rows }
+        return rows.filter { $0.tag.lowercased().contains(query) }
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if rows.isEmpty {
+                ContentUnavailableView {
+                    Label("No tags yet", systemImage: "tag")
+                } description: {
+                    Text("Tags added to images in any session are gathered here to rename, merge or delete.")
+                }
+            } else {
+                tagList
+            }
+            if isWorking {
+                workingOverlay
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .navigationTitle("Tag manager")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Rename tag", isPresented: renameBinding, presenting: renameTarget) { row in
+            TextField("New label", text: $renameText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Rename") {
+                commitRename(row)
+            }
+            Button("Cancel", role: .cancel) {
+                renameTarget = nil
+            }
+        } message: { row in
+            Text("The new label is applied to \(row.imageCount) \(row.imageCount == 1 ? "image" : "images") carrying “\(row.tag)” across \(row.sessionCount) \(row.sessionCount == 1 ? "session" : "sessions").")
+        }
+        .confirmationDialog(
+            mergeTitle,
+            isPresented: $confirmingMerge,
+            titleVisibility: .visible,
+            presenting: mergeCandidate
+        ) { candidate in
+            Button("Merge") {
+                commitMerge(candidate)
+            }
+            Button("Cancel", role: .cancel) {
+                mergeCandidate = nil
+            }
+        } message: { candidate in
+            Text("\(candidate.source.imageCount) \(candidate.source.imageCount == 1 ? "image" : "images") carrying “\(candidate.source.tag)” will carry “\(candidate.target)” instead.")
+        }
+        .confirmationDialog(
+            deleteTitle,
+            isPresented: deleteBinding,
+            titleVisibility: .visible,
+            presenting: deleteTarget
+        ) { row in
+            Button("Delete", role: .destructive) {
+                commitDelete(row)
+            }
+            Button("Cancel", role: .cancel) {
+                deleteTarget = nil
+            }
+        } message: { row in
+            Text("“\(row.tag)” is removed from \(row.imageCount) \(row.imageCount == 1 ? "image" : "images") across \(row.sessionCount) \(row.sessionCount == 1 ? "session" : "sessions").")
+        }
+        .sheet(item: $mergeSource, onDismiss: {
+            if mergeCandidate != nil {
+                confirmingMerge = true
+            }
+        }) { source in
+            MergeTagPicker(sourceTag: source.tag, tags: rows) { target in
+                mergeCandidate = MergeCandidate(source: source, target: target)
+                mergeSource = nil
+            }
+        }
+        .task { await load() }
+    }
+
+    private var tagList: some View {
+        List {
+            Section {
+                headerCard
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            Section {
+                if filteredRows.isEmpty {
+                    VStack(spacing: 10) {
+                        Text("No tag matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Clear search") {
+                            searchText = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                } else {
+                    ForEach(filteredRows) { row in
+                        tagRow(row)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                Button {
+                                    startRename(row)
+                                } label: {
+                                    Label("Rename", systemImage: "pencil")
+                                }
+                                .tint(accent)
+                                Button {
+                                    startMerge(row)
+                                } label: {
+                                    Label("Merge", systemImage: "arrow.triangle.merge")
+                                }
+                                .tint(.blue)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    deleteTarget = row
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                            .contextMenu {
+                                Button {
+                                    startRename(row)
+                                } label: {
+                                    Label("Rename", systemImage: "pencil")
+                                }
+                                Button {
+                                    startMerge(row)
+                                } label: {
+                                    Label("Merge into…", systemImage: "arrow.triangle.merge")
+                                }
+                                Button(role: .destructive) {
+                                    deleteTarget = row
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tags")
+    }
+
+    private var headerCard: some View {
+        HStack(spacing: 16) {
+            headerStat(title: "Tags", value: "\(rows.count)", systemImage: "tag")
+            Divider()
+                .frame(height: 34)
+            headerStat(title: "Tagged images", value: "\(totalTaggedImages)", systemImage: "photo.on.rectangle")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func headerStat(title: String, value: String, systemImage: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tagRow(_ row: ManagedTagRow) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "tag")
+                .font(.footnote)
+                .foregroundStyle(accent)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.tag)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(byteText(row.storageBytes))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer(minLength: 8)
+            Text("\(row.imageCount)")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(accent)
+                .monospacedDigit()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(accent.opacity(0.12), in: Capsule())
+                .accessibilityLabel("\(row.imageCount) \(row.imageCount == 1 ? "image" : "images")")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+        .contentShape(Rectangle())
+    }
+
+    private var workingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Updating tags…")
+                    .font(.footnote.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func byteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, bytes)), countStyle: .file)
+    }
+
+    private var renameBinding: Binding<Bool> {
+        Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })
+    }
+
+    private var mergeTitle: String {
+        guard let mergeCandidate else { return "Merge tag?" }
+        return "Merge “\(mergeCandidate.source.tag)” into “\(mergeCandidate.target)”?"
+    }
+
+    private var deleteTitle: String {
+        guard let deleteTarget else { return "Delete tag?" }
+        return "Delete “\(deleteTarget.tag)”?"
+    }
+
+    private func startRename(_ row: ManagedTagRow) {
+        renameText = row.tag
+        renameTarget = row
+    }
+
+    private func startMerge(_ row: ManagedTagRow) {
+        mergeSource = row
+    }
+
+    private func applyAcrossSessions(_ operation: @escaping (SessionDatabase) async -> Int) async -> Int {
+        var affected = 0
+        for sessionID in sessionIDs {
+            let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            affected += await operation(database)
+            await database.close()
+        }
+        return affected
+    }
+
+    private func commitRename(_ row: ManagedTagRow) {
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        renameTarget = nil
+        guard !newName.isEmpty, newName != row.tag, !isWorking else { return }
+        isWorking = true
+        let oldName = row.tag
+        Task { @MainActor in
+            _ = await applyAcrossSessions { database in
+                await database.renameTag(oldName, to: newName)
+            }
+            isWorking = false
+            showNotice("Renamed “\(oldName)” on \(row.imageCount) \(row.imageCount == 1 ? "image" : "images")")
+            await load()
+            onTagsChanged?()
+        }
+    }
+
+    private func commitMerge(_ candidate: MergeCandidate) {
+        guard !isWorking else { return }
+        mergeCandidate = nil
+        isWorking = true
+        let sourceTag = candidate.source.tag
+        let targetTag = candidate.target
+        let count = candidate.source.imageCount
+        Task { @MainActor in
+            _ = await applyAcrossSessions { database in
+                await database.renameTag(sourceTag, to: targetTag)
+            }
+            isWorking = false
+            showNotice("Merged “\(sourceTag)” into “\(targetTag)” on \(count) \(count == 1 ? "image" : "images")")
+            await load()
+            onTagsChanged?()
+        }
+    }
+
+    private func commitDelete(_ row: ManagedTagRow) {
+        guard !isWorking else { return }
+        deleteTarget = nil
+        isWorking = true
+        let tag = row.tag
+        let count = row.imageCount
+        Task { @MainActor in
+            _ = await applyAcrossSessions { database in
+                await database.deleteTag(tag)
+            }
+            isWorking = false
+            showNotice("Deleted “\(tag)” from \(count) \(count == 1 ? "image" : "images")")
+            await load()
+            onTagsChanged?()
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        let summaries = await SessionStore.list()
+        sessionIDs = summaries.map { $0.id }
+        var countsByTag: [String: Int] = [:]
+        var bytesByTag: [String: Int] = [:]
+        var sessionsByTag: [String: Int] = [:]
+        var taggedImages = 0
+        for summary in summaries {
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let counts = await database.tagCounts()
+            let storageByTag = await database.tagStorageBytes()
+            let tagged = await database.taggedImageCount()
+            await database.close()
+            taggedImages += tagged
+            for entry in counts where entry.count > 0 {
+                countsByTag[entry.tag, default: 0] += entry.count
+                bytesByTag[entry.tag, default: 0] += storageByTag[entry.tag] ?? 0
+                sessionsByTag[entry.tag, default: 0] += 1
+            }
+        }
+        totalTaggedImages = taggedImages
+        rows = countsByTag.map { tag, count in
+            ManagedTagRow(
+                tag: tag,
+                imageCount: count,
+                storageBytes: bytesByTag[tag] ?? 0,
+                sessionCount: sessionsByTag[tag] ?? 0
+            )
+        }
+        .sorted { lhs, rhs in
+            if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+            return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+        }
+        isLoading = false
+    }
+}
+
+private struct MergeTagPicker: View {
+    let sourceTag: String
+    let tags: [ManagedTagRow]
+    let onPick: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var options: [ManagedTagRow] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let others = tags.filter { $0.tag != sourceTag }
+        guard !query.isEmpty else { return others }
+        return others.filter { $0.tag.lowercased().contains(query) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if options.isEmpty {
+                        Text("No other tag matches.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(options) { option in
+                            Button {
+                                onPick(option.tag)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(option.tag)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text("\(option.imageCount)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } header: {
+                    Text("Merge “\(sourceTag)” into")
+                }
+            }
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tags")
+            .navigationTitle("Merge tag")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

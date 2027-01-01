@@ -906,6 +906,16 @@ actor SessionDatabase {
         return result
     }
 
+    /// How many images in the session carry at least one tag.
+    func taggedImageCount() -> Int {
+        guard let handle else { return 0 }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT COUNT(DISTINCT image_id) FROM image_tags;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int64(statement, 0)) : 0
+    }
+
     /// Every tag in the session with how many images carry it.
     func tagCounts() -> [(tag: String, count: Int)] {
         guard let handle else { return [] }

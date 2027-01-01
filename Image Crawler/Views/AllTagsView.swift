@@ -186,6 +186,13 @@ struct AllTagsView: View {
         .navigationTitle("All tags")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink("Manage") {
+                    TagManagerView(onTagsChanged: {
+                        Task { await load() }
+                    })
+                }
+            }
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
