@@ -221,6 +221,14 @@ struct AllTagsView: View {
                 if !filteredGroups.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            copySummary()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .accessibilityLabel("Copy summary")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
                             shareTags()
                         } label: {
                             Image(systemName: "square.and.arrow.up")
@@ -493,6 +501,27 @@ struct AllTagsView: View {
             }
             isRenaming = false
             await load()
+        }
+    }
+
+    private func copySummary() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { group -> String in
+            let sessionCount = group.sessions.count
+            let imageCount = group.totalImages
+            let sessionLabel = sessionCount == 1 ? "1 session" : "\(sessionCount) sessions"
+            let imageLabel = imageCount == 1 ? "1 image" : "\(imageCount) images"
+            return "\(group.tag) · \(sessionLabel) · \(imageLabel)"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = listed.count == 1 ? "Copied 1 tag" : "Copied \(listed.count) tags"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
