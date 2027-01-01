@@ -97,6 +97,7 @@ struct SessionsView: View {
     @State private var comparison: SessionComparison?
     @State private var isExportingArchive = false
     @State private var isMerging = false
+    @State private var isDuplicating = false
     @State private var confirmingBulkMerge = false
     @State private var mergeError: String?
     @State private var showingArchiveImporter = false
@@ -551,6 +552,11 @@ struct SessionsView: View {
                                 Label("Rename", systemImage: "pencil")
                             }
                             Button {
+                                duplicateSession(session)
+                            } label: {
+                                Label("Duplicate", systemImage: "plus.square.on.square")
+                            }
+                            Button {
                                 copyName(session.name)
                             } label: {
                                 Label("Copy name", systemImage: "doc.on.doc")
@@ -593,7 +599,7 @@ struct SessionsView: View {
         }
         .listStyle(.insetGrouped)
         .overlay {
-            if isExportingArchive || isMerging {
+            if isExportingArchive || isMerging || isDuplicating {
                 packingOverlay
             }
         }
@@ -1166,7 +1172,7 @@ struct SessionsView: View {
             VStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.large)
-                Text(isMerging ? "Merging sessions…" : "Packing archive…")
+                Text(isDuplicating ? "Duplicating session…" : (isMerging ? "Merging sessions…" : "Packing archive…"))
                     .font(.subheadline.weight(.medium))
             }
             .padding(24)
@@ -1311,6 +1317,108 @@ struct SessionsView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if copiedNotice == message {
                 copiedNotice = nil
+            }
+        }
+    }
+
+    private func duplicateSession(_ summary: SessionSummary) {
+        guard !isMerging, !isDuplicating, !isExportingArchive else { return }
+        isDuplicating = true
+        mergeError = nil
+        let newName = "\(summary.name) copy"
+        Task { @MainActor in
+            let copy: OpenSession
+            do {
+                copy = try await SessionStore.create(name: newName, startURLs: [], settings: CrawlSettings())
+            } catch {
+                isDuplicating = false
+                mergeError = "Could not create the duplicated session."
+                return
+            }
+            let target = copy.database
+            let sourceURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let source = try? SessionDatabase(fileURL: sourceURL) else {
+                await target.close()
+                SessionStore.delete(id: copy.id)
+                isDuplicating = false
+                mergeError = "Could not open the session to duplicate."
+                return
+            }
+            for key in ["start_url", "start_urls", "settings"] {
+                if let value = await source.meta(key), !value.isEmpty {
+                    await target.setMeta(key, value)
+                }
+            }
+            var hashByID: [Int64: String] = [:]
+            for hashed in await source.hashedImages() {
+                hashByID[hashed.record.id] = hashed.hash
+            }
+            var imageCount = 0
+            let records = await source.exportRecords()
+            let tagsByImage = await source.allImageTags()
+            for record in records {
+                guard let data = await source.imageData(id: record.id), !data.isEmpty else { continue }
+                let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+                let hash = hashByID[record.id] ?? ImageDecoding.contentHash(of: data)
+                let outcome = await target.insertImage(
+                    url: record.url,
+                    sourcePage: record.sourcePage,
+                    mime: record.mime,
+                    byteSize: data.count,
+                    width: record.width,
+                    height: record.height,
+                    hash: hash,
+                    skipDuplicates: false,
+                    data: data,
+                    thumb: thumb
+                )
+                if case .inserted(let newID) = outcome {
+                    imageCount += 1
+                    let tags = tagsByImage[record.id] ?? []
+                    if !tags.isEmpty {
+                        await target.setTags(ids: [newID], tags: tags)
+                    }
+                    if record.favourite {
+                        await target.setFavourite(ids: [newID], value: true)
+                    }
+                }
+            }
+            let deletedTags = await source.deletedImageTags()
+            let deletedRecords = await source.deletedExportRecords()
+            for record in deletedRecords {
+                guard let data = await source.deletedImageData(id: record.id), !data.isEmpty else { continue }
+                let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+                await target.insertDeletedImage(
+                    url: record.url,
+                    sourcePage: record.sourcePage,
+                    mime: record.mime,
+                    byteSize: data.count,
+                    width: record.width,
+                    height: record.height,
+                    thumb: thumb,
+                    hash: ImageDecoding.contentHash(of: data),
+                    favourite: record.favourite,
+                    createdAt: Date().timeIntervalSince1970,
+                    deletedAt: record.deletedAt,
+                    data: data,
+                    tags: deletedTags[record.id] ?? []
+                )
+            }
+            let note = ((await source.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !note.isEmpty {
+                await target.setMeta("note", note)
+            }
+            await source.close()
+            await target.close()
+            isDuplicating = false
+            await reload()
+            let message = "Duplicated as “\(newName)” with \(imageCount) \(imageCount == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
             }
         }
     }
