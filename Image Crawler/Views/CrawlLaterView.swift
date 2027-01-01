@@ -197,6 +197,15 @@ struct CrawlLaterView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(filteredAddresses.isEmpty)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareAddresses()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -269,6 +278,30 @@ struct CrawlLaterView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = filteredAddresses
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Address", "Pinned"]]
+        for address in listed {
+            rows.append([address, store.isPinned(address) ? "Yes" : "No"])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-later.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private var searchField: some View {
