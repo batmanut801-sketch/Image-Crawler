@@ -33,6 +33,8 @@ struct StorageBreakdownView: View {
     @State private var shareFile: SharePayload?
     @State private var searchText = ""
     @State private var sort: StorageSort = .largestStorage
+    @State private var emptyTarget: Row?
+    @State private var isEmptying = false
 
     private struct Row: Identifiable {
         let summary: SessionSummary
@@ -206,6 +208,26 @@ struct StorageBreakdownView: View {
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
         }
+        .confirmationDialog(
+            "Empty recently deleted?",
+            isPresented: Binding(
+                get: { emptyTarget != nil },
+                set: { isOn in
+                    if !isOn { emptyTarget = nil }
+                }
+            ),
+            titleVisibility: .visible,
+            presenting: emptyTarget
+        ) { row in
+            Button("Empty", role: .destructive) {
+                emptyDeleted(for: row)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            let count = row.summary.deletedCount
+            let imagesText = count == 1 ? "1 image" : "\(count) images"
+            Text("Permanently removes \(imagesText) (\(byteText(row.summary.deletedBytes))). They can no longer be restored.")
+        }
         .navigationDestination(isPresented: $showingLargest) {
             LargestImagesView()
         }
@@ -329,6 +351,30 @@ struct StorageBreakdownView: View {
         return value
     }
 
+    private func emptyDeleted(for row: Row) {
+        guard !isEmptying else { return }
+        isEmptying = true
+        let sessionID = row.summary.id
+        Task { @MainActor in
+            let url = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            var removed = 0
+            var freed = 0
+            if let database = try? SessionDatabase(fileURL: url) {
+                removed = await database.deletedCount()
+                freed = await database.deletedStorageBytes()
+                await database.clearDeletedImages()
+                await database.close()
+            }
+            isEmptying = false
+            await load()
+            if removed > 0 {
+                showNotice("Emptied \(removed) \(removed == 1 ? "image" : "images") · freed \(byteText(freed))")
+            } else {
+                showNotice("Nothing to empty")
+            }
+        }
+    }
+
     private func showNotice(_ message: String) {
         notice = message
         Task { @MainActor in
@@ -405,6 +451,14 @@ struct StorageBreakdownView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button(role: .destructive) {
+                emptyTarget = row
+            } label: {
+                Label("Empty recently deleted", systemImage: "trash")
+            }
+            .disabled(row.summary.deletedCount == 0 || isEmptying)
+        }
         .accessibilityLabel("\(row.summary.name), \(byteText(row.totalBytes)), \(row.summary.imageCount) \(row.summary.imageCount == 1 ? "image" : "images")")
     }
 
