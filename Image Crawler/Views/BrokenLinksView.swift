@@ -29,6 +29,7 @@ struct BrokenLinksView: View {
     @State private var confirmingRemove = false
     @State private var isRemoving = false
     @State private var notice: String?
+    @State private var shareFile: SharePayload?
 
     var body: some View {
         ZStack {
@@ -67,6 +68,15 @@ struct BrokenLinksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareBrokenLinks()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(failed.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Share broken links")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) {
                     confirmingRemove = true
                 } label: {
@@ -103,7 +113,38 @@ struct BrokenLinksView: View {
         .sheet(item: $viewerRecord) { record in
             ImageViewer(records: records, initialID: record.id, database: database)
         }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await checkLinks() }
+    }
+
+    private func shareBrokenLinks() {
+        guard !failed.isEmpty else { return }
+        var lines: [String] = []
+        for link in failed {
+            var comments: [String] = []
+            let record = link.record
+            if record.width > 0 && record.height > 0 {
+                comments.append("\(record.width)×\(record.height)")
+            }
+            if !link.reason.isEmpty {
+                comments.append(link.reason)
+            }
+            if !comments.isEmpty {
+                lines.append("# " + comments.joined(separator: " · "))
+            }
+            lines.append(record.url)
+            lines.append("")
+        }
+        let text = lines.joined(separator: "\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
     }
 
     private var removeTitle: String {
