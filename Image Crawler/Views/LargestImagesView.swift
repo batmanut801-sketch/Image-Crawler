@@ -9,6 +9,15 @@
 import SwiftUI
 import UIKit
 
+enum LargestImagesSort: String, CaseIterable, Identifiable {
+    case largestFile = "Largest file"
+    case widest = "Widest"
+    case tallest = "Tallest"
+    case newest = "Newest"
+
+    var id: String { rawValue }
+}
+
 struct LargestImagesView: View {
     @Environment(\.appAccentColor) private var accent
 
@@ -17,6 +26,7 @@ struct LargestImagesView: View {
     @State private var sessionOptions: [SessionSummary] = []
     @State private var selectedSessionID: String?
     @State private var searchText = ""
+    @State private var sort: LargestImagesSort = .largestFile
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var notice: String?
@@ -38,13 +48,44 @@ struct LargestImagesView: View {
         if let selectedSessionID {
             matched = matched.filter { $0.sessionID == selectedSessionID }
         }
-        guard !query.isEmpty else { return matched }
-        return matched.filter { entry in
-            if entry.record.url.lowercased().contains(query) { return true }
-            if entry.sessionName.lowercased().contains(query) { return true }
-            if let host = URL(string: entry.record.url)?.host?.lowercased(), host.contains(query) { return true }
-            if let sourceHost = URL(string: entry.record.sourcePage)?.host?.lowercased(), sourceHost.contains(query) { return true }
-            return false
+        if !query.isEmpty {
+            matched = matched.filter { entry in
+                if entry.record.url.lowercased().contains(query) { return true }
+                if entry.sessionName.lowercased().contains(query) { return true }
+                if let host = URL(string: entry.record.url)?.host?.lowercased(), host.contains(query) { return true }
+                if let sourceHost = URL(string: entry.record.sourcePage)?.host?.lowercased(), sourceHost.contains(query) { return true }
+                return false
+            }
+        }
+        return sorted(matched)
+    }
+
+    private func sorted(_ items: [Entry]) -> [Entry] {
+        switch sort {
+        case .largestFile:
+            return items.sorted { lhs, rhs in
+                if lhs.record.byteSize != rhs.record.byteSize { return lhs.record.byteSize > rhs.record.byteSize }
+                return lhs.id < rhs.id
+            }
+        case .widest:
+            return items.sorted { lhs, rhs in
+                if lhs.record.width != rhs.record.width { return lhs.record.width > rhs.record.width }
+                if lhs.record.height != rhs.record.height { return lhs.record.height > rhs.record.height }
+                if lhs.record.byteSize != rhs.record.byteSize { return lhs.record.byteSize > rhs.record.byteSize }
+                return lhs.id < rhs.id
+            }
+        case .tallest:
+            return items.sorted { lhs, rhs in
+                if lhs.record.height != rhs.record.height { return lhs.record.height > rhs.record.height }
+                if lhs.record.width != rhs.record.width { return lhs.record.width > rhs.record.width }
+                if lhs.record.byteSize != rhs.record.byteSize { return lhs.record.byteSize > rhs.record.byteSize }
+                return lhs.id < rhs.id
+            }
+        case .newest:
+            return items.sorted { lhs, rhs in
+                if lhs.record.createdAt != rhs.record.createdAt { return lhs.record.createdAt > rhs.record.createdAt }
+                return lhs.id < rhs.id
+            }
         }
     }
 
@@ -118,6 +159,18 @@ struct LargestImagesView: View {
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images")
         .toolbar {
             if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(LargestImagesSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort images")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
