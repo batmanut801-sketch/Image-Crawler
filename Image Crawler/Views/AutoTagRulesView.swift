@@ -18,6 +18,14 @@ struct AutoTagRulesView: View {
         var id: String { rawValue }
     }
 
+    private enum RuleSort: String, CaseIterable, Identifiable {
+        case customOrder = "Custom order"
+        case enabledFirst = "Switched on first"
+        case condition = "Condition A–Z"
+
+        var id: String { rawValue }
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = AutoTagRuleStore.shared
     @ObservedObject private var tagColors = TagColorStore.shared
@@ -29,6 +37,7 @@ struct AutoTagRulesView: View {
     @State private var isChecking = false
     @State private var sharePayload: SharePayload?
     @State private var stateFilter: RuleStateFilter = .all
+    @State private var sort: RuleSort = .customOrder
     @State private var searchText = ""
 
     private var query: String {
@@ -42,11 +51,25 @@ struct AutoTagRulesView: View {
         case .on: base = store.rules.filter { $0.isEnabled }
         case .off: base = store.rules.filter { !$0.isEnabled }
         }
-        guard !query.isEmpty else { return base }
-        return base.filter { rule in
-            if AutoTagMatcher.summary(for: rule).lowercased().contains(query) { return true }
-            if rule.value.lowercased().contains(query) { return true }
-            return rule.tags.contains { $0.lowercased().contains(query) }
+        let matched: [AutoTagRule]
+        if query.isEmpty {
+            matched = base
+        } else {
+            matched = base.filter { rule in
+                if AutoTagMatcher.summary(for: rule).lowercased().contains(query) { return true }
+                if rule.value.lowercased().contains(query) { return true }
+                return rule.tags.contains { $0.lowercased().contains(query) }
+            }
+        }
+        switch sort {
+        case .customOrder:
+            return matched
+        case .enabledFirst:
+            return matched.filter { $0.isEnabled } + matched.filter { !$0.isEnabled }
+        case .condition:
+            return matched.sorted { lhs, rhs in
+                AutoTagMatcher.summary(for: lhs).localizedCaseInsensitiveCompare(AutoTagMatcher.summary(for: rhs)) == .orderedAscending
+            }
         }
     }
 
@@ -184,6 +207,18 @@ struct AutoTagRulesView: View {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                     }
                     .accessibilityLabel("Filter rules")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(RuleSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort rules")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
