@@ -95,12 +95,15 @@ struct TagCompareView: View {
     @State private var onlyFirst: [ImageRecord] = []
     @State private var onlySecond: [ImageRecord] = []
     @State private var both: [ImageRecord] = []
+    @State private var bothEntries: [TagImageEntry] = []
     @State private var isLoading = true
     @State private var pickerSlot: PickerSlot?
     @State private var sharePayload: SharePayload?
+    @State private var slideshowRequest: SlideshowRequest?
 
     private struct TagImageEntry {
         let key: String
+        let sessionID: String
         let record: ImageRecord
     }
 
@@ -143,6 +146,15 @@ struct TagCompareView: View {
             if !isLoading {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        startSlideshow()
+                    } label: {
+                        Image(systemName: "play.rectangle")
+                    }
+                    .disabled(bothEntries.isEmpty)
+                    .accessibilityLabel("Play slideshow")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareComparison()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -153,6 +165,9 @@ struct TagCompareView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
         .task {
             await tagColors.loadIfNeeded()
@@ -342,7 +357,7 @@ struct TagCompareView: View {
             await database.close()
             for record in records {
                 guard let tags = tagsByImage[record.id], !tags.isEmpty else { continue }
-                let entry = TagImageEntry(key: "\(summary.id)-\(record.id)", record: record)
+                let entry = TagImageEntry(key: "\(summary.id)-\(record.id)", sessionID: summary.id, record: record)
                 for tag in Set(tags) {
                     byTag[tag, default: []].append(entry)
                     counts[tag, default: 0] += 1
@@ -378,6 +393,12 @@ struct TagCompareView: View {
         }
     }
 
+    private func startSlideshow() {
+        let items = bothEntries.map { SlideshowItem(sessionID: $0.sessionID, imageID: $0.record.id) }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: "\(firstTag) + \(secondTag)", items: items)
+    }
+
     private func compute() {
         let firstEntries = imagesByTag[firstTag] ?? []
         let secondEntries = imagesByTag[secondTag] ?? []
@@ -385,6 +406,7 @@ struct TagCompareView: View {
         let firstKeys = Set(firstEntries.map { $0.key })
         onlyFirst = firstEntries.filter { !secondKeys.contains($0.key) }.map { $0.record }
         onlySecond = secondEntries.filter { !firstKeys.contains($0.key) }.map { $0.record }
-        both = firstEntries.filter { secondKeys.contains($0.key) }.map { $0.record }
+        bothEntries = firstEntries.filter { secondKeys.contains($0.key) }
+        both = bothEntries.map { $0.record }
     }
 }
