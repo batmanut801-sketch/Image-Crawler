@@ -64,6 +64,7 @@ struct HostImagesView: View {
     @State private var confirmingDeleteSelection = false
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var slideshowRequest: SlideshowRequest?
 
     private struct SelectionKey: Hashable {
         let sessionID: String
@@ -291,6 +292,18 @@ struct HostImagesView: View {
                     .disabled(isExportingContactSheet)
                     .accessibilityLabel("Export contact sheet")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            startSlideshow()
+                        } label: {
+                            Label("Play slideshow", systemImage: "play.rectangle")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -384,6 +397,9 @@ struct HostImagesView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
@@ -751,6 +767,17 @@ struct HostImagesView: View {
             }
         }
         return found
+    }
+
+    private func startSlideshow() {
+        let listed = filteredGroups
+        let items = listed.flatMap { group in
+            group.images.map { record in
+                SlideshowItem(sessionID: group.summary.id, imageID: record.id)
+            }
+        }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: host, items: items)
     }
 
     private func exportContactSheet() {

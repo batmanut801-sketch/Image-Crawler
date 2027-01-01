@@ -41,6 +41,7 @@ struct TagImagesView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var slideshowRequest: SlideshowRequest?
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
 
@@ -184,6 +185,18 @@ struct TagImagesView: View {
                     .disabled(isExportingContactSheet)
                     .accessibilityLabel("Export contact sheet")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            startSlideshow()
+                        } label: {
+                            Label("Play slideshow", systemImage: "play.rectangle")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -265,6 +278,9 @@ struct TagImagesView: View {
             Task { await load() }
         }) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
     }
 
@@ -836,6 +852,17 @@ struct TagImagesView: View {
             .padding(24)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+    }
+
+    private func startSlideshow() {
+        let listed = filteredGroups
+        let items = listed.flatMap { group in
+            group.images.map { record in
+                SlideshowItem(sessionID: group.summary.id, imageID: record.id)
+            }
+        }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: tag, items: items)
     }
 
     private func exportContactSheet() {

@@ -183,6 +183,7 @@ struct SessionDetailView: View {
     @State private var archiveError: String?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
@@ -348,6 +349,12 @@ struct SessionDetailView: View {
                         }
                         .disabled(isExportingContactSheet || records.isEmpty)
                         Button {
+                            startSlideshow()
+                        } label: {
+                            Label("Play slideshow", systemImage: "play.rectangle")
+                        }
+                        .disabled(records.isEmpty)
+                        Button {
                             saveSessionToAlbum()
                         } label: {
                             Label("Save to album", systemImage: "photo.on.rectangle.angled")
@@ -505,6 +512,9 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
     }
 
@@ -2235,6 +2245,15 @@ struct SessionDetailView: View {
                 contactSheetError = error.localizedDescription
             }
         }
+    }
+
+    private func startSlideshow() {
+        guard !records.isEmpty else { return }
+        let items = records.map { record in
+            SlideshowItem(sessionID: summary.id, imageID: record.id)
+        }
+        let name = currentName.isEmpty ? summary.name : currentName
+        slideshowRequest = SlideshowRequest(title: name, items: items)
     }
 
     private func exportSelectedArchive() {
