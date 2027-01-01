@@ -107,6 +107,31 @@ enum AutoTagMatcher {
         }
     }
 
+    /// Reads a condition line written by `summary(for:)` back into its condition and value.
+    static func condition(fromSummary line: String) -> (condition: AutoTagConditionType, value: String)? {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hostPrefix = "Every image from "
+        if trimmed.hasPrefix(hostPrefix) {
+            let value = String(trimmed.dropFirst(hostPrefix.count)).trimmingCharacters(in: .whitespaces)
+            return validValue(for: .host, value: value) ? (.host, value) : nil
+        }
+        let widthPrefix = "Every image at least "
+        let widthSuffix = " px wide"
+        if trimmed.hasPrefix(widthPrefix), trimmed.hasSuffix(widthSuffix) {
+            let value = String(trimmed.dropFirst(widthPrefix.count).dropLast(widthSuffix.count))
+                .trimmingCharacters(in: .whitespaces)
+            return validValue(for: .minWidth, value: value) ? (.minWidth, value) : nil
+        }
+        let formatPrefix = "Every "
+        let formatSuffix = " image"
+        if trimmed.hasPrefix(formatPrefix), trimmed.hasSuffix(formatSuffix) {
+            let value = String(trimmed.dropFirst(formatPrefix.count).dropLast(formatSuffix.count))
+                .trimmingCharacters(in: .whitespaces)
+            return validValue(for: .format, value: value) ? (.format, value) : nil
+        }
+        return nil
+    }
+
     static func validValue(for condition: AutoTagConditionType, value: String) -> Bool {
         switch condition {
         case .host:

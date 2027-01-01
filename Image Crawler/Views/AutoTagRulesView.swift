@@ -8,6 +8,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct AutoTagRulesView: View {
     private enum RuleStateFilter: String, CaseIterable, Identifiable {
@@ -41,6 +42,8 @@ struct AutoTagRulesView: View {
     @State private var sort: RuleSort = .customOrder
     @State private var searchText = ""
     @State private var confirmingRemoveOff = false
+    @State private var showingImporter = false
+    @State private var importMessage: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -258,10 +261,44 @@ struct AutoTagRulesView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showingImporter = true
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                }
+                .accessibilityLabel("Import rules")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Add rule") {
                     showingEditor = true
                 }
             }
+        }
+        .fileImporter(
+            isPresented: $showingImporter,
+            allowedContentTypes: [.plainText],
+            allowsMultipleSelection: false
+        ) { outcome in
+            switch outcome {
+            case .success(let urls):
+                if let url = urls.first {
+                    importRules(from: url)
+                }
+            case .failure:
+                importMessage = "The file could not be opened from Files."
+            }
+        }
+        .alert("Import rules", isPresented: Binding(
+            get: { importMessage != nil },
+            set: { isOn in
+                if !isOn { importMessage = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                importMessage = nil
+            }
+        } message: {
+            Text(importMessage ?? "")
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
@@ -540,6 +577,66 @@ struct AutoTagRulesView: View {
         guard !off.isEmpty else { return }
         store.delete(off)
         showToast(off.count == 1 ? "Removed 1 rule" : "Removed \(off.count) rules")
+    }
+
+    private func importRules(from url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            importMessage = "The file could not be read."
+            return
+        }
+        let text = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1)
+            ?? ""
+        var blocks: [[String]] = []
+        var current: [String] = []
+        func flushCurrent() {
+            if !current.isEmpty {
+                blocks.append(current)
+                current = []
+            }
+        }
+        for rawLine in text.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                flushCurrent()
+            } else {
+                current.append(trimmed)
+            }
+        }
+        flushCurrent()
+        var added = 0
+        for block in blocks {
+            guard let first = block.first,
+                  let match = AutoTagMatcher.condition(fromSummary: first) else { continue }
+            var isEnabled = true
+            var labels: [String] = []
+            for line in block.dropFirst() {
+                if line.caseInsensitiveCompare("Off") == .orderedSame {
+                    isEnabled = false
+                } else if line.caseInsensitiveCompare("On") == .orderedSame {
+                    isEnabled = true
+                } else if line.lowercased().hasPrefix("labels:") {
+                    let raw = String(line.dropFirst("labels:".count))
+                    labels = raw.split(separator: ",").map {
+                        $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }.filter { !$0.isEmpty }
+                }
+            }
+            guard !labels.isEmpty else { continue }
+            store.add(AutoTagRule(isEnabled: isEnabled, condition: match.condition, value: match.value, tags: labels))
+            added += 1
+        }
+        guard added > 0 else {
+            importMessage = "No usable rules were found in “\(url.lastPathComponent)”."
+            return
+        }
+        importMessage = added == 1 ? "Added 1 rule from the file." : "Added \(added) rules from the file."
     }
 
     private func showToast(_ message: String) {
