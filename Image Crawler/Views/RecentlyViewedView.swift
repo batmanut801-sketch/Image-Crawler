@@ -28,15 +28,36 @@ struct RecentlyViewedView: View {
     @State private var confirmingClear = false
     @State private var viewerRequest: ViewerRequest?
     @State private var sharePayload: SharePayload?
+    @State private var selectedSessionID: String?
 
     private var visibleEntries: [ViewedImageEntry] {
         store.entries.filter { !missing.contains($0.id) }
     }
 
+    private var sessionChoices: [(id: String, name: String)] {
+        var seen = Set<String>()
+        var choices: [(id: String, name: String)] = []
+        for entry in visibleEntries where seen.insert(entry.sessionID).inserted {
+            let name = entry.sessionName.isEmpty ? "Untitled crawl" : entry.sessionName
+            choices.append((id: entry.sessionID, name: name))
+        }
+        return choices
+    }
+
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return sessionChoices.first { $0.id == selectedSessionID }?.name
+    }
+
+    private var filteredEntries: [ViewedImageEntry] {
+        guard let selectedSessionID else { return visibleEntries }
+        return visibleEntries.filter { $0.sessionID == selectedSessionID }
+    }
+
     private var dayGroups: [ViewedDayGroup] {
         let calendar = Calendar.current
         var grouped: [Date: [ViewedImageEntry]] = [:]
-        for entry in visibleEntries {
+        for entry in filteredEntries {
             let day = calendar.startOfDay(for: Date(timeIntervalSince1970: entry.openedAt))
             grouped[day, default: []].append(entry)
         }
@@ -60,30 +81,54 @@ struct RecentlyViewedView: View {
             } else if visibleEntries.isEmpty {
                 emptyState
             } else {
-                List {
-                    ForEach(dayGroups) { group in
-                        Section {
-                            ForEach(group.entries) { entry in
-                                row(entry)
-                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                    .listRowBackground(Color.clear)
-                                    .listRowSeparator(.hidden)
+                VStack(spacing: 0) {
+                    if let selectedSessionName {
+                        filterChip(selectedSessionName)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+                    }
+                    List {
+                        ForEach(dayGroups) { group in
+                            Section {
+                                ForEach(group.entries) { entry in
+                                    row(entry)
+                                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                        .listRowBackground(Color.clear)
+                                        .listRowSeparator(.hidden)
+                                }
+                            } header: {
+                                Text(dayTitle(group.day))
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .textCase(nil)
                             }
-                        } header: {
-                            Text(dayTitle(group.day))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(nil)
                         }
                     }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
             }
         }
         .navigationTitle("Recently viewed")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("All sessions") {
+                        selectedSessionID = nil
+                    }
+                    ForEach(sessionChoices, id: \.id) { choice in
+                        Button(choice.name) {
+                            selectedSessionID = choice.id
+                        }
+                    }
+                } label: {
+                    Image(systemName: selectedSessionID == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .disabled(visibleEntries.isEmpty)
+                .accessibilityLabel("Filter by session")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     shareRecentlyViewed()
@@ -110,6 +155,7 @@ struct RecentlyViewedView: View {
                 thumbnails = [:]
                 imageURLs = [:]
                 missing = []
+                selectedSessionID = nil
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -131,6 +177,31 @@ struct RecentlyViewedView: View {
             Label("No recently viewed images", systemImage: "clock")
         } description: {
             Text("Images you open in the viewer show up here so you can return to them quickly.")
+        }
+    }
+
+    private func filterChip(_ name: String) -> some View {
+        HStack {
+            Button {
+                selectedSessionID = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(name) filter")
+            Spacer(minLength: 0)
         }
     }
 
@@ -260,6 +331,10 @@ struct RecentlyViewedView: View {
         thumbnails = found
         imageURLs = urls
         missing = gone
+        if let selected = selectedSessionID,
+           !store.entries.contains(where: { $0.sessionID == selected && !gone.contains($0.id) }) {
+            selectedSessionID = nil
+        }
         isLoading = false
     }
 }
