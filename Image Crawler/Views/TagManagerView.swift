@@ -20,6 +20,13 @@ struct ManagedTagRow: Identifiable, Equatable {
     var id: String { tag }
 }
 
+enum TagManagerSort: String, CaseIterable, Identifiable {
+    case mostUsed = "Most used"
+    case name = "Name A–Z"
+
+    var id: String { rawValue }
+}
+
 struct TagManagerView: View {
     private struct MergeCandidate {
         let source: ManagedTagRow
@@ -37,6 +44,7 @@ struct TagManagerView: View {
     @State private var isLoading = true
     @State private var isWorking = false
     @State private var searchText = ""
+    @State private var sort: TagManagerSort = .mostUsed
     @State private var notice: String?
 
     @State private var renameTarget: ManagedTagRow?
@@ -51,8 +59,23 @@ struct TagManagerView: View {
     }
 
     private var filteredRows: [ManagedTagRow] {
-        guard !query.isEmpty else { return rows }
-        return rows.filter { $0.tag.lowercased().contains(query) }
+        let matched: [ManagedTagRow]
+        if query.isEmpty {
+            matched = rows
+        } else {
+            matched = rows.filter { $0.tag.lowercased().contains(query) }
+        }
+        switch sort {
+        case .mostUsed:
+            return matched.sorted { lhs, rhs in
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        case .name:
+            return matched.sorted { lhs, rhs in
+                lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        }
     }
 
     var body: some View {
@@ -87,6 +110,22 @@ struct TagManagerView: View {
         }
         .navigationTitle("Tag manager")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !rows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(TagManagerSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort tags")
+                }
+            }
+        }
         .alert("Rename tag", isPresented: renameBinding, presenting: renameTarget) { row in
             TextField("New label", text: $renameText)
                 .textInputAutocapitalization(.never)
