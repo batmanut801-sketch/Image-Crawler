@@ -189,6 +189,7 @@ struct SessionDetailView: View {
     @State private var contactSheetSelectionOnly = false
     @State private var showingPhotoPicker = false
     @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var showingAddFromLinks = false
     @State private var showingSavePresetPrompt = false
     @State private var presetNameText = ""
     @State private var showingTagSessionPrompt = false
@@ -299,6 +300,12 @@ struct SessionDetailView: View {
                             showingPhotoPicker = true
                         } label: {
                             Label("Add photos", systemImage: "photo.badge.plus")
+                        }
+                        .disabled(isWorking)
+                        Button {
+                            showingAddFromLinks = true
+                        } label: {
+                            Label("Add from links", systemImage: "link.badge.plus")
                         }
                         .disabled(isWorking)
                         Button {
@@ -609,6 +616,13 @@ struct SessionDetailView: View {
             ]) { results in
                 let ids = results.first?.ids ?? []
                 trimImages(ids: ids)
+            }
+        }
+        .sheet(isPresented: $showingAddFromLinks) {
+            if let database {
+                AddFromLinksSheet(database: database, userAgent: currentSessionSettings.userAgent) {
+                    Task { await reloadRecords() }
+                }
             }
         }
         .sheet(isPresented: $showingContactSheetOptions, onDismiss: {
