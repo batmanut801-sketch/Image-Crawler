@@ -188,6 +188,15 @@ struct CrawlLaterView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(filteredAddresses.isEmpty)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareAddresses()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -454,6 +463,13 @@ struct CrawlLaterView: View {
     private func addAddress() {
         guard store.add(inputText) else { return }
         inputText = ""
+    }
+
+    private func copySummary() {
+        let listed = filteredAddresses
+        guard !listed.isEmpty else { return }
+        UIPasteboard.general.string = listed.joined(separator: "\n")
+        showNotice(listed.count == 1 ? "Copied 1 address" : "Copied \(listed.count) addresses")
     }
 
     private func copyAddress(_ address: String) {
