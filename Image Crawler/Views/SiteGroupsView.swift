@@ -9,10 +9,27 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum SiteGroupKindFilter: String, CaseIterable, Identifiable {
+    case all
+    case custom
+    case builtIn
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "All groups"
+        case .custom: return "Custom groups"
+        case .builtIn: return "Built-in groups"
+        }
+    }
+}
+
 struct SiteGroupsView: View {
     let onAdd: (SiteGroup) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = SiteGroupStore.shared
     @State private var editor: GroupEditorRequest?
     @State private var deleteTarget: SiteGroup?
@@ -25,6 +42,7 @@ struct SiteGroupsView: View {
     @State private var copiedNotice: String?
     @State private var showingCompare = false
     @State private var sortByName = false
+    @State private var kindFilter: SiteGroupKindFilter = .all
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,9 +60,21 @@ struct SiteGroupsView: View {
         return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    private var kindFilteredGroups: [SiteGroup] {
+        let groups = orderedGroups
+        switch kindFilter {
+        case .all:
+            return groups
+        case .custom:
+            return groups.filter { !$0.isBuiltIn }
+        case .builtIn:
+            return groups.filter { $0.isBuiltIn }
+        }
+    }
+
     private var matchingGroups: [SiteGroup] {
         let query = trimmedQuery
-        let groups = orderedGroups
+        let groups = kindFilteredGroups
         guard !query.isEmpty else { return groups }
         return groups.filter { group in
             group.name.localizedCaseInsensitiveContains(query)
@@ -55,6 +85,14 @@ struct SiteGroupsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if kindFilter != .all {
+                    Section {
+                        filterChip(kindFilter.title)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
                 if matchingGroups.isEmpty {
                     ContentUnavailableView.search(text: trimmedQuery)
                         .listRowBackground(Color.clear)
@@ -90,6 +128,18 @@ struct SiteGroupsView: View {
                         Image(systemName: "arrow.up.arrow.down")
                     }
                     .accessibilityLabel("Sort groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $kindFilter) {
+                            ForEach(SiteGroupKindFilter.allCases) { kind in
+                                Text(kind.title).tag(kind)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter groups")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -225,6 +275,31 @@ struct SiteGroupsView: View {
                         .transition(.opacity)
                 }
             }
+        }
+    }
+
+    private func filterChip(_ name: String) -> some View {
+        HStack {
+            Button {
+                kindFilter = .all
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(name) filter")
+            Spacer(minLength: 0)
         }
     }
 
