@@ -22,15 +22,29 @@ struct SiteGroupsView: View {
     @State private var importMessage: String?
     @State private var copiedNotice: String?
     @State private var showingCompare = false
+    @State private var sortByName = false
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var orderedGroups: [SiteGroup] {
+        let builtIns = SiteGroupStore.builtInGroups
+        let pinned = store.customGroups.filter { store.isPinned($0.id) }
+        let rest = store.customGroups.filter { !store.isPinned($0.id) }
+        return builtIns + ordered(pinned) + ordered(rest)
+    }
+
+    private func ordered(_ list: [SiteGroup]) -> [SiteGroup] {
+        guard sortByName else { return list }
+        return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     private var matchingGroups: [SiteGroup] {
         let query = trimmedQuery
-        guard !query.isEmpty else { return store.groups }
-        return store.groups.filter { group in
+        let groups = orderedGroups
+        guard !query.isEmpty else { return groups }
+        return groups.filter { group in
             group.name.localizedCaseInsensitiveContains(query)
                 || group.sites.contains { $0.localizedCaseInsensitiveContains(query) }
         }
@@ -63,6 +77,17 @@ struct SiteGroupsView: View {
                     Button("Done") {
                         dismiss()
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sortByName) {
+                            Text("Custom order").tag(false)
+                            Text("Name A to Z").tag(true)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort groups")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
