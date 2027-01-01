@@ -20,6 +20,7 @@ struct SiteGroupsView: View {
     @State private var sharePayload: SharePayload?
     @State private var showingImporter = false
     @State private var importMessage: String?
+    @State private var copiedNotice: String?
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,6 +144,31 @@ struct SiteGroupsView: View {
             } message: { _ in
                 Text("Removes this custom group. Addresses already added to a crawl stay.")
             }
+            .overlay(alignment: .bottom) {
+                if let copiedNotice {
+                    Text(copiedNotice)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 16)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    private func copyAddresses(of group: SiteGroup) {
+        guard !group.sites.isEmpty else { return }
+        UIPasteboard.general.string = group.sites.joined(separator: "\n")
+        let message = "Copied \(group.sites.count) \(group.sites.count == 1 ? "address" : "addresses")"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
@@ -240,6 +266,12 @@ struct SiteGroupsView: View {
                 Label("Add all \(group.sites.count) addresses", systemImage: "plus.circle")
                     .font(.subheadline.weight(.medium))
             }
+            Button {
+                copyAddresses(of: group)
+            } label: {
+                Label("Copy addresses", systemImage: "doc.on.doc")
+                    .font(.subheadline)
+            }
             if !group.isBuiltIn {
                 Button {
                     editor = GroupEditorRequest(id: group.id, group: group)
@@ -272,6 +304,11 @@ struct SiteGroupsView: View {
                 dismiss()
             } label: {
                 Label("Add all addresses", systemImage: "plus.circle")
+            }
+            Button {
+                copyAddresses(of: group)
+            } label: {
+                Label("Copy addresses", systemImage: "doc.on.doc")
             }
             if !group.isBuiltIn {
                 Button {
