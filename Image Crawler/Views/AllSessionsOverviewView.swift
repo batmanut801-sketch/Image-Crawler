@@ -21,6 +21,12 @@ struct AllSessionsOverview {
         let imageCount: Int
     }
 
+    struct BusiestYear {
+        let year: Int
+        let sessionCount: Int
+        let imageCount: Int
+    }
+
     let sessionCount: Int
     let totalImages: Int
     let totalBytes: Int
@@ -42,6 +48,7 @@ struct AllSessionsOverview {
     let weekNewestName: String?
     let busiestDay: BusiestDay?
     let busiestMonth: BusiestMonth?
+    let busiestYear: BusiestYear?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let deletedCounts: [String: Int]
@@ -148,6 +155,7 @@ struct AllSessionsOverviewView: View {
     @State private var clearTarget: SessionSummary?
     @State private var showingActivity = false
     @State private var showingMonths = false
+    @State private var showingYears = false
 
     var body: some View {
         ZStack {
@@ -165,6 +173,7 @@ struct AllSessionsOverviewView: View {
                         slowestCrawlCard
                         busiestDayCard
                         busiestMonthCard
+                        busiestYearCard
                     }
                     .padding(16)
                 }
@@ -270,6 +279,9 @@ struct AllSessionsOverviewView: View {
         }
         .navigationDestination(isPresented: $showingMonths) {
             MonthsView()
+        }
+        .navigationDestination(isPresented: $showingYears) {
+            YearsView()
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -1028,6 +1040,43 @@ struct AllSessionsOverviewView: View {
         return "\(sessions) · \(images)"
     }
 
+    private var busiestYearCard: some View {
+        card(title: "Busiest year") {
+            if let busiest = overview?.busiestYear {
+                Button {
+                    showingYears = true
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(busiest.year))
+                                .font(.footnote.weight(.medium))
+                            Text(busiestYearCaption(busiest))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No sessions started in the last five years.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func busiestYearCaption(_ year: AllSessionsOverview.BusiestYear) -> String {
+        let sessions = "\(year.sessionCount) \(year.sessionCount == 1 ? "session" : "sessions") started"
+        let images = "\(year.imageCount) \(year.imageCount == 1 ? "image" : "images") added"
+        return "\(sessions) · \(images)"
+    }
+
     private func openLargest(_ entry: LargestImageEntry) {
         let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
@@ -1455,6 +1504,23 @@ struct AllSessionsOverviewView: View {
                 return lhs.month < rhs.month
             }
 
+        let currentYear = calendar.component(.year, from: Date())
+        var yearCounts: [Int: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            let year = calendar.component(.year, from: summary.createdAt)
+            guard year <= currentYear, year > currentYear - 5 else { continue }
+            var entry = yearCounts[year] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            yearCounts[year] = entry
+        }
+        let busiestYear = yearCounts
+            .map { AllSessionsOverview.BusiestYear(year: $0.key, sessionCount: $0.value.sessions, imageCount: $0.value.images) }
+            .max { lhs, rhs in
+                if lhs.sessionCount != rhs.sessionCount { return lhs.sessionCount < rhs.sessionCount }
+                return lhs.year < rhs.year
+            }
+
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         let blockedHostCount = Set(CrawlSettings.terms(from: settingsStore.settings.skipHostsText)).count
         let sortedHosts = hosts
@@ -1483,6 +1549,7 @@ struct AllSessionsOverviewView: View {
             weekNewestName: weekNewest,
             busiestDay: busiestDay,
             busiestMonth: busiestMonth,
+            busiestYear: busiestYear,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             deletedCounts: deletedCounts,
