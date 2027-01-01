@@ -105,6 +105,7 @@ struct SessionDetailView: View {
 
     let summary: SessionSummary
     var initialMode: ViewMode = .images
+    var initialOverview: Bool = false
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
@@ -172,6 +173,7 @@ struct SessionDetailView: View {
     @State private var showingRecentlyDeleted = false
     @State private var showingTags = false
     @State private var showingOverview = false
+    @State private var didOpenInitialOverview = false
     @State private var showingHosts = false
     @State private var showingNewCrawl = false
     @State private var notice: String?
@@ -364,6 +366,10 @@ struct SessionDetailView: View {
                 mode = initialMode
             }
             await load()
+            openInitialOverviewIfNeeded()
+        }
+        .onChange(of: isUnlocked) { _, _ in
+            openInitialOverviewIfNeeded()
         }
         .onChange(of: mode) { _, _ in
             isSelecting = false
@@ -2169,6 +2175,12 @@ struct SessionDetailView: View {
         if data.starts(with: Array("GIF8".utf8)) { return "gif" }
         if data.starts(with: [0x52, 0x49, 0x46, 0x46]) { return "webp" }
         return "jpg"
+    }
+
+    private func openInitialOverviewIfNeeded() {
+        guard initialOverview, !didOpenInitialOverview, database != nil, (!isLocked || isUnlocked) else { return }
+        didOpenInitialOverview = true
+        showingOverview = true
     }
 
     private func load() async {
