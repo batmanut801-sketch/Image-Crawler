@@ -33,6 +33,7 @@ final class CrawlRun: ObservableObject {
     let sessionName: String
     let settings: CrawlSettings
     let database: SessionDatabase
+    let sessionID: String?
 
     @Published var images: [ImageRecord] = []
     @Published var phase: Phase = .running
@@ -51,10 +52,11 @@ final class CrawlRun: ObservableObject {
     private var task: Task<Void, Never>?
     private let gate = CrawlGate()
 
-    init(startURLs: [URL], startDepths: [String: Int] = [:], sessionName: String, settings: CrawlSettings, database: SessionDatabase) {
+    init(startURLs: [URL], startDepths: [String: Int] = [:], sessionName: String, sessionID: String? = nil, settings: CrawlSettings, database: SessionDatabase) {
         self.startURLs = startURLs
         self.startDepths = startDepths
         self.sessionName = sessionName
+        self.sessionID = sessionID
         self.settings = settings
         self.database = database
     }
@@ -118,6 +120,15 @@ final class CrawlRun: ObservableObject {
         case .finished(let summary):
             if let error = summary.lastError {
                 lastError = error
+            }
+            if let sessionID {
+                CrawlHistoryStore.shared.record(
+                    sessionID: sessionID,
+                    sessionName: sessionName,
+                    startAddress: startURLs.first?.absoluteString ?? "",
+                    imagesSaved: summary.imagesSaved,
+                    error: summary.lastError
+                )
             }
             CrawlFinishNotifier.notifyIfFinishedInBackground(sessionName: sessionName, imagesSaved: summary.imagesSaved)
             if summary.cancelled {

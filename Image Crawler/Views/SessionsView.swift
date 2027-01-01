@@ -116,6 +116,7 @@ struct SessionsView: View {
     @State private var importPickError: String?
     @State private var recrawlRequest: RecrawlRequest?
     @State private var showingRecentlyViewed = false
+    @State private var showingHistory = false
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
     @State private var copiedNotice: String?
@@ -846,6 +847,11 @@ struct SessionsView: View {
                                 Label("Recently viewed", systemImage: "clock.arrow.circlepath")
                             }
                             Button {
+                                showingHistory = true
+                            } label: {
+                                Label("History", systemImage: "clock")
+                            }
+                            Button {
                                 showingArchiveImporter = true
                             } label: {
                                 Label("Import archive", systemImage: "square.and.arrow.down")
@@ -876,6 +882,9 @@ struct SessionsView: View {
         }
         .navigationDestination(isPresented: $showingRecentlyViewed) {
             RecentlyViewedView()
+        }
+        .navigationDestination(isPresented: $showingHistory) {
+            CrawlHistoryView()
         }
         .navigationDestination(item: $pagesSession) { summary in
             SessionDetailView(summary: summary, initialMode: .pages)
@@ -2046,7 +2055,7 @@ struct SessionsView: View {
             }
             guard !urls.isEmpty else { return }
             let settings = open.settings ?? settingsStore.settings
-            let run = CrawlRun(startURLs: urls, sessionName: open.name, settings: settings, database: open.database)
+            let run = CrawlRun(startURLs: urls, sessionName: open.name, sessionID: open.id, settings: settings, database: open.database)
             if let request = FirstPageRequest.make(urls: urls, settings: settings) {
                 pendingRun = run
                 firstPageRequest = request

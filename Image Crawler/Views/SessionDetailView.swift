@@ -2172,7 +2172,7 @@ struct SessionDetailView: View {
         guard !urls.isEmpty else { return }
         let settings = sessionSettingsOverride ?? openSession.settings ?? settingsStore.settings
         let name = currentName.isEmpty ? openSession.name : currentName
-        let run = CrawlRun(startURLs: urls, sessionName: name, settings: settings, database: openSession.database)
+        let run = CrawlRun(startURLs: urls, sessionName: name, sessionID: openSession.id, settings: settings, database: openSession.database)
         startRun(run, urls: urls, settings: settings)
     }
 
@@ -2211,7 +2211,7 @@ struct SessionDetailView: View {
         guard !urls.isEmpty else { return }
         let settings = currentSessionSettings
         let name = currentName.isEmpty ? openSession.name : currentName
-        let run = CrawlRun(startURLs: urls, startDepths: depths, sessionName: name, settings: settings, database: openSession.database)
+        let run = CrawlRun(startURLs: urls, startDepths: depths, sessionName: name, sessionID: openSession.id, settings: settings, database: openSession.database)
         startRun(run, urls: urls, settings: settings)
     }
 
@@ -2221,7 +2221,7 @@ struct SessionDetailView: View {
         guard scheme == "http" || scheme == "https" else { return }
         let settings = currentSessionSettings
         let name = currentName.isEmpty ? openSession.name : currentName
-        let run = CrawlRun(startURLs: [url], startDepths: [url.absoluteString: page.depth], sessionName: name, settings: settings, database: openSession.database)
+        let run = CrawlRun(startURLs: [url], startDepths: [url.absoluteString: page.depth], sessionName: name, sessionID: openSession.id, settings: settings, database: openSession.database)
         startRun(run, urls: [url], settings: settings)
     }
 

@@ -413,7 +413,7 @@ struct NewCrawlView: View {
             do {
                 let session = try await SessionStore.create(name: sessionName, startURLs: urls, settings: settings)
                 RecentAddressStore.shared.record(urls)
-                let crawlRun = CrawlRun(startURLs: urls, sessionName: sessionName, settings: settings, database: session.database)
+                let crawlRun = CrawlRun(startURLs: urls, sessionName: sessionName, sessionID: session.id, settings: settings, database: session.database)
                 self.run = crawlRun
                 self.starting = false
                 crawlRun.start()

@@ -95,7 +95,7 @@ final class RecrawlController: ObservableObject {
                 (url: url, hash: hashByURL[url])
             })
 
-            let crawlRun = CrawlRun(startURLs: urls, sessionName: open.name, settings: settings, database: staging)
+            let crawlRun = CrawlRun(startURLs: urls, sessionName: open.name, sessionID: open.id, settings: settings, database: staging)
             run = crawlRun
             phaseSubscription = crawlRun.$phase
                 .removeDuplicates()
