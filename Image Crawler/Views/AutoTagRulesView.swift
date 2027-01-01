@@ -29,19 +29,37 @@ struct AutoTagRulesView: View {
     @State private var isChecking = false
     @State private var sharePayload: SharePayload?
     @State private var stateFilter: RuleStateFilter = .all
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 
     private var filteredRules: [AutoTagRule] {
+        let base: [AutoTagRule]
         switch stateFilter {
-        case .all: return store.rules
-        case .on: return store.rules.filter { $0.isEnabled }
-        case .off: return store.rules.filter { !$0.isEnabled }
+        case .all: base = store.rules
+        case .on: base = store.rules.filter { $0.isEnabled }
+        case .off: base = store.rules.filter { !$0.isEnabled }
+        }
+        guard !query.isEmpty else { return base }
+        return base.filter { rule in
+            if AutoTagMatcher.summary(for: rule).lowercased().contains(query) { return true }
+            if rule.value.lowercased().contains(query) { return true }
+            return rule.tags.contains { $0.lowercased().contains(query) }
         }
     }
 
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
-            List {
+            VStack(spacing: 0) {
+                if !store.rules.isEmpty {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+                List {
                 if !store.rules.isEmpty && stateFilter != .all {
                     Section {
                         stateFilterChip
@@ -69,16 +87,29 @@ struct AutoTagRulesView: View {
                         .listRowSeparator(.hidden)
                     } else if filteredRules.isEmpty {
                         VStack(spacing: 10) {
-                            Text(stateFilter == .on
-                                 ? "No rules are switched on."
-                                 : "No rules are switched off.")
+                            Text(emptyResultText)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
-                            Button("Show all rules") {
-                                stateFilter = .all
+                            if !query.isEmpty {
+                                if stateFilter == .all {
+                                    Button("Clear search") {
+                                        searchText = ""
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                } else {
+                                    Button("Clear search") {
+                                        searchText = ""
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
                             }
-                            .buttonStyle(.borderedProminent)
+                            if stateFilter != .all {
+                                Button("Show all rules") {
+                                    stateFilter = .all
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 24)
@@ -121,9 +152,10 @@ struct AutoTagRulesView: View {
                 } footer: {
                     Text(footerText)
                 }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
         }
         .overlay(alignment: .bottom) {
             if let toast {
@@ -213,6 +245,48 @@ struct AutoTagRulesView: View {
         }
         .task(id: store.rules) {
             await computePreview()
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search rules", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var emptyResultText: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch stateFilter {
+        case .on:
+            return trimmed.isEmpty
+                ? "No rules are switched on."
+                : "No switched-on rule matches “\(trimmed)”."
+        case .off:
+            return trimmed.isEmpty
+                ? "No rules are switched off."
+                : "No switched-off rule matches “\(trimmed)”."
+        case .all:
+            return "No rule matches “\(trimmed)”."
         }
     }
 
