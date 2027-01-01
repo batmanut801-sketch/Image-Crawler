@@ -28,6 +28,9 @@ struct AllBrokenLinksView: View {
     @State private var checkedCount = 0
     @State private var isLoading = true
     @State private var openSession: SessionSummary?
+    @State private var confirmingRemove = false
+    @State private var isRemoving = false
+    @State private var notice: String?
 
     private var failedCount: Int {
         groups.reduce(0) { $0 + $1.links.count }
@@ -68,10 +71,86 @@ struct AllBrokenLinksView: View {
         }
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    confirmingRemove = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Remove broken images")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .confirmationDialog(
+            "Remove broken images?",
+            isPresented: $confirmingRemove,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                removeBrokenImages()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(removeMessage)
+        }
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
         }
         .task { await checkAll() }
+    }
+
+    private var removeMessage: String {
+        let count = failedCount
+        let imagesText = count == 1 ? "1 image" : "\(count) images"
+        return "Moves \(imagesText) to their sessions' recently deleted lists. \(count == 1 ? "It can" : "They can") be restored from there."
+    }
+
+    private func removeBrokenImages() {
+        let snapshot = groups
+        guard !snapshot.isEmpty, !isRemoving else { return }
+        isRemoving = true
+        Task { @MainActor in
+            var moved = 0
+            for group in snapshot {
+                let ids = group.links.map { $0.record.id }
+                guard !ids.isEmpty else { continue }
+                let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                let removed = await database.deleteImages(ids: ids)
+                await database.close()
+                moved += removed
+            }
+            groups = []
+            isRemoving = false
+            if moved > 0 {
+                showNotice("Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted")
+            } else {
+                showNotice("Nothing was moved")
+            }
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
     }
 
     private var headerCard: some View {
