@@ -45,6 +45,12 @@ struct AllTagsView: View {
         let count: Int
     }
 
+    private enum TagColorFilter: Hashable {
+        case all
+        case defaultColor
+        case color(TagColor)
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var tagColors = TagColorStore.shared
     @ObservedObject private var starredTags = StarredTagStore.shared
@@ -56,6 +62,7 @@ struct AllTagsView: View {
     @State private var selectedSessionID: String?
     @State private var sort: AllTagsSort = .mostImages
     @State private var starredOnly = false
+    @State private var colorFilter: TagColorFilter = .all
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
     @State private var renamingTag: String?
@@ -85,7 +92,15 @@ struct AllTagsView: View {
     }
 
     private var filteredGroups: [GlobalTagGroup] {
-        let scoped = starredOnly ? sessionScopedGroups.filter { starredTags.isStarred($0.tag) } : sessionScopedGroups
+        var scoped = starredOnly ? sessionScopedGroups.filter { starredTags.isStarred($0.tag) } : sessionScopedGroups
+        switch colorFilter {
+        case .all:
+            break
+        case .defaultColor:
+            scoped = scoped.filter { tagColors.color(for: $0.tag) == nil }
+        case .color(let color):
+            scoped = scoped.filter { tagColors.color(for: $0.tag) == color }
+        }
         let matched: [GlobalTagGroup]
         if query.isEmpty {
             matched = scoped
@@ -126,8 +141,8 @@ struct AllTagsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    if starredOnly {
-                        starredFilterChip
+                    if starredOnly || colorFilter != .all {
+                        activeFilterChips
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
                     }
@@ -139,14 +154,22 @@ struct AllTagsView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
                             if !query.isEmpty {
-                                Button("Clear search") {
-                                    searchText = ""
+                                if starredOnly || colorFilter != .all {
+                                    Button("Clear search") {
+                                        searchText = ""
+                                    }
+                                    .buttonStyle(.bordered)
+                                } else {
+                                    Button("Clear search") {
+                                        searchText = ""
+                                    }
+                                    .buttonStyle(.borderedProminent)
                                 }
-                                .buttonStyle(.borderedProminent)
                             }
-                            if starredOnly {
+                            if starredOnly || colorFilter != .all {
                                 Button("Show all tags") {
                                     starredOnly = false
+                                    colorFilter = .all
                                     searchText = ""
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -232,8 +255,15 @@ struct AllTagsView: View {
                             Text("All tags").tag(false)
                             Text("Starred tags").tag(true)
                         }
+                        Picker("Colour", selection: $colorFilter) {
+                            Text("All colours").tag(TagColorFilter.all)
+                            Text("Default colour").tag(TagColorFilter.defaultColor)
+                            ForEach(TagColor.allCases) { option in
+                                Text(option.label).tag(TagColorFilter.color(option))
+                            }
+                        }
                     } label: {
-                        Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
+                        Image(systemName: starredOnly || colorFilter != .all ? "star.circle.fill" : "star.circle")
                     }
                     .accessibilityLabel("Filter tags")
                 }
@@ -353,6 +383,12 @@ struct AllTagsView: View {
 
     private var noMatchText: String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let label = colorFilterLabel {
+            if trimmed.isEmpty {
+                return "No \(label) tags here yet."
+            }
+            return "No \(label) tag matches “\(trimmed)”."
+        }
         if starredOnly {
             if trimmed.isEmpty {
                 return "No starred tags here yet. Star a tag from the Tag manager to list it first."
@@ -365,28 +401,79 @@ struct AllTagsView: View {
         return "No tags were found in this session."
     }
 
-    private var starredFilterChip: some View {
-        HStack {
-            Button {
-                starredOnly = false
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "star.fill")
-                        .font(.caption2)
-                    Text("Starred tags")
-                        .font(.footnote.weight(.medium))
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
-                }
-                .foregroundStyle(accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(accent.opacity(0.12), in: Capsule())
+    private var colorFilterLabel: String? {
+        switch colorFilter {
+        case .all: return nil
+        case .defaultColor: return "default colour"
+        case .color(let color): return color.label.lowercased()
+        }
+    }
+
+    private var activeFilterChips: some View {
+        HStack(spacing: 8) {
+            if starredOnly {
+                starredFilterChip
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove Starred tags filter")
+            if colorFilter != .all {
+                colorFilterChip
+            }
             Spacer(minLength: 0)
         }
+    }
+
+    private var starredFilterChip: some View {
+        Button {
+            starredOnly = false
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "star.fill")
+                    .font(.caption2)
+                Text("Starred tags")
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(accent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(accent.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove Starred tags filter")
+    }
+
+    private var colorFilterChip: some View {
+        let tint: Color
+        let title: String
+        switch colorFilter {
+        case .all:
+            tint = accent
+            title = "All colours"
+        case .defaultColor:
+            tint = accent
+            title = "Default colour"
+        case .color(let color):
+            tint = color.color
+            title = "\(color.label) tags"
+        }
+        return Button {
+            colorFilter = .all
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "paintpalette.fill")
+                    .font(.caption2)
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(tint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Remove \(title) filter")
     }
 
     private var sessionPicker: some View {
