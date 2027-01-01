@@ -174,6 +174,26 @@ struct SiteGroupBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+        .contextMenu {
+            Button {
+                copyAddress(item.address)
+            } label: {
+                Label("Copy address", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    private func copyAddress(_ address: String) {
+        guard !address.isEmpty else { return }
+        UIPasteboard.general.string = address
+        let message = "Address copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func summaryText() -> String {
