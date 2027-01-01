@@ -1,0 +1,138 @@
+//
+//  CrawlActivityView.swift
+//  Image Crawler
+//
+//  Crawls started per day over the last two weeks.
+//
+
+import SwiftUI
+
+struct CrawlActivityView: View {
+    private struct ActivityDay: Identifiable, Hashable {
+        let date: Date
+        let sessionCount: Int
+        let imageCount: Int
+
+        var id: Date { date }
+    }
+
+    @Environment(\.appAccentColor) private var accent
+
+    @State private var days: [ActivityDay] = []
+    @State private var isLoading = true
+    @State private var selectedDay: ActivityDay?
+
+    private var totalSessions: Int {
+        days.reduce(0) { $0 + $1.sessionCount }
+    }
+
+    private var totalImages: Int {
+        days.reduce(0) { $0 + $1.imageCount }
+    }
+
+    private var busiestSessionCount: Int {
+        days.map { $0.sessionCount }.max() ?? 0
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if days.isEmpty {
+                ContentUnavailableView {
+                    Label("No activity", systemImage: "calendar")
+                } description: {
+                    Text("No crawls were started in the last fourteen days.")
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Text(summaryLine)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(days) { day in
+                            dayCard(day)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedDay) { day in
+            SessionsView(initialDay: day.date)
+        }
+        .task { await load() }
+    }
+
+    private var summaryLine: String {
+        let sessions = "\(totalSessions) \(totalSessions == 1 ? "session" : "sessions")"
+        let images = "\(totalImages) \(totalImages == 1 ? "image" : "images")"
+        return "\(sessions) started · \(images) added in the last 14 days"
+    }
+
+    private func dayCard(_ day: ActivityDay) -> some View {
+        Button {
+            selectedDay = day
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(day.date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.headline)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.sessionCount == 1 ? "1 session started" : "\(day.sessionCount) sessions started")
+                        Text(day.imageCount == 1 ? "1 image added" : "\(day.imageCount) images added")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    Spacer(minLength: 8)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color(.tertiarySystemFill))
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(6, proxy.size.width * CGFloat(day.sessionCount) / CGFloat(max(busiestSessionCount, 1))))
+                        }
+                    }
+                    .frame(width: 90, height: 6)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func load() async {
+        let summaries = await SessionStore.list()
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var counts: [Date: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            let day = calendar.startOfDay(for: summary.createdAt)
+            guard let dayDelta = calendar.dateComponents([.day], from: day, to: today).day,
+                  dayDelta >= 0, dayDelta < 14 else { continue }
+            var entry = counts[day] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            counts[day] = entry
+        }
+        days = counts.keys
+            .sorted(by: >)
+            .map { date in
+                let entry = counts[date] ?? (0, 0)
+                return ActivityDay(date: date, sessionCount: entry.sessions, imageCount: entry.images)
+            }
+        isLoading = false
+    }
+}

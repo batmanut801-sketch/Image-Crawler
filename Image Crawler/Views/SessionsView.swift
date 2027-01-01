@@ -59,6 +59,8 @@ struct SessionsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
+    var initialDay: Date? = nil
+
     @State private var sessions: [SessionSummary] = []
     @State private var sort: SessionSort = .newest
     @State private var isLoading = true
@@ -76,6 +78,8 @@ struct SessionsView: View {
     @State private var selectedStartHost: String?
     @State private var crawlLength: CrawlLength = .any
     @State private var imageCountFilter: ImageCountFilter = .any
+    @State private var dayFilter: Date?
+    @State private var didApplyInitialDay = false
     @State private var compareBase: SessionSummary?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
@@ -145,6 +149,9 @@ struct SessionsView: View {
         if imageCountFilter != .any {
             candidates = candidates.filter { $0.imageCount >= imageCountFilter.threshold }
         }
+        if let dayFilter {
+            candidates = candidates.filter { Calendar.current.isDate($0.createdAt, inSameDayAs: dayFilter) }
+        }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
             $0.name.lowercased().contains(query)
@@ -155,7 +162,7 @@ struct SessionsView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil
     }
 
     private func clearFilters() {
@@ -167,6 +174,7 @@ struct SessionsView: View {
         selectedStartHost = nil
         crawlLength = .any
         imageCountFilter = .any
+        dayFilter = nil
     }
 
     private var noMatchIcon: String {
@@ -177,6 +185,7 @@ struct SessionsView: View {
         if selectedStartHost != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "globe" }
         if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "stopwatch" }
         if imageCountFilter != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "photo.stack" }
+        if dayFilter != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "calendar" }
         return "note.text"
     }
 
@@ -227,6 +236,12 @@ struct SessionsView: View {
         case .fiveHundredPlus:
             return "No session has 500 or more images."
         }
+    }
+
+    private var dayNoMatchText: String {
+        guard let dayFilter else { return "No session matches." }
+        let date = dayFilter.formatted(date: .abbreviated, time: .omitted)
+        return "No session was started on \(date)."
     }
 
     private var allSelected: Bool {
@@ -350,6 +365,8 @@ struct SessionsView: View {
                         Text(crawlLengthNoMatchText)
                     } else if imageCountFilter != .any {
                         Text(imageCountNoMatchText)
+                    } else if dayFilter != nil {
+                        Text(dayNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
                     } else if starredOnly {
@@ -364,7 +381,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any {
+                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
@@ -374,6 +391,7 @@ struct SessionsView: View {
                                 selectedStartHost = nil
                                 crawlLength = .any
                                 imageCountFilter = .any
+                                dayFilter = nil
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
@@ -385,6 +403,7 @@ struct SessionsView: View {
                                 selectedStartHost = nil
                                 crawlLength = .any
                                 imageCountFilter = .any
+                                dayFilter = nil
                             }
                             .buttonStyle(.bordered)
                         }
@@ -522,69 +541,71 @@ struct SessionsView: View {
         .navigationTitle("Crawls")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    GlobalSearchView()
-                } label: {
-                    Image(systemName: "magnifyingglass")
+            if initialDay == nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        GlobalSearchView()
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                    }
+                    .accessibilityLabel("Search")
                 }
-                .accessibilityLabel("Search")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    FavouritesView()
-                } label: {
-                    Image(systemName: "star")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        FavouritesView()
+                    } label: {
+                        Image(systemName: "star")
+                    }
+                    .accessibilityLabel("Favourites")
                 }
-                .accessibilityLabel("Favourites")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    AllSessionsOverviewView()
-                } label: {
-                    Image(systemName: "chart.bar.xaxis")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        AllSessionsOverviewView()
+                    } label: {
+                        Image(systemName: "chart.bar.xaxis")
+                    }
+                    .accessibilityLabel("All sessions overview")
                 }
-                .accessibilityLabel("All sessions overview")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    GlobalRecentlyDeletedView()
-                } label: {
-                    Image(systemName: "trash")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        GlobalRecentlyDeletedView()
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel("Recently deleted")
                 }
-                .accessibilityLabel("Recently deleted")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    DuplicateImagesView()
-                } label: {
-                    Image(systemName: "square.on.square")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        DuplicateImagesView()
+                    } label: {
+                        Image(systemName: "square.on.square")
+                    }
+                    .accessibilityLabel("Duplicate images")
                 }
-                .accessibilityLabel("Duplicate images")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    AllTagsView()
-                } label: {
-                    Image(systemName: "tag")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        AllTagsView()
+                    } label: {
+                        Image(systemName: "tag")
+                    }
+                    .accessibilityLabel("All tags")
                 }
-                .accessibilityLabel("All tags")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    SessionNotesView()
-                } label: {
-                    Image(systemName: "note.text")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        SessionNotesView()
+                    } label: {
+                        Image(systemName: "note.text")
+                    }
+                    .accessibilityLabel("Session notes")
                 }
-                .accessibilityLabel("Session notes")
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                NavigationLink {
-                    CrawlLaterView()
-                } label: {
-                    Image(systemName: "bookmark")
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        CrawlLaterView()
+                    } label: {
+                        Image(systemName: "bookmark")
+                    }
+                    .accessibilityLabel("Crawl later")
                 }
-                .accessibilityLabel("Crawl later")
             }
             if !sessions.isEmpty {
                 if isEditingList {
@@ -838,6 +859,10 @@ struct SessionsView: View {
             Text("The new name is saved with this session.")
         }
         .onAppear {
+            if !didApplyInitialDay, let initialDay {
+                didApplyInitialDay = true
+                dayFilter = Calendar.current.startOfDay(for: initialDay)
+            }
             Task { await reload() }
         }
         .refreshable {

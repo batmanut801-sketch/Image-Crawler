@@ -132,6 +132,7 @@ struct AllSessionsOverviewView: View {
     @State private var overviewTarget: SessionSummary?
     @State private var restoreTarget: SessionSummary?
     @State private var clearTarget: SessionSummary?
+    @State private var showingActivity = false
 
     var body: some View {
         ZStack {
@@ -246,6 +247,9 @@ struct AllSessionsOverviewView: View {
         }
         .navigationDestination(item: $overviewTarget) { summary in
             SessionDetailView(summary: summary, initialOverview: true)
+        }
+        .navigationDestination(isPresented: $showingActivity) {
+            CrawlActivityView()
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -782,44 +786,62 @@ struct AllSessionsOverviewView: View {
     }
 
     private func weekCard(_ overview: AllSessionsOverview) -> some View {
-        card(title: "Last 7 days") {
-            if overview.weekSessionCount == 0 {
-                Text("No crawls started in the last seven days.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(overview.weekSessionCount == 1 ? "Session started" : "Sessions started")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+        Button {
+            showingActivity = true
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("Last 7 days")
+                        .font(.headline)
                     Spacer(minLength: 8)
-                    Text("\(overview.weekSessionCount)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                HStack(spacing: 8) {
-                    Image(systemName: "photo")
-                        .font(.subheadline)
+                if overview.weekSessionCount == 0 {
+                    Text("No crawls started in the last seven days.")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text(overview.weekImageCount == 1 ? "Image added" : "Images added")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    Text("\(overview.weekImageCount)")
-                        .font(.subheadline.weight(.semibold))
-                        .monospacedDigit()
-                }
-                if let newest = overview.weekNewestName {
-                    Text("Newest: \(newest)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "calendar")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(overview.weekSessionCount == 1 ? "Session started" : "Sessions started")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("\(overview.weekSessionCount)")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    HStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(overview.weekImageCount == 1 ? "Image added" : "Images added")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Text("\(overview.weekImageCount)")
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                    }
+                    if let newest = overview.weekNewestName {
+                        Text("Newest: \(newest)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cardBackground)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows activity by day for the last two weeks.")
     }
 
     private var largestImageCard: some View {
