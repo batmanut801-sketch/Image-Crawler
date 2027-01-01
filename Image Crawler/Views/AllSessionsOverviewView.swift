@@ -146,6 +146,7 @@ struct AllSessionsOverviewView: View {
                         hostsCard(overview)
                         weekCard(overview)
                         largestImageCard
+                        slowestCrawlCard
                     }
                     .padding(16)
                 }
@@ -865,6 +866,50 @@ struct AllSessionsOverviewView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var slowestCrawl: (summary: SessionSummary, seconds: Double)? {
+        guard let overview else { return nil }
+        return overview.rankedSessions
+            .compactMap { summary in summary.durationSeconds.map { (summary: summary, seconds: $0) } }
+            .max { $0.seconds < $1.seconds }
+    }
+
+    private var slowestCrawlCard: some View {
+        card(title: "Slowest crawl") {
+            if let slowest = slowestCrawl {
+                NavigationLink(value: slowest.summary) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(slowest.summary.name)
+                                .font(.footnote.weight(.medium))
+                                .lineLimit(1)
+                            Text(slowestCrawlCaption(for: slowest.summary, seconds: slowest.seconds))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No crawl times recorded yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func slowestCrawlCaption(for summary: SessionSummary, seconds: Double) -> String {
+        let duration = SessionSummary.formatDuration(seconds)
+        let images = "\(summary.imageCount) \(summary.imageCount == 1 ? "image" : "images")"
+        let pages = "\(summary.pageCount) \(summary.pageCount == 1 ? "page" : "pages")"
+        return "\(duration) · \(images) · \(pages)"
     }
 
     private func openLargest(_ entry: LargestImageEntry) {
