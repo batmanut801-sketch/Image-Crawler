@@ -303,6 +303,11 @@ struct SessionsView: View {
                             } label: {
                                 Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
                             }
+                            Button {
+                                Task { await toggleLocked(session) }
+                            } label: {
+                                Label(session.locked ? "Unlock session" : "Lock session", systemImage: session.locked ? "lock.open" : "lock")
+                            }
                             if sessions.count > 1 {
                                 Button {
                                     compareBase = session
@@ -929,6 +934,12 @@ struct SessionsView: View {
         await reload()
     }
 
+    @MainActor
+    private func toggleLocked(_ session: SessionSummary) async {
+        await SessionStore.setLocked(id: session.id, locked: !session.locked)
+        await reload()
+    }
+
     private func deleteSessions(at offsets: IndexSet) {
         let ordered = filteredSessions
         let ids = offsets.map { ordered[$0].id }
@@ -960,6 +971,12 @@ struct SessionRow: View {
                     Text(summary.name)
                         .font(.headline)
                         .lineLimit(1)
+                    if summary.locked {
+                        Image(systemName: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Locked")
+                    }
                     if summary.hasNote {
                         Image(systemName: "note.text")
                             .font(.caption)

@@ -94,6 +94,7 @@ enum SessionStore {
             let storage = await database.totalBytes()
             let cover = await database.coverThumb()
             let pinned = (await database.meta("pinned")) == "1"
+            let locked = (await database.meta("locked")) == "1"
             let note = ((await database.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let favourites = await database.favouriteCount()
             let deleted = await database.deletedCount()
@@ -113,7 +114,8 @@ enum SessionStore {
                 noteText: note,
                 favouriteCount: favourites,
                 deletedCount: deleted,
-                deletedBytes: deletedBytes
+                deletedBytes: deletedBytes,
+                locked: locked
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }
