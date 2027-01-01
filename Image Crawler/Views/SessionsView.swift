@@ -116,6 +116,9 @@ struct SessionsView: View {
     @State private var showingRename = false
     @State private var renameTarget: SessionSummary?
     @State private var renameText = ""
+    @State private var showingPrefix = false
+    @State private var prefixText = ""
+    @State private var isPrefixing = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1000,6 +1003,20 @@ struct SessionsView: View {
         } message: {
             Text("The new name is saved with this session.")
         }
+        .alert("Add prefix", isPresented: $showingPrefix) {
+            TextField("Prefix", text: $prefixText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Add") {
+                applyPrefixToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = selection.count
+            Text(count == 1
+                 ? "Puts the prefix in front of the selected session's name."
+                 : "Puts the prefix in front of the names of the \(count) selected sessions.")
+        }
         .onAppear {
             if !didApplyInitialDay, let initialDay {
                 didApplyInitialDay = true
@@ -1080,6 +1097,15 @@ struct SessionsView: View {
                     }
                 }
                 .buttonStyle(.bordered)
+
+                Button {
+                    prefixText = ""
+                    showingPrefix = true
+                } label: {
+                    Label("Prefix", systemImage: "textformat")
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty || isPrefixing)
 
                 Spacer(minLength: 4)
 
@@ -1285,6 +1311,36 @@ struct SessionsView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if copiedNotice == message {
                 copiedNotice = nil
+            }
+        }
+    }
+
+    private func applyPrefixToSelection() {
+        let prefix = prefixText
+        guard !prefix.isEmpty, !selection.isEmpty, !isPrefixing else { return }
+        let chosen = sessions.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        isPrefixing = true
+        Task { @MainActor in
+            var renamed = 0
+            for summary in chosen {
+                let newName = prefix + summary.name
+                let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                if let database = try? SessionDatabase(fileURL: databaseURL) {
+                    await database.setMeta("name", newName)
+                    await database.close()
+                    renamed += 1
+                }
+            }
+            isPrefixing = false
+            await reload()
+            let message = renamed == 0 ? "No sessions were renamed" : "Renamed \(renamed) \(renamed == 1 ? "session" : "sessions")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
             }
         }
     }
