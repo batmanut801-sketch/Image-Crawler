@@ -9,6 +9,11 @@ import Photos
 import PhotosUI
 import LocalAuthentication
 
+struct LiveRunSheet: Identifiable {
+    let id = UUID()
+    let run: CrawlRun
+}
+
 struct SessionDetailView: View {
     enum ViewMode: String, CaseIterable, Identifiable {
         case images = "Images"
@@ -115,8 +120,8 @@ struct SessionDetailView: View {
     @State private var database: SessionDatabase?
     @State private var openSession: OpenSession?
     @State private var sessionSettingsOverride: CrawlSettings?
-    @State private var activeRun: CrawlRun?
-    @State private var isPresentingRun = false
+    @State private var liveRun: LiveRunSheet?
+    @State private var isPreparingRun = false
     @State private var recrawlRequest: RecrawlRequest?
     @State private var firstPageRequest: FirstPageRequest?
     @State private var pendingRun: CrawlRun?
@@ -843,24 +848,21 @@ struct SessionDetailView: View {
             FirstPageBrowserView(request: request) { proceed in
                 if !proceed {
                     pendingRun = nil
+                    isPreparingRun = false
                 }
                 firstPageRequest = nil
             }
         }
-        .sheet(isPresented: $isPresentingRun, onDismiss: {
-            activeRun = nil
+        .sheet(item: $liveRun, onDismiss: {
             Task { await load() }
-        }) {
-            if let activeRun {
-                let run = activeRun
-                NavigationStack {
-                    LiveCrawlView(run: run, onDone: {
-                        isPresentingRun = false
-                    })
-                }
-                .onDisappear {
-                    run.stop()
-                }
+        }) { item in
+            NavigationStack {
+                LiveCrawlView(run: item.run, onDone: {
+                    liveRun = nil
+                })
+            }
+            .onDisappear {
+                item.run.stop()
             }
         }
         .sheet(item: $recrawlRequest, onDismiss: {
@@ -2204,6 +2206,7 @@ struct SessionDetailView: View {
     }
 
     private func continueCrawl() {
+        guard liveRun == nil, !isPreparingRun, firstPageRequest == nil else { return }
         guard let openSession else { return }
         let urls = openSession.startURLs.filter { url in
             let scheme = url.scheme?.lowercased()
@@ -2218,21 +2221,26 @@ struct SessionDetailView: View {
 
     private func startRun(_ run: CrawlRun, urls: [URL], settings: CrawlSettings) {
         if let request = FirstPageRequest.make(urls: urls, settings: settings) {
+            isPreparingRun = true
             pendingRun = run
             firstPageRequest = request
             return
         }
-        activeRun = run
-        isPresentingRun = true
         run.start()
+        liveRun = LiveRunSheet(run: run)
     }
 
     private func startPendingRun() {
         guard let run = pendingRun else { return }
         pendingRun = nil
-        activeRun = run
-        isPresentingRun = true
         run.start()
+        Task { @MainActor in
+            // Let the first-page sheet finish dismissing before presenting the run sheet.
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            isPreparingRun = false
+            guard liveRun == nil else { return }
+            liveRun = LiveRunSheet(run: run)
+        }
     }
 
     private func retryFailedPages() {
