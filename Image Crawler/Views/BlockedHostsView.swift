@@ -177,6 +177,15 @@ struct BlockedHostsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(filteredHosts.isEmpty)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareHosts()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -255,6 +264,31 @@ struct BlockedHostsView: View {
         lines.append("")
         lines.append(count == 1 ? "1 host blocked" : "\(count) hosts blocked")
         return lines
+    }
+
+    private func exportCSV() {
+        let listed = filteredHosts
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Host", "Images", "Sessions"]]
+        for host in listed {
+            let info = usage[host]
+            rows.append([host, "\(info?.images ?? 0)", "\(info?.sessions ?? 0)"])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-hosts.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func shareHosts() {
