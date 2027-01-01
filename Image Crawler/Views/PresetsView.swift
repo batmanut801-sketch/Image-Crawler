@@ -7,6 +7,13 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+enum PresetSort: String, CaseIterable, Identifiable {
+    case customOrder = "Custom order"
+    case name = "Name A–Z"
+
+    var id: String { rawValue }
+}
+
 struct PresetsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @ObservedObject private var presetStore = PresetStore.shared
@@ -22,16 +29,25 @@ struct PresetsView: View {
     @State private var message: String?
     @State private var notice: String?
     @State private var searchText = ""
+    @State private var sort: PresetSort = .customOrder
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private var filteredPresets: [CrawlPreset] {
-        guard !query.isEmpty else { return presetStore.presets }
-        return presetStore.presets.filter { preset in
-            if preset.name.lowercased().contains(query) { return true }
-            return (preset.addresses ?? []).contains { $0.lowercased().contains(query) }
+        let matched: [CrawlPreset]
+        if query.isEmpty {
+            matched = presetStore.presets
+        } else {
+            matched = presetStore.presets.filter { preset in
+                if preset.name.lowercased().contains(query) { return true }
+                return (preset.addresses ?? []).contains { $0.lowercased().contains(query) }
+            }
+        }
+        guard sort == .name else { return matched }
+        return matched.sorted { lhs, rhs in
+            lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
     }
 
@@ -107,6 +123,20 @@ struct PresetsView: View {
         .navigationTitle("Presets")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !presetStore.presets.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(PresetSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort presets")
+                }
+            }
             if !filteredPresets.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
