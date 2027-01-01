@@ -15,6 +15,7 @@ struct LargestImagesView: View {
     @State private var summariesByID: [String: SessionSummary] = [:]
     @State private var entries: [Entry] = []
     @State private var isLoading = true
+    @State private var shareFile: SharePayload?
 
     private struct Entry: Identifiable {
         let sessionID: String
@@ -53,6 +54,25 @@ struct LargestImagesView: View {
         }
         .navigationTitle("Largest images")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task { await load() }
     }
 
@@ -140,6 +160,34 @@ struct LargestImagesView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func exportCSV() {
+        var lines: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for entry in entries {
+            lines.append([
+                entry.sessionName,
+                "\(entry.record.width)",
+                "\(entry.record.height)",
+                "\(entry.record.byteSize)",
+                entry.record.url
+            ])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("largest-images.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func byteText(_ bytes: Int) -> String {
