@@ -186,6 +186,15 @@ struct UntaggedImagesView: View {
                 .disabled(filteredGroups.isEmpty)
                 .accessibilityLabel("Export CSV")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareList()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Share untagged images")
+            }
         }
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images or sessions")
         .sheet(item: $sharePayload) { payload in
@@ -400,6 +409,27 @@ struct UntaggedImagesView: View {
             if copiedNotice == message {
                 copiedNotice = nil
             }
+        }
+    }
+
+    private func shareList() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                lines.append("\(sessionName) — \(record.width)×\(record.height) px — \(record.url)")
+            }
+        }
+        guard !lines.isEmpty else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("untagged-images.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
