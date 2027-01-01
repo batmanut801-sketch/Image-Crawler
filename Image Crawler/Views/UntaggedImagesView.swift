@@ -9,6 +9,14 @@
 import SwiftUI
 import UIKit
 
+enum UntaggedImagesSort: String, CaseIterable, Identifiable {
+    case newest = "Newest"
+    case largestFile = "Largest file"
+    case largestDimensions = "Largest dimensions"
+
+    var id: String { rawValue }
+}
+
 struct UntaggedImagesView: View {
     private struct SessionUntagged: Identifiable {
         let summary: SessionSummary
@@ -34,6 +42,7 @@ struct UntaggedImagesView: View {
     @State private var tagText = ""
     @State private var sharePayload: SharePayload?
     @State private var selectedSessionID: String?
+    @State private var sort: UntaggedImagesSort = .newest
 
     private var totalCount: Int {
         groups.reduce(0) { $0 + $1.images.count }
@@ -55,14 +64,37 @@ struct UntaggedImagesView: View {
 
     private var filteredGroups: [SessionUntagged] {
         let base = scopedGroups
-        guard !query.isEmpty else { return base }
-        return base.compactMap { group -> SessionUntagged? in
-            if group.summary.name.lowercased().contains(query) {
-                return group
+        let matched: [SessionUntagged]
+        if query.isEmpty {
+            matched = base
+        } else {
+            matched = base.compactMap { group -> SessionUntagged? in
+                if group.summary.name.lowercased().contains(query) {
+                    return group
+                }
+                let hits = group.images.filter { $0.url.lowercased().contains(query) }
+                guard !hits.isEmpty else { return nil }
+                return SessionUntagged(summary: group.summary, images: hits)
             }
-            let matched = group.images.filter { $0.url.lowercased().contains(query) }
-            guard !matched.isEmpty else { return nil }
-            return SessionUntagged(summary: group.summary, images: matched)
+        }
+        guard sort != .newest else { return matched }
+        return matched.map { group in
+            SessionUntagged(summary: group.summary, images: sorted(group.images))
+        }
+    }
+
+    private func sorted(_ images: [ImageRecord]) -> [ImageRecord] {
+        switch sort {
+        case .newest:
+            return images
+        case .largestFile:
+            return images.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
+        case .largestDimensions:
+            return images.sorted { lhs, rhs in
+                let leftArea = lhs.width * lhs.height
+                let rightArea = rhs.width * rhs.height
+                return leftArea != rightArea ? leftArea > rightArea : lhs.id > rhs.id
+            }
         }
     }
 
@@ -106,6 +138,19 @@ struct UntaggedImagesView: View {
         .navigationTitle("Untagged images")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(UntaggedImagesSort.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .disabled(groups.isEmpty)
+                .accessibilityLabel("Sort images")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("All sessions") {
