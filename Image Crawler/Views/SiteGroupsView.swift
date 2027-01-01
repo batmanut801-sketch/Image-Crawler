@@ -13,7 +13,7 @@ struct SiteGroupsView: View {
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = SiteGroupStore.shared
-    @State private var showingNewGroup = false
+    @State private var editor: GroupEditorRequest?
     @State private var deleteTarget: SiteGroup?
 
     var body: some View {
@@ -26,7 +26,7 @@ struct SiteGroupsView: View {
                 } header: {
                     Text("Site groups")
                 } footer: {
-                    Text("Add a group's addresses to the Start URLs. Built-in groups collect popular sites; custom groups you create can be deleted.")
+                    Text("Add a group's addresses to the Start URLs. Built-in groups collect popular sites; custom groups you create can be edited or deleted.")
                 }
             }
             .listStyle(.insetGrouped)
@@ -40,16 +40,19 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showingNewGroup = true
+                        editor = GroupEditorRequest(id: "new", group: nil)
                     } label: {
                         Image(systemName: "plus")
                     }
                     .accessibilityLabel("New group")
                 }
             }
-            .sheet(isPresented: $showingNewGroup) {
-                NewSiteGroupSheet { name, sites in
-                    store.addGroup(name: name, sites: sites)
+            .sheet(item: $editor) { request in
+                NewSiteGroupSheet(group: request.group) { name, sites in
+                    if let group = request.group {
+                        return store.updateGroup(id: group.id, name: name, sites: sites)
+                    }
+                    return store.addGroup(name: name, sites: sites)
                 }
             }
             .confirmationDialog(
@@ -90,6 +93,12 @@ struct SiteGroupsView: View {
                     .font(.subheadline.weight(.medium))
             }
             if !group.isBuiltIn {
+                Button {
+                    editor = GroupEditorRequest(id: group.id, group: group)
+                } label: {
+                    Label("Edit group", systemImage: "pencil")
+                        .font(.subheadline)
+                }
                 Button(role: .destructive) {
                     deleteTarget = group
                 } label: {
@@ -117,6 +126,11 @@ struct SiteGroupsView: View {
                 Label("Add all addresses", systemImage: "plus.circle")
             }
             if !group.isBuiltIn {
+                Button {
+                    editor = GroupEditorRequest(id: group.id, group: group)
+                } label: {
+                    Label("Edit group", systemImage: "pencil")
+                }
                 Button(role: .destructive) {
                     deleteTarget = group
                 } label: {
@@ -127,13 +141,30 @@ struct SiteGroupsView: View {
     }
 }
 
+private struct GroupEditorRequest: Identifiable {
+    let id: String
+    let group: SiteGroup?
+}
+
 struct NewSiteGroupSheet: View {
+    let group: SiteGroup?
     let onCreate: (String, [String]) -> SiteGroup?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var sitesText = ""
+    @State private var name: String
+    @State private var sitesText: String
     @State private var errorMessage: String?
+
+    init(group: SiteGroup? = nil, onCreate: @escaping (String, [String]) -> SiteGroup?) {
+        self.group = group
+        self.onCreate = onCreate
+        _name = State(initialValue: group?.name ?? "")
+        _sitesText = State(initialValue: group?.sites.joined(separator: "\n") ?? "")
+    }
+
+    private var isEditing: Bool {
+        group != nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -161,7 +192,7 @@ struct NewSiteGroupSheet: View {
                     }
                 }
             }
-            .navigationTitle("New group")
+            .navigationTitle(isEditing ? "Edit group" : "New group")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -170,7 +201,7 @@ struct NewSiteGroupSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Add") {
+                    Button(isEditing ? "Save" : "Add") {
                         create()
                     }
                     .fontWeight(.semibold)
@@ -191,7 +222,7 @@ struct NewSiteGroupSheet: View {
             return
         }
         guard onCreate(trimmedName, sites) != nil else {
-            errorMessage = "The group could not be created."
+            errorMessage = isEditing ? "The group could not be updated." : "The group could not be created."
             return
         }
         dismiss()
