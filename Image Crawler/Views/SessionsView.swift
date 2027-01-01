@@ -331,6 +331,11 @@ struct SessionsView: View {
                             } label: {
                                 Label("Share summary", systemImage: "square.and.arrow.up")
                             }
+                            Button {
+                                copySessionLinks(for: session)
+                            } label: {
+                                Label("Copy links", systemImage: "link")
+                            }
                             if session.deletedCount > 0 {
                                 Button {
                                     restoreTarget = session
@@ -868,6 +873,31 @@ struct SessionsView: View {
                 sharePayload = SharePayload(urls: [fileURL])
             } catch {
                 sharePayload = nil
+            }
+        }
+    }
+
+    private func copySessionLinks(for summary: SessionSummary) {
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            let pages = await database.pages()
+            let records = await database.records()
+            await database.close()
+            var lines: [String] = []
+            lines.append(contentsOf: pages.map { $0.url })
+            lines.append(contentsOf: records.map { $0.url })
+            var seen = Set<String>()
+            let unique = lines.filter { !$0.isEmpty && seen.insert($0).inserted }
+            guard !unique.isEmpty else { return }
+            UIPasteboard.general.string = unique.joined(separator: "\n")
+            let message = "Copied \(unique.count) \(unique.count == 1 ? "link" : "links")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
             }
         }
     }
