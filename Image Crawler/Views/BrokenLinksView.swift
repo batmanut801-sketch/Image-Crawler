@@ -34,6 +34,19 @@ struct BrokenLinksView: View {
     @State private var notice: String?
     @State private var shareFile: SharePayload?
     @State private var browserTarget: BrowserTarget?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredFailed: [BrokenLink] {
+        guard !query.isEmpty else { return failed }
+        return failed.filter {
+            $0.record.url.lowercased().contains(query)
+                || $0.reason.lowercased().contains(query)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -53,9 +66,11 @@ struct BrokenLinksView: View {
                         .padding(.bottom, 8)
                     if failed.isEmpty {
                         emptyState
+                    } else if filteredFailed.isEmpty {
+                        ContentUnavailableView.search(text: searchText)
                     } else {
                         List {
-                            ForEach(failed) { link in
+                            ForEach(filteredFailed) { link in
                                 row(link)
                                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                     .listRowBackground(Color.clear)
@@ -70,6 +85,7 @@ struct BrokenLinksView: View {
         }
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search broken links")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
