@@ -105,6 +105,15 @@ struct SessionTagsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(visibleTags.isEmpty)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareTags()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -256,6 +265,30 @@ struct SessionTagsView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = visibleTags
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [["Tag", "Images"]]
+        for item in listed {
+            lines.append([item.tag, "\(item.count)"])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-tags.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func loadTags() async -> [SessionTagCount] {
