@@ -27,6 +27,12 @@ struct AllSessionsOverview {
         let imageCount: Int
     }
 
+    struct YearSessionsTarget: Identifiable, Hashable {
+        let year: Int
+
+        var id: Int { year }
+    }
+
     let sessionCount: Int
     let totalImages: Int
     let totalBytes: Int
@@ -156,6 +162,7 @@ struct AllSessionsOverviewView: View {
     @State private var showingActivity = false
     @State private var showingMonths = false
     @State private var showingYears = false
+    @State private var yearSessions: AllSessionsOverview.YearSessionsTarget?
 
     var body: some View {
         ZStack {
@@ -282,6 +289,9 @@ struct AllSessionsOverviewView: View {
         }
         .navigationDestination(isPresented: $showingYears) {
             YearsView()
+        }
+        .navigationDestination(item: $yearSessions) { target in
+            SessionsView(initialYear: target.year)
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -1063,6 +1073,13 @@ struct AllSessionsOverviewView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        yearSessions = AllSessionsOverview.YearSessionsTarget(year: busiest.year)
+                    } label: {
+                        Label("View sessions", systemImage: "calendar")
+                    }
+                }
             } else {
                 Text("No sessions started in the last five years.")
                     .font(.footnote)
