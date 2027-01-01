@@ -219,6 +219,21 @@ struct SiteGroupsView: View {
         }
     }
 
+    private func saveForLater(of group: SiteGroup) {
+        guard !group.sites.isEmpty else { return }
+        var added = 0
+        for site in group.sites where CrawlLaterStore.shared.add(site) {
+            added += 1
+        }
+        copiedNotice = "Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later"
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == "Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later" {
+                copiedNotice = nil
+            }
+        }
+    }
+
     private func shareGroups() {
         let listed = matchingGroups
         guard !listed.isEmpty else { return }
@@ -390,6 +405,11 @@ struct SiteGroupsView: View {
                 copyAddresses(of: group)
             } label: {
                 Label("Copy addresses", systemImage: "doc.on.doc")
+            }
+            Button {
+                saveForLater(of: group)
+            } label: {
+                Label("Save for later", systemImage: "clock")
             }
             if !group.isBuiltIn {
                 Button {
