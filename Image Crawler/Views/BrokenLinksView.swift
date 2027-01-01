@@ -90,6 +90,15 @@ struct BrokenLinksView: View {
                 .accessibilityLabel("Share broken links")
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copyBrokenLinks()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(failed.isEmpty || isLoading || isRemoving)
+                .accessibilityLabel("Copy summary")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button(role: .destructive) {
                     confirmingRemove = true
                 } label: {
@@ -135,8 +144,7 @@ struct BrokenLinksView: View {
         .task { await checkLinks() }
     }
 
-    private func shareBrokenLinks() {
-        guard !failed.isEmpty else { return }
+    private func brokenLinksText(commentPrefix: String) -> String {
         var lines: [String] = []
         for link in failed {
             var comments: [String] = []
@@ -148,12 +156,17 @@ struct BrokenLinksView: View {
                 comments.append(link.reason)
             }
             if !comments.isEmpty {
-                lines.append("# " + comments.joined(separator: " · "))
+                lines.append(commentPrefix + comments.joined(separator: " · "))
             }
             lines.append(record.url)
             lines.append("")
         }
-        let text = lines.joined(separator: "\n")
+        return lines.joined(separator: "\n")
+    }
+
+    private func shareBrokenLinks() {
+        guard !failed.isEmpty else { return }
+        let text = brokenLinksText(commentPrefix: "# ")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
         do {
             try text.write(to: fileURL, atomically: true, encoding: .utf8)
@@ -161,6 +174,12 @@ struct BrokenLinksView: View {
         } catch {
             shareFile = nil
         }
+    }
+
+    private func copyBrokenLinks() {
+        guard !failed.isEmpty else { return }
+        UIPasteboard.general.string = brokenLinksText(commentPrefix: "")
+        showNotice("Broken links copied")
     }
 
     private var removeTitle: String {
