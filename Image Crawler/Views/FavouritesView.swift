@@ -112,6 +112,8 @@ struct FavouritesView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
+    @State private var isExportingContactSheet = false
+    @State private var contactSheetError: String?
     @State private var copiedNotice: String?
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
@@ -196,6 +198,15 @@ struct FavouritesView: View {
                         .accessibilityLabel("Export archive")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            exportContactSheet()
+                        } label: {
+                            Image(systemName: "doc.richtext")
+                        }
+                        .disabled(isExportingContactSheet)
+                        .accessibilityLabel("Export contact sheet")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         if isSavingToAlbum {
                             ProgressView()
                         } else {
@@ -239,6 +250,18 @@ struct FavouritesView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(archiveError ?? "")
+            }
+            .alert("Contact sheet", isPresented: Binding(
+                get: { contactSheetError != nil },
+                set: { isOn in
+                    if !isOn { contactSheetError = nil }
+                }
+            )) {
+                Button("OK", role: .cancel) {
+                    contactSheetError = nil
+                }
+            } message: {
+                Text(contactSheetError ?? "")
             }
             .sheet(isPresented: Binding(
                 get: { tagTarget != nil },
@@ -351,11 +374,12 @@ struct FavouritesView: View {
                     }
                 }
             }
-            if isExportingArchive {
+            if isExportingArchive || isExportingContactSheet {
                 packingOverlay
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .animation(.easeInOut(duration: 0.2), value: isExportingContactSheet)
     }
 
     private var isShowingOnlySessionWithoutFilters: Bool {
@@ -421,7 +445,7 @@ struct FavouritesView: View {
             VStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.large)
-                Text("Packing archive…")
+                Text(isExportingContactSheet ? "Building contact sheet…" : "Packing archive…")
                     .font(.subheadline.weight(.medium))
             }
             .padding(24)
@@ -1350,6 +1374,30 @@ struct FavouritesView: View {
             } catch {
                 isExportingArchive = false
                 archiveError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportContactSheet() {
+        guard !groups.isEmpty, !isExportingContactSheet else { return }
+        let sections = groups.map { group in
+            ContactSheetSection(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                sessionDate: group.summary.createdAt,
+                records: group.images
+            )
+        }
+        isExportingContactSheet = true
+        contactSheetError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: "favourites", filePrefix: "contact-sheet")
+                isExportingContactSheet = false
+                sharePayload = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingContactSheet = false
+                contactSheetError = error.localizedDescription
             }
         }
     }
