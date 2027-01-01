@@ -238,6 +238,11 @@ struct AllSessionsOverviewView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            exportCSV(overview)
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
+                        Button {
                             copySummary(overview)
                         } label: {
                             Label("Copy summary", systemImage: "doc.on.doc")
@@ -359,6 +364,55 @@ struct AllSessionsOverviewView: View {
         } catch {
             shareFile = nil
         }
+    }
+
+    private func exportCSV(_ overview: AllSessionsOverview) {
+        let ranked = sort.sorted(overview.rankedSessions, favourites: overview.favouriteCounts, deleted: overview.deletedCounts)
+        let sessionsToWrite = ranked.isEmpty ? overview.rankedSessions : ranked
+        var rows: [[String]] = [[
+            "Session", "Address", "Started", "Finished", "Images", "Pages",
+            "Storage bytes", "Storage", "Recently deleted", "Recently deleted bytes", "Favourites"
+        ]]
+        let formatter = ISO8601DateFormatter()
+        for summary in sessionsToWrite {
+            let finished: String
+            if let duration = summary.durationSeconds {
+                finished = formatter.string(from: summary.createdAt.addingTimeInterval(duration))
+            } else {
+                finished = ""
+            }
+            let favourites = overview.favouriteCounts[summary.id] ?? summary.favouriteCount
+            let deleted = overview.deletedCounts[summary.id] ?? summary.deletedCount
+            let deletedBytes = overview.deletedBytesCounts[summary.id] ?? summary.deletedBytes
+            rows.append([
+                summary.name,
+                summary.startURL,
+                formatter.string(from: summary.createdAt),
+                finished,
+                "\(summary.imageCount)",
+                "\(summary.pageCount)",
+                "\(summary.storageBytes)",
+                byteText(summary.storageBytes),
+                "\(deleted)",
+                "\(deletedBytes)",
+                "\(favourites)"
+            ])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-statistics.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            copiedNotice = "Could not write the CSV."
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func copySummary(_ overview: AllSessionsOverview) {
