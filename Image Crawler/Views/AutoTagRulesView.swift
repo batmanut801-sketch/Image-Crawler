@@ -40,6 +40,7 @@ struct AutoTagRulesView: View {
     @State private var stateFilter: RuleStateFilter = .all
     @State private var sort: RuleSort = .customOrder
     @State private var searchText = ""
+    @State private var confirmingRemoveOff = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -245,6 +246,16 @@ struct AutoTagRulesView: View {
                     }
                     .accessibilityLabel("Share rules")
                 }
+                if switchedOffRules.count > 0 {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            confirmingRemoveOff = true
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .accessibilityLabel("Remove switched-off rules")
+                    }
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Add rule") {
@@ -275,6 +286,21 @@ struct AutoTagRulesView: View {
             }
         } message: { rule in
             Text("“\(AutoTagMatcher.summary(for: rule))” is removed. Labels it already added stay on images.")
+        }
+        .confirmationDialog(
+            "Remove switched-off rules?",
+            isPresented: $confirmingRemoveOff,
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                removeSwitchedOffRules()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = switchedOffRules.count
+            Text(count == 1
+                 ? "This removes 1 switched-off rule. Labels it already added stay on images."
+                 : "This removes \(count) switched-off rules. Labels they already added stay on images.")
         }
         .task {
             await tagColors.loadIfNeeded()
@@ -503,6 +529,17 @@ struct AutoTagRulesView: View {
         ruleToDelete = nil
         store.delete(rule)
         showToast("Rule deleted")
+    }
+
+    private var switchedOffRules: [AutoTagRule] {
+        store.rules.filter { !$0.isEnabled }
+    }
+
+    private func removeSwitchedOffRules() {
+        let off = switchedOffRules
+        guard !off.isEmpty else { return }
+        store.delete(off)
+        showToast(off.count == 1 ? "Removed 1 rule" : "Removed \(off.count) rules")
     }
 
     private func showToast(_ message: String) {

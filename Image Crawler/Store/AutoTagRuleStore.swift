@@ -60,6 +60,12 @@ final class AutoTagRuleStore: ObservableObject {
         save()
     }
 
+    func delete(_ rulesToDelete: [AutoTagRule]) {
+        let ids = Set(rulesToDelete.map { $0.id })
+        rules.removeAll { ids.contains($0.id) }
+        save()
+    }
+
     func setEnabled(_ enabled: Bool, for rule: AutoTagRule) {
         guard let index = rules.firstIndex(where: { $0.id == rule.id }) else { return }
         rules[index].isEnabled = enabled
