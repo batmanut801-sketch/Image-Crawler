@@ -246,6 +246,11 @@ struct TagImagesView: View {
                         } label: {
                             Label("Export addresses", systemImage: "doc.plaintext")
                         }
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -1019,6 +1024,39 @@ struct TagImagesView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for group in listed {
+            let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for record in group.images {
+                lines.append([
+                    sessionName.isEmpty ? "Untitled crawl" : sessionName,
+                    "\(record.width)",
+                    "\(record.height)",
+                    "\(record.byteSize)",
+                    record.url
+                ])
+            }
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tagged-images.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func openTagPrompt(for record: ImageRecord, in group: TagSessionImages) {
