@@ -190,6 +190,8 @@ struct SessionDetailView: View {
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var showingSavePresetPrompt = false
     @State private var presetNameText = ""
+    @State private var showingTagSessionPrompt = false
+    @State private var sessionTagText = ""
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -302,6 +304,13 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Save as preset", systemImage: "bookmark")
                         }
+                        Button {
+                            sessionTagText = ""
+                            showingTagSessionPrompt = true
+                        } label: {
+                            Label("Tag whole session", systemImage: "tag.circle")
+                        }
+                        .disabled(records.isEmpty)
                         if canContinue {
                             Button {
                                 recrawlRequest = RecrawlRequest(
@@ -538,6 +547,15 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
+        }
+        .sheet(isPresented: $showingTagSessionPrompt) {
+            TagEntrySheet(
+                title: "Tag whole session",
+                message: "Labels are added to every image in this session, keeping the tags each image already has.",
+                text: $sessionTagText
+            ) {
+                applyTagsToWholeSession()
+            }
         }
         .sheet(isPresented: $showingContactSheetOptions, onDismiss: {
             contactSheetSelectionOnly = false
@@ -1879,6 +1897,35 @@ struct SessionDetailView: View {
         availableTags = await database.allTags()
         if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
             tagFilter = .all
+        }
+    }
+
+    private func applyTagsToWholeSession() {
+        guard let database, !records.isEmpty, !isWorking else { return }
+        let tags = CrawlSettings.terms(from: sessionTagText)
+        guard !tags.isEmpty else {
+            showLinkNotice("No labels to add")
+            return
+        }
+        let targets = records
+        let existingTags = tagsByImage
+        isWorking = true
+        Task { @MainActor in
+            var tagged = 0
+            for record in targets {
+                let current = existingTags[record.id] ?? []
+                let additions = tags.filter { !current.contains($0) }
+                guard !additions.isEmpty else { continue }
+                await database.setTags(ids: [record.id], tags: current + additions)
+                tagged += 1
+            }
+            isWorking = false
+            await reloadTags()
+            if tagged > 0 {
+                showLinkNotice("Tagged \(tagged) \(tagged == 1 ? "image" : "images")")
+            } else {
+                showLinkNotice("Every image already carries those labels")
+            }
         }
     }
 
