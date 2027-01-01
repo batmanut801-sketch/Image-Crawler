@@ -36,6 +36,7 @@ struct DuplicateGroup: Identifiable {
 enum DuplicateSort: String, CaseIterable, Identifiable {
     case mostCopies = "Most copies"
     case largestFile = "Largest file"
+    case largestDuplicated = "Largest duplicated storage"
     case newest = "Newest"
 
     var id: String { rawValue }
@@ -135,6 +136,12 @@ struct DuplicateImagesView: View {
         case .largestFile:
             return items.sorted { lhs, rhs in
                 if lhs.largestByteSize != rhs.largestByteSize { return lhs.largestByteSize > rhs.largestByteSize }
+                if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
+                return lhs.hash < rhs.hash
+            }
+        case .largestDuplicated:
+            return items.sorted { lhs, rhs in
+                if lhs.duplicatedByteSize != rhs.duplicatedByteSize { return lhs.duplicatedByteSize > rhs.duplicatedByteSize }
                 if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
                 return lhs.hash < rhs.hash
             }
