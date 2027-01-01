@@ -36,6 +36,7 @@ struct SiteGroupsBrokenLinksView: View {
     @State private var checkedCount = 0
     @State private var isLoading = true
     @State private var isChecking = false
+    @State private var shareFile: SharePayload?
 
     private var failedCount: Int {
         failedGroups.reduce(0) { $0 + $1.failures.count }
@@ -84,6 +85,15 @@ struct SiteGroupsBrokenLinksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        shareBrokenAddresses()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .disabled(failedGroups.isEmpty || isLoading)
+                    .accessibilityLabel("Share broken addresses")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         Task { await checkAddresses() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
@@ -91,6 +101,9 @@ struct SiteGroupsBrokenLinksView: View {
                     .disabled(isLoading || isChecking)
                     .accessibilityLabel("Check again")
                 }
+            }
+            .sheet(item: $shareFile) { payload in
+                ActivityView(items: payload.urls)
             }
             .task {
                 await checkAddresses()
@@ -174,6 +187,27 @@ struct SiteGroupsBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func shareBrokenAddresses() {
+        guard !failedGroups.isEmpty else { return }
+        var lines: [String] = []
+        for group in failedGroups {
+            for item in group.failures {
+                let comment = [group.name, item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
+                lines.append("# \(comment)")
+                lines.append(item.address)
+                lines.append("")
+            }
+        }
+        let text = lines.joined(separator: "\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-addresses.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
     }
 
     @MainActor
