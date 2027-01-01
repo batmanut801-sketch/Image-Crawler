@@ -444,6 +444,14 @@ struct SessionDetailView: View {
             if mode == .pages && !displayedPages.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copyPagesSummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         exportPagesCSV()
                     } label: {
                         Image(systemName: "tablecells")
@@ -2493,6 +2501,19 @@ struct SessionDetailView: View {
             return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         return value
+    }
+
+    private func copyPagesSummary() {
+        let list = displayedPages
+        guard !list.isEmpty else { return }
+        let lines = list.map { page -> String in
+            let label = page.hasTitle ? page.displayTitle : page.url
+            let status = page.status == 0 ? "no response" : "HTTP \(page.status)"
+            let images = "\(page.imageCount) \(page.imageCount == 1 ? "image" : "images")"
+            return "\(label) · depth \(page.depth) · \(status) · \(images)"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showLinkNotice("Copied \(list.count) \(list.count == 1 ? "page" : "pages")")
     }
 
     private func sharePagesList() {
