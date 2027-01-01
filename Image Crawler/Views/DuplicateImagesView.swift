@@ -251,6 +251,11 @@ struct DuplicateImagesView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
+                                exportDuplicatesCSV()
+                            } label: {
+                                Label("Export CSV", systemImage: "tablecells")
+                            }
+                            Button {
                                 showingTrimSheet = true
                             } label: {
                                 Label("Trim small images", systemImage: "scissors")
@@ -426,6 +431,38 @@ struct DuplicateImagesView: View {
             await load()
             showNotice(moved > 0 ? "Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted" : "Nothing was trimmed")
         }
+    }
+
+    private func exportDuplicatesCSV() {
+        let shown = filteredGroups
+        guard !shown.isEmpty else { return }
+        var rows: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for group in shown {
+            for copy in group.copies {
+                rows.append([
+                    copy.sessionName,
+                    "\(copy.record.width)",
+                    "\(copy.record.height)",
+                    "\(copy.record.byteSize)",
+                    copy.record.url
+                ])
+            }
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("duplicate-images.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func shareDuplicates() {
