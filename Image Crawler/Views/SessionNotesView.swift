@@ -126,6 +126,15 @@ struct SessionNotesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(filteredEntries.isEmpty)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareNotes()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -148,6 +157,25 @@ struct SessionNotesView: View {
             Text("The note on “\(entry.summary.name)” is cleared. The session and its images are kept.")
         }
         .task { await load() }
+    }
+
+    private func copySummary() {
+        let listed = filteredEntries
+        guard !listed.isEmpty else { return }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        var blocks: [String] = []
+        for entry in listed {
+            let name = entry.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var header = "\(name.isEmpty ? "Untitled crawl" : name) — \(formatter.string(from: entry.summary.createdAt))"
+            if entry.pinned {
+                header += " · Pinned"
+            }
+            blocks.append("\(header)\n\(entry.note)")
+        }
+        UIPasteboard.general.string = blocks.joined(separator: "\n\n")
+        showNotice(listed.count == 1 ? "Copied 1 note" : "Copied \(listed.count) notes")
     }
 
     private func shareNotes() {
