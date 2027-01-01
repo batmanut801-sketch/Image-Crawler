@@ -321,6 +321,11 @@ struct SessionsView: View {
                             } label: {
                                 Label("Overview", systemImage: "chart.bar")
                             }
+                            Button {
+                                copyOverviewSummary(for: session)
+                            } label: {
+                                Label("Copy summary", systemImage: "doc.on.doc")
+                            }
                             if session.deletedCount > 0 {
                                 Button {
                                     restoreTarget = session
@@ -826,6 +831,44 @@ struct SessionsView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copyOverviewSummary(for summary: SessionSummary) {
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            let stats = await database.stats()
+            let pages = await database.pages()
+            let topPages = Array(
+                pages
+                    .filter { $0.imageCount > 0 }
+                    .sorted { lhs, rhs in
+                        if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                        return lhs.crawledAt < rhs.crawledAt
+                    }
+                    .prefix(5)
+            )
+            let note = (await database.meta("note")) ?? ""
+            let deleted = await database.deletedImages()
+            await database.close()
+            let text = SessionOverviewView.overviewSummaryText(
+                summary: summary,
+                stats: stats,
+                deletedCount: deleted.count,
+                deletedBytes: deleted.reduce(0) { $0 + $1.byteSize },
+                topPages: topPages,
+                note: note
+            )
+            UIPasteboard.general.string = text
+            let message = "Summary copied"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
         }
     }
 

@@ -221,6 +221,17 @@ struct SessionOverviewView: View {
     }
 
     private func summaryText(_ stats: SessionStats) -> String {
+        SessionOverviewView.overviewSummaryText(
+            summary: summary,
+            stats: stats,
+            deletedCount: deletedCount,
+            deletedBytes: deletedBytes,
+            topPages: topPages,
+            note: note
+        )
+    }
+
+    static func overviewSummaryText(summary: SessionSummary, stats: SessionStats, deletedCount: Int, deletedBytes: Int, topPages: [PageRecord], note: String) -> String {
         var lines: [String] = []
         lines.append("Image Crawler — \(summary.name)")
         if !summary.startURL.isEmpty {
@@ -231,10 +242,10 @@ struct SessionOverviewView: View {
 
         lines.append("Totals")
         lines.append("Images: \(stats.imageCount)")
-        lines.append("Storage: \(byteText(stats.totalBytes))")
+        lines.append("Storage: \(summaryByteText(stats.totalBytes))")
         lines.append("Pages: \(stats.pageCount)")
         if deletedCount > 0 {
-            lines.append("Recently deleted: \(deletedCount) · \(byteText(deletedBytes))")
+            lines.append("Recently deleted: \(deletedCount) · \(summaryByteText(deletedBytes))")
         }
         lines.append("")
 
@@ -282,6 +293,10 @@ struct SessionOverviewView: View {
             lines.append(note)
         }
         return lines.joined(separator: "\n")
+    }
+
+    private static func summaryByteText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(max(0, bytes)), countStyle: .file)
     }
 
     // MARK: - Cards
