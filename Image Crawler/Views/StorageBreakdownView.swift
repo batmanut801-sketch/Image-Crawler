@@ -20,6 +20,7 @@ struct StorageBreakdownView: View {
     @State private var showingLargest = false
     @State private var showingDuplicates = false
     @State private var notice: String?
+    @State private var shareFile: SharePayload?
 
     private struct Row: Identifiable {
         let summary: SessionSummary
@@ -108,6 +109,11 @@ struct StorageBreakdownView: View {
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
                         }
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -120,6 +126,9 @@ struct StorageBreakdownView: View {
             TrimSmallImagesSheet(sources: trimSources) { results in
                 trimSessions(results)
             }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
         }
         .navigationDestination(isPresented: $showingLargest) {
             LargestImagesView()
@@ -189,6 +198,39 @@ struct StorageBreakdownView: View {
                 showNotice("Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted")
             }
         }
+    }
+
+    private func exportCSV() {
+        let listed = rows
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [[
+            "Session", "Images", "Image storage bytes", "Recently deleted", "Recently deleted bytes", "Total storage bytes"
+        ]]
+        for row in listed {
+            lines.append([
+                row.summary.name,
+                "\(row.summary.imageCount)",
+                "\(row.summary.storageBytes)",
+                "\(row.summary.deletedCount)",
+                "\(row.summary.deletedBytes)",
+                "\(row.totalBytes)"
+            ])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("storage-breakdown.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func showNotice(_ message: String) {
