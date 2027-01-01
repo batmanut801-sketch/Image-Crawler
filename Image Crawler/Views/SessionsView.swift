@@ -865,7 +865,11 @@ struct SessionsView: View {
         formatter.timeStyle = .short
         return listed.map { summary in
             let size = ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file)
-            return "\(summary.name)\t\(summary.host)\t\(summary.imageCount) images\t\(summary.pageCount) pages\t\(size)\t\(formatter.string(from: summary.createdAt))"
+            var line = "\(summary.name)\t\(summary.host)\t\(summary.imageCount) images\t\(summary.pageCount) pages\t\(size)\t\(formatter.string(from: summary.createdAt))"
+            if let durationText = summary.durationText {
+                line += " · \(durationText)"
+            }
+            return line
         }
     }
 
