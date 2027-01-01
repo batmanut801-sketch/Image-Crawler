@@ -15,21 +15,41 @@ struct SiteGroupsView: View {
     @ObservedObject private var store = SiteGroupStore.shared
     @State private var editor: GroupEditorRequest?
     @State private var deleteTarget: SiteGroup?
+    @State private var searchText = ""
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var matchingGroups: [SiteGroup] {
+        let query = trimmedQuery
+        guard !query.isEmpty else { return store.groups }
+        return store.groups.filter { group in
+            group.name.localizedCaseInsensitiveContains(query)
+                || group.sites.contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(store.groups) { group in
-                        groupRow(group)
+                if matchingGroups.isEmpty {
+                    ContentUnavailableView.search(text: trimmedQuery)
+                        .listRowBackground(Color.clear)
+                } else {
+                    Section {
+                        ForEach(matchingGroups) { group in
+                            groupRow(group)
+                        }
+                    } header: {
+                        Text("Site groups")
+                    } footer: {
+                        Text("Add a group's addresses to the Start URLs. Built-in groups collect popular sites; custom groups you create can be edited or deleted.")
                     }
-                } header: {
-                    Text("Site groups")
-                } footer: {
-                    Text("Add a group's addresses to the Start URLs. Built-in groups collect popular sites; custom groups you create can be edited or deleted.")
                 }
             }
             .listStyle(.insetGrouped)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search groups or sites")
             .navigationTitle("Site groups")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -76,9 +96,15 @@ struct SiteGroupsView: View {
         }
     }
 
+    private func visibleSites(for group: SiteGroup) -> [String] {
+        let query = trimmedQuery
+        guard !query.isEmpty, !group.name.localizedCaseInsensitiveContains(query) else { return group.sites }
+        return group.sites.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
     private func groupRow(_ group: SiteGroup) -> some View {
         DisclosureGroup {
-            ForEach(group.sites, id: \.self) { site in
+            ForEach(visibleSites(for: group), id: \.self) { site in
                 Text(site)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
