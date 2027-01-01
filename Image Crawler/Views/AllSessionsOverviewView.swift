@@ -707,6 +707,9 @@ struct AllSessionsOverviewView: View {
             base = "\(summary.imageCount)"
         }
         var text = "\(base) · ★ \(starred)"
+        if summary.pageCount > 0 {
+            text += " · \(summary.pageCount) \(summary.pageCount == 1 ? "page" : "pages")"
+        }
         if deleted > 0 {
             text += " · \(deleted) deleted · \(byteText(deletedBytes))"
         }
