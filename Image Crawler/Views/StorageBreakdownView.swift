@@ -17,6 +17,7 @@ struct StorageBreakdownView: View {
     @State private var showingTrimSheet = false
     @State private var isPreparingTrim = false
     @State private var isTrimming = false
+    @State private var showingLargest = false
     @State private var notice: String?
 
     private struct Row: Identifiable {
@@ -92,6 +93,11 @@ struct StorageBreakdownView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            showingLargest = true
+                        } label: {
+                            Label("Largest images", systemImage: "photo")
+                        }
+                        Button {
                             prepareTrim()
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
@@ -108,6 +114,9 @@ struct StorageBreakdownView: View {
             TrimSmallImagesSheet(sources: trimSources) { results in
                 trimSessions(results)
             }
+        }
+        .navigationDestination(isPresented: $showingLargest) {
+            LargestImagesView()
         }
         .task { await load() }
     }
