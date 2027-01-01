@@ -71,6 +71,8 @@ struct SessionCompareView: View {
     @State private var secondDeleted = 0
     @State private var firstDeletedBytes = 0
     @State private var secondDeletedBytes = 0
+    @State private var firstCrawlSeconds: Double?
+    @State private var secondCrawlSeconds: Double?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
 
@@ -92,6 +94,7 @@ struct SessionCompareView: View {
                         metricCard("Pages", first: firstStats.pageCount, second: secondStats.pageCount) {
                             "\($0)"
                         }
+                        crawlTimeCard
                         metricCard("Pages with 2xx success", first: firstStats.status2xx, second: secondStats.status2xx) {
                             "\($0)"
                         }
@@ -213,6 +216,34 @@ struct SessionCompareView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
+    private var crawlTimeCard: some View {
+        let first = firstCrawlSeconds
+        let second = secondCrawlSeconds
+        let bothKnown = first != nil && second != nil
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Crawl time")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                valueText(crawlTimeText(first), isHigher: bothKnown && (first ?? 0) > (second ?? 0))
+                valueText(crawlTimeText(second), isHigher: bothKnown && (second ?? 0) > (first ?? 0))
+            }
+            if first == second {
+                Text("Equal in both sessions")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private func crawlTimeText(_ seconds: Double?) -> String {
+        guard let seconds else { return "—" }
+        return SessionSummary.formatDuration(seconds)
+    }
+
     private func valueText(_ text: String, isHigher: Bool) -> some View {
         Text(text)
             .font(.title3.weight(.semibold))
@@ -230,6 +261,7 @@ struct SessionCompareView: View {
             let firstDeletedImages = await database.deletedImages()
             firstDeleted = firstDeletedImages.count
             firstDeletedBytes = firstDeletedImages.reduce(0) { $0 + $1.byteSize }
+            firstCrawlSeconds = await crawlDuration(in: database)
             await database.close()
         }
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: second.id).appendingPathComponent(SessionStore.databaseFileName)) {
@@ -238,8 +270,16 @@ struct SessionCompareView: View {
             let secondDeletedImages = await database.deletedImages()
             secondDeleted = secondDeletedImages.count
             secondDeletedBytes = secondDeletedImages.reduce(0) { $0 + $1.byteSize }
+            secondCrawlSeconds = await crawlDuration(in: database)
             await database.close()
         }
         isLoading = false
+    }
+
+    private func crawlDuration(in database: SessionDatabase) async -> Double? {
+        let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
+        let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
+        guard createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds else { return nil }
+        return finishedSeconds - createdSeconds
     }
 }
