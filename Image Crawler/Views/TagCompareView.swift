@@ -97,6 +97,7 @@ struct TagCompareView: View {
     @State private var both: [ImageRecord] = []
     @State private var isLoading = true
     @State private var pickerSlot: PickerSlot?
+    @State private var sharePayload: SharePayload?
 
     private struct TagImageEntry {
         let key: String
@@ -138,6 +139,21 @@ struct TagCompareView: View {
         }
         .navigationTitle("Compare tags")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isLoading {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareComparison()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share comparison")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .task {
             await tagColors.loadIfNeeded()
             await loadAll()
@@ -337,6 +353,29 @@ struct TagCompareView: View {
         tagCounts = counts
         isLoading = false
         compute()
+    }
+
+    private func shareComparison() {
+        let firstCount = imagesByTag[firstTag]?.count ?? 0
+        let secondCount = imagesByTag[secondTag]?.count ?? 0
+        let lines: [String] = [
+            "Image Crawler — tag comparison",
+            "",
+            "Tag A: \(firstTag) (\(firstCount) \(firstCount == 1 ? "image" : "images"))",
+            "Tag B: \(secondTag) (\(secondCount) \(secondCount == 1 ? "image" : "images"))",
+            "",
+            "Only in A: \(onlyFirst.count)",
+            "Only in B: \(onlySecond.count)",
+            "In both: \(both.count)"
+        ]
+        let text = lines.joined(separator: "\n").appending("\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tag-comparison.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func compute() {
