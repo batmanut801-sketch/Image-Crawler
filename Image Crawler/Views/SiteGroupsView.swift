@@ -16,6 +16,8 @@ struct SiteGroupsView: View {
     @ObservedObject private var store = SiteGroupStore.shared
     @State private var editor: GroupEditorRequest?
     @State private var deleteTarget: SiteGroup?
+    @State private var renameTarget: SiteGroup?
+    @State private var renameText = ""
     @State private var searchText = ""
     @State private var sharePayload: SharePayload?
     @State private var showingImporter = false
@@ -173,6 +175,26 @@ struct SiteGroupsView: View {
             } message: {
                 Text(importMessage ?? "")
             }
+            .alert("Rename group", isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { isOn in
+                    if !isOn { renameTarget = nil }
+                }
+            )) {
+                TextField("Group name", text: $renameText)
+                    .textInputAutocapitalization(.words)
+                Button("Cancel", role: .cancel) {
+                    renameTarget = nil
+                }
+                Button("Save") {
+                    if let group = renameTarget {
+                        renameGroup(group)
+                    }
+                    renameTarget = nil
+                }
+            } message: {
+                Text("Enter a new name for this group. Its addresses stay the same.")
+            }
             .confirmationDialog(
                 deleteTarget.map { "Delete “\($0.name)”?" } ?? "Delete group?",
                 isPresented: Binding(
@@ -237,6 +259,29 @@ struct SiteGroupsView: View {
     private func duplicateGroup(_ group: SiteGroup) {
         guard let copy = store.addGroup(name: "\(group.name) copy", sites: group.sites) else { return }
         let message = "Created “\(copy.name)”"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func renameGroup(_ group: SiteGroup) {
+        let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            showNotice("Enter a name for the group")
+            return
+        }
+        guard store.updateGroup(id: group.id, name: trimmed, sites: group.sites) != nil else {
+            showNotice("The group could not be renamed")
+            return
+        }
+        showNotice("Renamed to “\(trimmed)”")
+    }
+
+    private func showNotice(_ message: String) {
         copiedNotice = message
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
@@ -428,6 +473,12 @@ struct SiteGroupsView: View {
                     editor = GroupEditorRequest(id: group.id, group: group)
                 } label: {
                     Label("Edit group", systemImage: "pencil")
+                }
+                Button {
+                    renameText = group.name
+                    renameTarget = group
+                } label: {
+                    Label("Rename group", systemImage: "text.cursor")
                 }
                 Button {
                     duplicateGroup(group)
