@@ -16,6 +16,7 @@ struct CrawlHistoryView: View {
     @State private var confirmingClear = false
     @State private var openSession: SessionSummary?
     @State private var searchText = ""
+    @State private var shareFile: SharePayload?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -56,11 +57,23 @@ struct CrawlHistoryView: View {
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search history")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    exportCSV()
+                } label: {
+                    Image(systemName: "tablecells")
+                }
+                .disabled(filteredEntries.isEmpty)
+                .accessibilityLabel("Export CSV")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Clear") {
                     confirmingClear = true
                 }
                 .disabled(store.entries.isEmpty)
             }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
         }
         .confirmationDialog(
             "Clear crawl history?",
@@ -157,6 +170,35 @@ struct CrawlHistoryView: View {
 
     private func dateText(_ timestamp: Double) -> String {
         Date(timeIntervalSince1970: timestamp).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private func exportCSV() {
+        var rows: [[String]] = [["Session", "Date", "Start address", "Images saved", "Error"]]
+        let formatter = ISO8601DateFormatter()
+        for entry in filteredEntries {
+            rows.append([
+                entry.sessionName,
+                formatter.string(from: Date(timeIntervalSince1970: entry.date)),
+                entry.startAddress,
+                "\(entry.imagesSaved)",
+                entry.error ?? ""
+            ])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawl-history.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     @MainActor
