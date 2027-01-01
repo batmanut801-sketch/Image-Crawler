@@ -268,11 +268,30 @@ struct SiteGroupsBrokenLinksView: View {
         )
         .contextMenu {
             Button {
+                copyGroupSummary(group)
+            } label: {
+                Label("Copy summary", systemImage: "doc.on.doc")
+            }
+            Button {
                 saveGroupForLater(group)
             } label: {
                 Label("Save for later", systemImage: "clock")
             }
         }
+    }
+
+    private func copyGroupSummary(_ group: GroupFailures) {
+        guard !group.failures.isEmpty else { return }
+        var lines: [String] = []
+        for item in group.failures {
+            if !item.reason.isEmpty {
+                lines.append(item.reason)
+            }
+            lines.append(item.address)
+            lines.append("")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showNotice("Broken addresses copied")
     }
 
     private func saveGroupForLater(_ group: GroupFailures) {
