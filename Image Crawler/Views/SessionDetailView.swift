@@ -104,6 +104,7 @@ struct SessionDetailView: View {
     }
 
     let summary: SessionSummary
+    var initialMode: ViewMode = .images
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
@@ -358,7 +359,12 @@ struct SessionDetailView: View {
                 selectionBar
             }
         }
-        .task { await load() }
+        .task {
+            if mode != initialMode {
+                mode = initialMode
+            }
+            await load()
+        }
         .onChange(of: mode) { _, _ in
             isSelecting = false
             isAdjustingGallery = false

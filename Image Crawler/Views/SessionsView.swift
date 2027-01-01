@@ -47,6 +47,7 @@ struct SessionsView: View {
     @State private var pagesOnly = false
     @State private var selectedStartHost: String?
     @State private var compareBase: SessionSummary?
+    @State private var pagesSession: SessionSummary?
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
     @State private var isExportingArchive = false
@@ -307,6 +308,13 @@ struct SessionsView: View {
                             } label: {
                                 Label("Continue", systemImage: "arrow.clockwise")
                             }
+                            if session.pageCount > 0 {
+                                Button {
+                                    pagesSession = session
+                                } label: {
+                                    Label("Pages", systemImage: "doc.text")
+                                }
+                            }
                             if session.deletedCount > 0 {
                                 Button {
                                     restoreTarget = session
@@ -518,6 +526,9 @@ struct SessionsView: View {
         }
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)
+        }
+        .navigationDestination(item: $pagesSession) { summary in
+            SessionDetailView(summary: summary, initialMode: .pages)
         }
         .navigationDestination(item: $comparison) { pair in
             SessionCompareView(first: pair.first, second: pair.second)
