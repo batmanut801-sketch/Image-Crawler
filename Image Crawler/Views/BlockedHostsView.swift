@@ -38,6 +38,7 @@ struct BlockedHostsView: View {
     private enum BlockedHostsSort: String, CaseIterable, Identifiable {
         case newest = "Newest added"
         case mostImages = "Most images"
+        case name = "Name A–Z"
 
         var id: String { rawValue }
     }
@@ -73,6 +74,10 @@ struct BlockedHostsView: View {
                 let right = usage[rhs]?.images ?? 0
                 if left != right { return left > right }
                 return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+            }
+        case .name:
+            return searched.sorted { lhs, rhs in
+                lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
             }
         }
     }
