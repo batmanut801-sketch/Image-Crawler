@@ -50,6 +50,7 @@ struct TagImagesView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var showingContactSheetOptions = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
@@ -223,7 +224,7 @@ struct TagImagesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        exportContactSheet()
+                        showingContactSheetOptions = true
                     } label: {
                         Image(systemName: "doc.richtext")
                     }
@@ -315,6 +316,11 @@ struct TagImagesView: View {
         }
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
+        }
+        .sheet(isPresented: $showingContactSheetOptions) {
+            ContactSheetOptionsSheet { layout in
+                exportContactSheet(layout: layout)
+            }
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
@@ -910,7 +916,7 @@ struct TagImagesView: View {
         slideshowRequest = SlideshowRequest(title: tag, items: items)
     }
 
-    private func exportContactSheet() {
+    private func exportContactSheet(layout: ContactSheetLayout) {
         let listed = filteredGroups
         guard !listed.isEmpty, !isExportingContactSheet else { return }
         let sections = listed.map { group in
@@ -925,7 +931,7 @@ struct TagImagesView: View {
         contactSheetError = nil
         Task { @MainActor in
             do {
-                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: tag, filePrefix: "contact-sheet")
+                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: tag, filePrefix: "contact-sheet", layout: layout)
                 isExportingContactSheet = false
                 sharePayload = SharePayload(urls: [pdfURL])
             } catch {

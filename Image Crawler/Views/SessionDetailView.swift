@@ -183,6 +183,7 @@ struct SessionDetailView: View {
     @State private var archiveError: String?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var showingContactSheetOptions = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -349,7 +350,7 @@ struct SessionDetailView: View {
                             Label("Export archive", systemImage: "doc.zipper")
                         }
                         Button {
-                            exportContactSheet()
+                            showingContactSheetOptions = true
                         } label: {
                             Label("Export contact sheet", systemImage: "doc.richtext")
                         }
@@ -518,6 +519,11 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
+        }
+        .sheet(isPresented: $showingContactSheetOptions) {
+            ContactSheetOptionsSheet { layout in
+                exportContactSheet(layout: layout)
+            }
         }
         .fullScreenCover(item: $slideshowRequest) { request in
             SlideshowView(title: request.title, items: request.items)
@@ -2262,7 +2268,7 @@ struct SessionDetailView: View {
         }
     }
 
-    private func exportContactSheet() {
+    private func exportContactSheet(layout: ContactSheetLayout) {
         guard !records.isEmpty, !isExportingContactSheet else { return }
         let name = currentName.isEmpty ? summary.name : currentName
         let section = ContactSheetSection(
@@ -2275,7 +2281,7 @@ struct SessionDetailView: View {
         contactSheetError = nil
         Task { @MainActor in
             do {
-                let pdfURL = try await ContactSheetExporter.export(sections: [section], documentTitle: name, filePrefix: "contact-sheet")
+                let pdfURL = try await ContactSheetExporter.export(sections: [section], documentTitle: name, filePrefix: "contact-sheet", layout: layout)
                 isExportingContactSheet = false
                 sharePayload = SharePayload(urls: [pdfURL])
             } catch {

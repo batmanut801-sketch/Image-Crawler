@@ -115,6 +115,7 @@ struct FavouritesView: View {
     @State private var archiveError: String?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var showingContactSheetOptions = false
     @State private var copiedNotice: String?
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
@@ -147,6 +148,11 @@ struct FavouritesView: View {
             }
             .sheet(isPresented: $showingFilterSheet) {
                 GalleryFilterSheet(filter: $galleryFilter)
+            }
+            .sheet(isPresented: $showingContactSheetOptions) {
+                ContactSheetOptionsSheet { layout in
+                    exportContactSheet(layout: layout)
+                }
             }
             .sheet(item: $viewerRequest, onDismiss: {
                 Task { await load() }
@@ -207,7 +213,7 @@ struct FavouritesView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            exportContactSheet()
+                            showingContactSheetOptions = true
                         } label: {
                             Image(systemName: "doc.richtext")
                         }
@@ -1406,7 +1412,7 @@ struct FavouritesView: View {
         slideshowRequest = SlideshowRequest(title: "Favourites", items: items)
     }
 
-    private func exportContactSheet() {
+    private func exportContactSheet(layout: ContactSheetLayout) {
         guard !groups.isEmpty, !isExportingContactSheet else { return }
         let sections = groups.map { group in
             ContactSheetSection(
@@ -1420,7 +1426,7 @@ struct FavouritesView: View {
         contactSheetError = nil
         Task { @MainActor in
             do {
-                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: "favourites", filePrefix: "contact-sheet")
+                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: "favourites", filePrefix: "contact-sheet", layout: layout)
                 isExportingContactSheet = false
                 sharePayload = SharePayload(urls: [pdfURL])
             } catch {

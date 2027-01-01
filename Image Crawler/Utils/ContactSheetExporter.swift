@@ -17,6 +17,34 @@ struct ContactSheetSection {
     let records: [ImageRecord]
 }
 
+enum ContactSheetPaper: String, CaseIterable, Identifiable {
+    case a4 = "A4"
+    case usLetter = "US Letter"
+
+    var id: String { rawValue }
+
+    /// Page size in points at 72 dpi.
+    var pageSize: CGSize {
+        switch self {
+        case .a4: return CGSize(width: 595.2, height: 841.8)
+        case .usLetter: return CGSize(width: 612, height: 792)
+        }
+    }
+}
+
+struct ContactSheetLayout: Equatable {
+    var columns: Int
+    var paper: ContactSheetPaper
+
+    static let standard = ContactSheetLayout(columns: 3, paper: .a4)
+    static let columnOptions = [2, 3, 4]
+    static let rows = 4
+
+    var imagesPerPage: Int {
+        columns * ContactSheetLayout.rows
+    }
+}
+
 enum ContactSheetError: Error, LocalizedError {
     case empty
     case failed(String)
@@ -32,11 +60,6 @@ enum ContactSheetError: Error, LocalizedError {
 }
 
 enum ContactSheetExporter {
-    /// Images on one page: a 3 by 4 grid on an A4 sheet.
-    static let imagesPerPage = 12
-    private static let columns = 3
-    private static let rows = 4
-
     private struct Entry {
         let index: Int
         let record: ImageRecord
@@ -48,14 +71,14 @@ enum ContactSheetExporter {
         let entries: [Entry]
     }
 
-    static func export(sections: [ContactSheetSection], documentTitle: String, filePrefix: String) async throws -> URL {
+    static func export(sections: [ContactSheetSection], documentTitle: String, filePrefix: String, layout: ContactSheetLayout = .standard) async throws -> URL {
         var plans: [PagePlan] = []
         var counter = 0
         for section in sections where !section.records.isEmpty {
             var start = 0
             let records = section.records
             while start < records.count {
-                let end = min(start + imagesPerPage, records.count)
+                let end = min(start + layout.imagesPerPage, records.count)
                 var entries: [Entry] = []
                 for record in records[start..<end] {
                     counter += 1
@@ -70,7 +93,7 @@ enum ContactSheetExporter {
         let exportedAt = Date()
         let title = documentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let data: Data = try await Task.detached(priority: .userInitiated) {
-            try renderPDF(plans: plans, documentTitle: title, exportedAt: exportedAt)
+            try renderPDF(plans: plans, documentTitle: title, exportedAt: exportedAt, layout: layout)
         }.value
 
         let fileManager = FileManager.default
@@ -90,8 +113,8 @@ enum ContactSheetExporter {
 
     // MARK: - Rendering
 
-    private static func renderPDF(plans: [PagePlan], documentTitle: String, exportedAt: Date) throws -> Data {
-        let pageRect = CGRect(x: 0, y: 0, width: 595.2, height: 841.8)
+    private static func renderPDF(plans: [PagePlan], documentTitle: String, exportedAt: Date, layout: ContactSheetLayout) throws -> Data {
+        let pageRect = CGRect(origin: .zero, size: layout.paper.pageSize)
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = [
             kCGPDFContextTitle as String: documentTitle.isEmpty ? "Contact sheet" : documentTitle,
@@ -101,16 +124,18 @@ enum ContactSheetExporter {
         return renderer.pdfData { context in
             for (offset, plan) in plans.enumerated() {
                 context.beginPage()
-                drawPage(plan, pageNumber: offset + 1, totalPages: plans.count, exportedAt: exportedAt, in: pageRect)
+                drawPage(plan, pageNumber: offset + 1, totalPages: plans.count, exportedAt: exportedAt, layout: layout, in: pageRect)
             }
         }
     }
 
-    private static func drawPage(_ plan: PagePlan, pageNumber: Int, totalPages: Int, exportedAt: Date, in pageRect: CGRect) {
+    private static func drawPage(_ plan: PagePlan, pageNumber: Int, totalPages: Int, exportedAt: Date, layout: ContactSheetLayout, in pageRect: CGRect) {
         let margin: CGFloat = 32
         let headerHeight: CGFloat = 54
         let footerHeight: CGFloat = 16
         let gap: CGFloat = 10
+        let columns = max(1, layout.columns)
+        let rows = ContactSheetLayout.rows
         let contentWidth = pageRect.width - margin * 2
         let contentRect = CGRect(
             x: margin,
