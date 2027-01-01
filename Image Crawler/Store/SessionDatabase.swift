@@ -906,6 +906,26 @@ actor SessionDatabase {
         return result
     }
 
+    /// Every tag colour stored in the session's metadata, keyed by tag name.
+    func tagColors() -> [String: String] {
+        guard let handle else { return [:] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT key, value FROM meta WHERE key LIKE 'tag_color:%';", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var result: [String: String] = [:]
+        let prefix = "tag_color:"
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let key = SessionDatabase.columnText(statement, 0) ?? ""
+            let value = SessionDatabase.columnText(statement, 1) ?? ""
+            guard key.hasPrefix(prefix), !value.isEmpty else { continue }
+            let tag = String(key.dropFirst(prefix.count))
+            guard !tag.isEmpty else { continue }
+            result[tag] = value
+        }
+        return result
+    }
+
     /// How many images in the session carry at least one tag.
     func taggedImageCount() -> Int {
         guard let handle else { return 0 }

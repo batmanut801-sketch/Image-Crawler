@@ -13,7 +13,9 @@ struct ManagedTagRow: Identifiable, Equatable {
     let tag: String
     let imageCount: Int
     let storageBytes: Int
-    let sessionCount: Int
+    let sessionIDs: [String]
+
+    var sessionCount: Int { sessionIDs.count }
 
     var id: String { tag }
 }
@@ -25,6 +27,7 @@ struct TagManagerView: View {
     }
 
     @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var tagColors = TagColorStore.shared
 
     var onTagsChanged: (() -> Void)? = nil
 
@@ -137,7 +140,10 @@ struct TagManagerView: View {
                 mergeSource = nil
             }
         }
-        .task { await load() }
+        .task {
+            await tagColors.loadIfNeeded()
+            await load()
+        }
     }
 
     private var tagList: some View {
@@ -202,6 +208,18 @@ struct TagManagerView: View {
                                 } label: {
                                     Label("Merge into…", systemImage: "arrow.triangle.merge")
                                 }
+                                Menu {
+                                    ForEach(TagColor.allCases) { option in
+                                        Button(option.label) {
+                                            setColor(option, for: row)
+                                        }
+                                    }
+                                    Button("Default colour") {
+                                        setColor(nil, for: row)
+                                    }
+                                } label: {
+                                    Label("Colour", systemImage: "paintpalette")
+                                }
                                 Button(role: .destructive) {
                                     deleteTarget = row
                                 } label: {
@@ -245,11 +263,30 @@ struct TagManagerView: View {
     }
 
     private func tagRow(_ row: ManagedTagRow) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "tag")
-                .font(.footnote)
-                .foregroundStyle(accent)
-                .frame(width: 22)
+        let tagColor = tagColors.color(for: row.tag)?.color ?? accent
+        return HStack(spacing: 12) {
+            Menu {
+                ForEach(TagColor.allCases) { option in
+                    Button {
+                        setColor(option, for: row)
+                    } label: {
+                        Label(option.label, systemImage: tagColors.color(for: row.tag) == option ? "checkmark.circle.fill" : "circle.fill")
+                    }
+                }
+                Divider()
+                Button {
+                    setColor(nil, for: row)
+                } label: {
+                    Label("Default colour", systemImage: "arrow.uturn.backward")
+                }
+            } label: {
+                Image(systemName: "tag")
+                    .font(.footnote)
+                    .foregroundStyle(tagColors.color(for: row.tag) == nil ? accent : Color.white)
+                    .frame(width: 26, height: 26)
+                    .background(tagColor, in: Circle())
+            }
+            .accessibilityLabel("Colour for \(row.tag)")
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.tag)
                     .font(.headline)
@@ -262,11 +299,11 @@ struct TagManagerView: View {
             Spacer(minLength: 8)
             Text("\(row.imageCount)")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(accent)
+                .foregroundStyle(tagColor)
                 .monospacedDigit()
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(accent.opacity(0.12), in: Capsule())
+                .background(tagColor.opacity(0.14), in: Capsule())
                 .accessibilityLabel("\(row.imageCount) \(row.imageCount == 1 ? "image" : "images")")
         }
         .padding(14)
@@ -321,6 +358,17 @@ struct TagManagerView: View {
 
     private func startMerge(_ row: ManagedTagRow) {
         mergeSource = row
+    }
+
+    private func setColor(_ color: TagColor?, for row: ManagedTagRow) {
+        Task { @MainActor in
+            await tagColors.setColor(color, for: row.tag, sessionIDs: row.sessionIDs)
+            if let color {
+                showNotice("Coloured “\(row.tag)” \(color.label.lowercased())")
+            } else {
+                showNotice("Default colour for “\(row.tag)”")
+            }
+        }
     }
 
     private func applyAcrossSessions(_ operation: @escaping (SessionDatabase) async -> Int) async -> Int {
@@ -402,7 +450,7 @@ struct TagManagerView: View {
         sessionIDs = summaries.map { $0.id }
         var countsByTag: [String: Int] = [:]
         var bytesByTag: [String: Int] = [:]
-        var sessionsByTag: [String: Int] = [:]
+        var sessionsByTag: [String: [String]] = [:]
         var taggedImages = 0
         for summary in summaries {
             let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
@@ -415,7 +463,7 @@ struct TagManagerView: View {
             for entry in counts where entry.count > 0 {
                 countsByTag[entry.tag, default: 0] += entry.count
                 bytesByTag[entry.tag, default: 0] += storageByTag[entry.tag] ?? 0
-                sessionsByTag[entry.tag, default: 0] += 1
+                sessionsByTag[entry.tag, default: []].append(summary.id)
             }
         }
         totalTaggedImages = taggedImages
@@ -424,7 +472,7 @@ struct TagManagerView: View {
                 tag: tag,
                 imageCount: count,
                 storageBytes: bytesByTag[tag] ?? 0,
-                sessionCount: sessionsByTag[tag] ?? 0
+                sessionIDs: sessionsByTag[tag] ?? []
             )
         }
         .sorted { lhs, rhs in

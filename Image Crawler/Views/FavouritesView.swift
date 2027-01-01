@@ -50,6 +50,7 @@ struct FavouritesView: View {
     }
 
     @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var tagColors = TagColorStore.shared
 
     private struct FavouriteTagCount: Identifiable {
         let tag: String
@@ -131,7 +132,10 @@ struct FavouritesView: View {
 
     var body: some View {
         navigationContent
-            .task { await load() }
+            .task {
+                await tagColors.loadIfNeeded()
+                await load()
+            }
             .onAppear {
                 let stored = GalleryFilterStore.shared.filter(for: filterKey)
                 if stored != galleryFilter {
@@ -753,7 +757,7 @@ struct FavouritesView: View {
                         selectedTag = item.tag
                         untaggedOnly = false
                     } label: {
-                        tagChip("\(item.tag) (\(item.count))", isSelected: selectedTag == item.tag)
+                        tagChip("\(item.tag) (\(item.count))", isSelected: selectedTag == item.tag, tagColor: tagColors.color(for: item.tag)?.color)
                     }
                     .buttonStyle(.plain)
                 }
@@ -782,15 +786,16 @@ struct FavouritesView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
-    private func tagChip(_ text: String, isSelected: Bool) -> some View {
-        Text(text)
+    private func tagChip(_ text: String, isSelected: Bool, tagColor: Color? = nil) -> some View {
+        let fill = tagColor ?? accent
+        return Text(text)
             .font(.footnote.weight(isSelected ? .semibold : .regular))
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .foregroundStyle(isSelected ? Color.white : (tagColor ?? Color.primary))
             .lineLimit(1)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
-                Capsule().fill(isSelected ? accent : Color(.tertiarySystemFill))
+                Capsule().fill(isSelected ? fill : (tagColor.map { $0.opacity(0.16) } ?? Color(.tertiarySystemFill)))
             )
     }
 

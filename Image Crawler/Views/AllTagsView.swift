@@ -44,6 +44,9 @@ struct AllTagsView: View {
         let count: Int
     }
 
+    @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var tagColors = TagColorStore.shared
+
     @State private var groups: [GlobalTagGroup] = []
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
@@ -244,7 +247,10 @@ struct AllTagsView: View {
         } message: { item in
             Text("“\(item.tag)” is removed from \(item.count) \(item.count == 1 ? "image" : "images") across every session.")
         }
-        .task { await load() }
+        .task {
+            await tagColors.loadIfNeeded()
+            await load()
+        }
     }
 
     private func shareTags() {
@@ -347,6 +353,9 @@ struct AllTagsView: View {
                 TagImagesView(tag: group.tag)
             } label: {
                 HStack(alignment: .firstTextBaseline) {
+                    Circle()
+                        .fill(tagColors.color(for: group.tag)?.color ?? accent)
+                        .frame(width: 10, height: 10)
                     Text(group.tag)
                         .font(.headline)
                         .lineLimit(1)

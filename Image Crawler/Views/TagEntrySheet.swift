@@ -91,6 +91,7 @@ struct TagEntrySheet: View {
     let onSave: () -> Void
 
     @ObservedObject private var knownTags = KnownTagsStore.shared
+    @ObservedObject private var tagColors = TagColorStore.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAccentColor) private var accent
     @FocusState private var isEditing: Bool
@@ -122,12 +123,7 @@ struct TagEntrySheet: View {
                                     Button {
                                         text = TagSuggestion.adding(tag, to: text)
                                     } label: {
-                                        Text(tag)
-                                            .font(.footnote.weight(.medium))
-                                            .foregroundStyle(accent)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 6)
-                                            .background(accent.opacity(0.12), in: Capsule())
+                                        suggestionLabel(tag)
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel("Add tag \(tag)")
@@ -158,9 +154,20 @@ struct TagEntrySheet: View {
         }
         .task {
             await knownTags.loadIfNeeded()
+            await tagColors.loadIfNeeded()
             try? await Task.sleep(nanoseconds: 350_000_000)
             isEditing = true
         }
+    }
+
+    private func suggestionLabel(_ tag: String) -> some View {
+        let color = tagColors.color(for: tag)?.color ?? accent
+        return Text(tag)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(color.opacity(0.14), in: Capsule())
     }
 
     private var parts: [String] {
