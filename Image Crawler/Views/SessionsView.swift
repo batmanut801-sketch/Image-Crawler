@@ -93,6 +93,9 @@ struct SessionsView: View {
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
     @State private var isExportingArchive = false
+    @State private var isMerging = false
+    @State private var confirmingBulkMerge = false
+    @State private var mergeError: String?
     @State private var showingArchiveImporter = false
     @State private var importRequest: ArchiveImportRequest?
     @State private var importPickError: String?
@@ -579,7 +582,7 @@ struct SessionsView: View {
         }
         .listStyle(.insetGrouped)
         .overlay {
-            if isExportingArchive {
+            if isExportingArchive || isMerging {
                 packingOverlay
             }
         }
@@ -898,6 +901,25 @@ struct SessionsView: View {
         } message: {
             Text(archiveError ?? "")
         }
+        .alert("Merge failed", isPresented: Binding(get: { mergeError != nil }, set: { if !$0 { mergeError = nil } })) {
+            Button("OK", role: .cancel) {
+                mergeError = nil
+            }
+        } message: {
+            Text(mergeError ?? "")
+        }
+        .confirmationDialog(
+            mergeTitle,
+            isPresented: $confirmingBulkMerge,
+            titleVisibility: .visible
+        ) {
+            Button("Merge") {
+                mergeSelectedSessions()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(mergeMessage)
+        }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 session?" : "Delete \(selection.count) sessions?",
             isPresented: $confirmingBulkDelete,
@@ -1065,6 +1087,15 @@ struct SessionsView: View {
                 .buttonStyle(.bordered)
                 .disabled(selection.isEmpty || isExportingArchive)
 
+                Button {
+                    confirmingBulkMerge = true
+                } label: {
+                    Label("Merge", systemImage: "arrow.triangle.merge")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.count < 2 || isMerging || isExportingArchive)
+
                 Button(role: .destructive) {
                     confirmingBulkDelete = true
                 } label: {
@@ -1087,7 +1118,7 @@ struct SessionsView: View {
             VStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.large)
-                Text("Packing archive…")
+                Text(isMerging ? "Merging sessions…" : "Packing archive…")
                     .font(.subheadline.weight(.medium))
             }
             .padding(24)
@@ -1357,6 +1388,126 @@ struct SessionsView: View {
         }
     }
 
+    private func mergeSelectedSessions() {
+        guard selection.count >= 2, !isMerging, !isExportingArchive else { return }
+        let chosen = sessions.filter { selection.contains($0.id) }
+        guard chosen.count >= 2 else { return }
+        isMerging = true
+        mergeError = nil
+        Task { @MainActor in
+            let merged: OpenSession
+            do {
+                merged = try await SessionStore.create(name: "Merged session", startURLs: [], settings: CrawlSettings())
+            } catch {
+                isMerging = false
+                mergeError = "Could not create the merged session."
+                return
+            }
+            let target = merged.database
+            var notes: [String] = []
+            for (index, summary) in chosen.enumerated() {
+                let sourceURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let source = try? SessionDatabase(fileURL: sourceURL) else { continue }
+
+                if index == 0 {
+                    for key in ["start_url", "start_urls", "settings"] {
+                        if let value = await source.meta(key), !value.isEmpty {
+                            await target.setMeta(key, value)
+                        }
+                    }
+                }
+
+                var hashByID: [Int64: String] = [:]
+                for hashed in await source.hashedImages() {
+                    hashByID[hashed.record.id] = hashed.hash
+                }
+                let records = await source.exportRecords()
+                let tagsByImage = await source.allImageTags()
+                for record in records {
+                    guard let data = await source.imageData(id: record.id), !data.isEmpty else { continue }
+                    let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+                    let hash = hashByID[record.id] ?? ImageDecoding.contentHash(of: data)
+                    let outcome = await target.insertImage(
+                        url: record.url,
+                        sourcePage: record.sourcePage,
+                        mime: record.mime,
+                        byteSize: data.count,
+                        width: record.width,
+                        height: record.height,
+                        hash: hash,
+                        skipDuplicates: false,
+                        data: data,
+                        thumb: thumb
+                    )
+                    if case .inserted(let newID) = outcome {
+                        let tags = tagsByImage[record.id] ?? []
+                        if !tags.isEmpty {
+                            await target.setTags(ids: [newID], tags: tags)
+                        }
+                        if record.favourite {
+                            await target.setFavourite(ids: [newID], value: true)
+                        }
+                    }
+                }
+
+                let deletedTags = await source.deletedImageTags()
+                let deletedRecords = await source.deletedExportRecords()
+                for record in deletedRecords {
+                    guard let data = await source.deletedImageData(id: record.id), !data.isEmpty else { continue }
+                    let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+                    await target.insertDeletedImage(
+                        url: record.url,
+                        sourcePage: record.sourcePage,
+                        mime: record.mime,
+                        byteSize: data.count,
+                        width: record.width,
+                        height: record.height,
+                        thumb: thumb,
+                        hash: ImageDecoding.contentHash(of: data),
+                        favourite: record.favourite,
+                        createdAt: Date().timeIntervalSince1970,
+                        deletedAt: record.deletedAt,
+                        data: data,
+                        tags: deletedTags[record.id] ?? []
+                    )
+                }
+
+                for page in await source.pages() {
+                    await target.recordPage(url: page.url, depth: page.depth, status: page.status, imagesFound: page.imageCount, title: page.title)
+                }
+
+                let note = ((await source.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !note.isEmpty {
+                    notes.append(note)
+                }
+                await source.close()
+            }
+            if !notes.isEmpty {
+                await target.setMeta("note", notes.joined(separator: "\n\n"))
+            }
+            await target.close()
+
+            for summary in chosen {
+                SessionStore.delete(id: summary.id)
+            }
+            sessions.removeAll { selection.contains($0.id) }
+            selection.removeAll()
+            isMerging = false
+            await reload()
+            if sessions.isEmpty {
+                isEditingList = false
+            }
+            let message = "Merged \(chosen.count) sessions into one"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
+            }
+        }
+    }
+
     private func toggleSelection(_ id: String) {
         if selection.contains(id) {
             selection.remove(id)
@@ -1368,6 +1519,19 @@ struct SessionsView: View {
     private func exitEditing() {
         isEditingList = false
         selection.removeAll()
+    }
+
+    private var mergeTitle: String {
+        "Merge \(selection.count) sessions?"
+    }
+
+    private var mergeMessage: String {
+        let chosen = sessions.filter { selection.contains($0.id) }
+        let images = chosen.reduce(0) { $0 + $1.imageCount }
+        let deleted = chosen.reduce(0) { $0 + $1.deletedCount }
+        let imageText = "\(images) \(images == 1 ? "image" : "images")"
+        let deletedText = deleted > 0 ? " and \(deleted) recently deleted" : ""
+        return "They become one new session holding \(imageText)\(deletedText), with their tags and notes. The \(selection.count) old sessions are removed after the merge."
     }
 
     private func deleteSelectedSessions() {
