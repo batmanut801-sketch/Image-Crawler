@@ -80,6 +80,9 @@ struct SessionCompareView: View {
     @State private var copiedNotice: String?
     @State private var sharedSlideshowItems: [SlideshowItem] = []
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var onlyFirst: [ImageRecord] = []
+    @State private var onlySecond: [ImageRecord] = []
+    @State private var bothImages: [ImageRecord] = []
 
     var body: some View {
         ZStack {
@@ -162,6 +165,11 @@ struct SessionCompareView: View {
                         } label: {
                             Label("Copy comparison", systemImage: "doc.on.doc")
                         }
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -233,6 +241,38 @@ struct SessionCompareView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func exportCSV() {
+        var lines: [[String]] = [["Section", "Session", "Width", "Height", "File size bytes", "URL"]]
+        for record in onlyFirst {
+            lines.append(csvRow(section: "Only in A", session: first.name, record: record))
+        }
+        for record in onlySecond {
+            lines.append(csvRow(section: "Only in B", session: second.name, record: record))
+        }
+        for record in bothImages {
+            lines.append(csvRow(section: "In both", session: first.name, record: record))
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-comparison.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
+    }
+
+    private func csvRow(section: String, session: String, record: ImageRecord) -> [String] {
+        [section, session, "\(record.width)", "\(record.height)", "\(record.byteSize)", record.url]
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func byteText(_ bytes: Int) -> String {
@@ -359,13 +399,36 @@ struct SessionCompareView: View {
         if let firstImages, let secondImages {
             let secondURLs = Set(secondImages.records.map { $0.url })
             let secondHashes = Set(secondImages.hashes.values)
-            sharedSlideshowItems = firstImages.records.filter { record in
-                if secondURLs.contains(record.url) { return true }
-                if let hash = firstImages.hashes[record.id], secondHashes.contains(hash) { return true }
-                return false
+            var matchedURLs = Set<String>()
+            var matchedHashes = Set<String>()
+            var shared: [ImageRecord] = []
+            var onlyA: [ImageRecord] = []
+            for record in firstImages.records {
+                let sameURL = secondURLs.contains(record.url)
+                let sameHash = firstImages.hashes[record.id].map { secondHashes.contains($0) } ?? false
+                if sameURL || sameHash {
+                    shared.append(record)
+                    matchedURLs.insert(record.url)
+                    if let hash = firstImages.hashes[record.id] {
+                        matchedHashes.insert(hash)
+                    }
+                } else {
+                    onlyA.append(record)
+                }
             }
-            .map { SlideshowItem(sessionID: first.id, imageID: $0.id) }
+            let onlyB = secondImages.records.filter { record in
+                if matchedURLs.contains(record.url) { return false }
+                if let hash = secondImages.hashes[record.id], matchedHashes.contains(hash) { return false }
+                return true
+            }
+            onlyFirst = onlyA
+            onlySecond = onlyB
+            bothImages = shared
+            sharedSlideshowItems = shared.map { SlideshowItem(sessionID: first.id, imageID: $0.id) }
         } else {
+            onlyFirst = []
+            onlySecond = []
+            bothImages = []
             sharedSlideshowItems = []
         }
         isLoading = false
