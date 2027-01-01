@@ -418,13 +418,13 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Export contact sheet", systemImage: "doc.richtext")
                         }
-                        .disabled(isExportingContactSheet || records.isEmpty)
+                        .disabled(isExportingContactSheet || displayedRecords.isEmpty)
                         Button {
                             startSlideshow()
                         } label: {
                             Label("Play slideshow", systemImage: "play.rectangle")
                         }
-                        .disabled(records.isEmpty)
+                        .disabled(displayedRecords.isEmpty)
                         Button {
                             saveSessionToAlbum()
                         } label: {
@@ -441,7 +441,7 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Export addresses", systemImage: "doc.plaintext")
                         }
-                        .disabled(records.isEmpty)
+                        .disabled(displayedRecords.isEmpty)
                         Button {
                             showingRecentlyDeleted = true
                         } label: {
@@ -2657,9 +2657,10 @@ struct SessionDetailView: View {
     }
 
     private func exportAddresses() {
-        guard let database, !records.isEmpty else { return }
+        let listed = displayedRecords
+        guard let database, !listed.isEmpty else { return }
         let name = currentName.isEmpty ? summary.name : currentName
-        let allRecords = records
+        let allRecords = listed
         archiveError = nil
         Task { @MainActor in
             let tags = await database.allImageTags()
@@ -2673,13 +2674,14 @@ struct SessionDetailView: View {
     }
 
     private func exportContactSheet(layout: ContactSheetLayout) {
-        guard !records.isEmpty, !isExportingContactSheet else { return }
+        let listed = displayedRecords
+        guard !listed.isEmpty, !isExportingContactSheet else { return }
         let name = currentName.isEmpty ? summary.name : currentName
         let section = ContactSheetSection(
             sessionID: summary.id,
             sessionName: name,
             sessionDate: summary.createdAt,
-            records: records
+            records: listed
         )
         isExportingContactSheet = true
         contactSheetError = nil
@@ -2696,8 +2698,9 @@ struct SessionDetailView: View {
     }
 
     private func startSlideshow() {
-        guard !records.isEmpty else { return }
-        let items = records.map { record in
+        let listed = displayedRecords
+        guard !listed.isEmpty else { return }
+        let items = listed.map { record in
             SlideshowItem(sessionID: summary.id, imageID: record.id)
         }
         let name = currentName.isEmpty ? summary.name : currentName

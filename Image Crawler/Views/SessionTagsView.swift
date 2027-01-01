@@ -127,6 +127,7 @@ struct SessionTagsView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .disabled(visibleTags.isEmpty)
                     .accessibilityLabel("Share tags")
                 }
             }
@@ -279,8 +280,9 @@ struct SessionTagsView: View {
     }
 
     private func shareTags() {
-        guard !tags.isEmpty else { return }
-        let lines = tags.map { item in
+        let listed = visibleTags
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { item in
             "\(item.tag) — \(item.count) \(item.count == 1 ? "image" : "images")"
         }
         let text = lines.joined(separator: "\n")

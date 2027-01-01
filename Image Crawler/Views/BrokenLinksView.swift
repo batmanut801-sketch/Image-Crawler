@@ -102,7 +102,7 @@ struct BrokenLinksView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
-                .disabled(failed.isEmpty || isLoading || isRemoving)
+                .disabled(filteredFailed.isEmpty || isLoading || isRemoving)
                 .accessibilityLabel("Share broken links")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -111,7 +111,7 @@ struct BrokenLinksView: View {
                 } label: {
                     Image(systemName: "doc.on.doc")
                 }
-                .disabled(failed.isEmpty || isLoading || isRemoving)
+                .disabled(filteredFailed.isEmpty || isLoading || isRemoving)
                 .accessibilityLabel("Copy summary")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -162,7 +162,7 @@ struct BrokenLinksView: View {
 
     private func brokenLinksText(commentPrefix: String) -> String {
         var lines: [String] = []
-        for link in failed {
+        for link in filteredFailed {
             var comments: [String] = []
             let record = link.record
             if record.width > 0 && record.height > 0 {
@@ -181,7 +181,7 @@ struct BrokenLinksView: View {
     }
 
     private func shareBrokenLinks() {
-        guard !failed.isEmpty else { return }
+        guard !filteredFailed.isEmpty else { return }
         let text = brokenLinksText(commentPrefix: "# ")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
         do {
@@ -193,7 +193,7 @@ struct BrokenLinksView: View {
     }
 
     private func copyBrokenLinks() {
-        guard !failed.isEmpty else { return }
+        guard !filteredFailed.isEmpty else { return }
         UIPasteboard.general.string = brokenLinksText(commentPrefix: "")
         showNotice("Broken links copied")
     }

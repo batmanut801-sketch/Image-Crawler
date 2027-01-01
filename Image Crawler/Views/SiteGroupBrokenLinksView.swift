@@ -93,7 +93,7 @@ struct SiteGroupBrokenLinksView: View {
                     } label: {
                         Image(systemName: "tablecells")
                     }
-                    .disabled(failed.isEmpty || isLoading)
+                    .disabled(filteredFailed.isEmpty || isLoading)
                     .accessibilityLabel("Export CSV")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -102,7 +102,7 @@ struct SiteGroupBrokenLinksView: View {
                     } label: {
                         Image(systemName: "doc.on.doc")
                     }
-                    .disabled(failed.isEmpty || isLoading)
+                    .disabled(filteredFailed.isEmpty || isLoading)
                     .accessibilityLabel("Copy summary")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -111,7 +111,7 @@ struct SiteGroupBrokenLinksView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .disabled(failed.isEmpty || isLoading)
+                    .disabled(filteredFailed.isEmpty || isLoading)
                     .accessibilityLabel("Share broken addresses")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -260,7 +260,7 @@ struct SiteGroupBrokenLinksView: View {
 
     private func summaryText() -> String {
         var lines: [String] = []
-        for item in failed {
+        for item in filteredFailed {
             if !item.reason.isEmpty {
                 lines.append(item.reason)
             }
@@ -271,7 +271,7 @@ struct SiteGroupBrokenLinksView: View {
     }
 
     private func copySummary() {
-        guard !failed.isEmpty else { return }
+        guard !filteredFailed.isEmpty else { return }
         UIPasteboard.general.string = summaryText()
         let message = "Broken addresses copied"
         copiedNotice = message
@@ -284,9 +284,9 @@ struct SiteGroupBrokenLinksView: View {
     }
 
     private func exportCSV() {
-        guard !failed.isEmpty else { return }
+        guard !filteredFailed.isEmpty else { return }
         var lines: [[String]] = [["Group", "Status", "Address"]]
-        for item in failed {
+        for item in filteredFailed {
             lines.append([groupName, item.reason, item.address])
         }
         let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
@@ -307,9 +307,9 @@ struct SiteGroupBrokenLinksView: View {
     }
 
     private func shareBrokenAddresses() {
-        guard !failed.isEmpty else { return }
+        guard !filteredFailed.isEmpty else { return }
         var lines: [String] = []
-        for item in failed {
+        for item in filteredFailed {
             let comment = [groupName, item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
             lines.append("# \(comment)")
             lines.append(item.address)

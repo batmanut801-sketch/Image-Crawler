@@ -201,6 +201,7 @@ struct FavouritesView: View {
                         } label: {
                             Image(systemName: "square.and.arrow.up")
                         }
+                        .disabled(displayedGroups.isEmpty)
                         .accessibilityLabel("Share favourites")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -209,7 +210,7 @@ struct FavouritesView: View {
                         } label: {
                             Image(systemName: "doc.zipper")
                         }
-                        .disabled(isExportingArchive)
+                        .disabled(displayedGroups.isEmpty || isExportingArchive)
                         .accessibilityLabel("Export archive")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -218,7 +219,7 @@ struct FavouritesView: View {
                         } label: {
                             Image(systemName: "doc.richtext")
                         }
-                        .disabled(isExportingContactSheet)
+                        .disabled(displayedGroups.isEmpty || isExportingContactSheet)
                         .accessibilityLabel("Export contact sheet")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -227,6 +228,7 @@ struct FavouritesView: View {
                         } label: {
                             Image(systemName: "play.rectangle")
                         }
+                        .disabled(displayedGroups.isEmpty)
                         .accessibilityLabel("Play slideshow")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -248,6 +250,7 @@ struct FavouritesView: View {
                             Button("Save to album") {
                                 saveToAlbum()
                             }
+                            .disabled(displayedGroups.isEmpty || isSavingToAlbum)
                         }
                     }
                 }
@@ -1386,9 +1389,10 @@ struct FavouritesView: View {
     // MARK: - Share as a link list
 
     private func shareFavourites() {
-        guard !groups.isEmpty else { return }
+        let listed = displayedGroups
+        guard !listed.isEmpty else { return }
         var blocks: [String] = []
-        for group in groups {
+        for group in listed {
             let urls = group.images.map { $0.url }.joined(separator: "\n")
             blocks.append("\(group.summary.name)\n\(urls)")
         }
@@ -1405,13 +1409,20 @@ struct FavouritesView: View {
     // MARK: - Export as a zip archive
 
     private func exportFavouritesArchive() {
-        guard !groups.isEmpty, !isExportingArchive else { return }
-        let sources = groups.map { FavouriteArchiveSource(sessionID: $0.summary.id, sessionName: $0.summary.name) }
+        let listed = displayedGroups
+        guard !listed.isEmpty, !isExportingArchive else { return }
+        let sources = listed.map { group in
+            SelectedFavouriteArchiveSource(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                imageIDs: group.images.map { $0.id }
+            )
+        }
         isExportingArchive = true
         archiveError = nil
         Task { @MainActor in
             do {
-                let archiveURL = try await SessionArchiveExporter.exportFavourites(sessions: sources)
+                let archiveURL = try await SessionArchiveExporter.exportSelectedFavourites(sessions: sources)
                 isExportingArchive = false
                 sharePayload = SharePayload(urls: [archiveURL])
             } catch {
@@ -1449,8 +1460,9 @@ struct FavouritesView: View {
     }
 
     private func exportContactSheet(layout: ContactSheetLayout) {
-        guard !groups.isEmpty, !isExportingContactSheet else { return }
-        let sections = groups.map { group in
+        let listed = displayedGroups
+        guard !listed.isEmpty, !isExportingContactSheet else { return }
+        let sections = listed.map { group in
             ContactSheetSection(
                 sessionID: group.summary.id,
                 sessionName: group.summary.name,
@@ -1503,8 +1515,8 @@ struct FavouritesView: View {
     // MARK: - Save to Photos album
 
     private func saveToAlbum() {
-        guard !groups.isEmpty, !isSavingToAlbum else { return }
-        let currentGroups = groups
+        let currentGroups = displayedGroups
+        guard !currentGroups.isEmpty, !isSavingToAlbum else { return }
         isSavingToAlbum = true
         Task { @MainActor in
             let status = await requestPhotoAccess()

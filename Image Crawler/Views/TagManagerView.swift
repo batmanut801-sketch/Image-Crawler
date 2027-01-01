@@ -141,6 +141,7 @@ struct TagManagerView: View {
                         } label: {
                             Label("Export CSV", systemImage: "tablecells")
                         }
+                        .disabled(filteredRows.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -647,7 +648,8 @@ struct TagManagerView: View {
     }
 
     private func exportCSV() {
-        let list = ordered(rows)
+        let list = filteredRows
+        guard !list.isEmpty else { return }
         var lines: [[String]] = [["Tag", "Images", "Sessions", "Storage bytes"]]
         for row in list {
             lines.append([row.tag, "\(row.imageCount)", "\(row.sessionCount)", "\(row.storageBytes)"])

@@ -176,6 +176,7 @@ struct BlockedHostsView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .disabled(filteredHosts.isEmpty)
                     .accessibilityLabel("Share blocked hosts")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -185,6 +186,7 @@ struct BlockedHostsView: View {
                         } label: {
                             Label("Copy list", systemImage: "doc.on.doc")
                         }
+                        .disabled(filteredHosts.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -240,7 +242,7 @@ struct BlockedHostsView: View {
     }
 
     private var blockedHostLines: [String] {
-        var lines = blockedHosts.map { host -> String in
+        var lines = filteredHosts.map { host -> String in
             guard let entry = usage[host], entry.images > 0 else { return "\(host)\tNo saved images yet" }
             return "\(host)\t\(usageText(for: host))"
         }
@@ -251,7 +253,7 @@ struct BlockedHostsView: View {
     }
 
     private func shareHosts() {
-        guard !blockedHosts.isEmpty else { return }
+        guard !filteredHosts.isEmpty else { return }
         let text = blockedHostLines.joined(separator: "\n")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("blocked-hosts.txt")
         do {
@@ -263,7 +265,7 @@ struct BlockedHostsView: View {
     }
 
     private func copyList() {
-        let hosts = blockedHosts
+        let hosts = filteredHosts
         guard !hosts.isEmpty else { return }
         UIPasteboard.general.string = blockedHostLines.joined(separator: "\n")
         let message = hosts.count == 1 ? "Copied 1 host" : "Copied \(hosts.count) hosts"

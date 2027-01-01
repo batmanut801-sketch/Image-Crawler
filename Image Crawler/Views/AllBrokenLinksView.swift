@@ -123,7 +123,7 @@ struct AllBrokenLinksView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
-                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .disabled(displayedGroups.isEmpty || isLoading || isRemoving)
                 .accessibilityLabel("Share broken links")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -132,7 +132,7 @@ struct AllBrokenLinksView: View {
                 } label: {
                     Image(systemName: "doc.on.doc")
                 }
-                .disabled(groups.isEmpty || isLoading || isRemoving)
+                .disabled(displayedGroups.isEmpty || isLoading || isRemoving)
                 .accessibilityLabel("Copy summary")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -204,7 +204,7 @@ struct AllBrokenLinksView: View {
     }
 
     private func shareBrokenLinks() {
-        guard !groups.isEmpty else { return }
+        guard !displayedGroups.isEmpty else { return }
         let text = brokenLinksText(commentPrefix: "# ")
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("broken-links.txt")
         do {
@@ -216,14 +216,14 @@ struct AllBrokenLinksView: View {
     }
 
     private func copyBrokenLinks() {
-        guard !groups.isEmpty else { return }
+        guard !displayedGroups.isEmpty else { return }
         UIPasteboard.general.string = brokenLinksText(commentPrefix: "")
         showNotice("Broken links copied")
     }
 
     private func brokenLinksText(commentPrefix: String) -> String {
         var lines: [String] = []
-        for group in groups {
+        for group in displayedGroups {
             let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
             for link in group.links {
                 var comments: [String] = []

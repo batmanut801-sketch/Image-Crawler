@@ -173,6 +173,7 @@ struct CrawlLaterView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
+                    .disabled(filteredAddresses.isEmpty)
                     .accessibilityLabel("Share addresses")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -221,9 +222,10 @@ struct CrawlLaterView: View {
     }
 
     private func shareAddresses() {
-        guard !store.addresses.isEmpty else { return }
+        let listed = filteredAddresses
+        guard !listed.isEmpty else { return }
         var grouped: [String: [String]] = [:]
-        for address in store.addresses {
+        for address in listed {
             grouped[host(of: address), default: []].append(address)
         }
         var lines: [String] = ["Image Crawler — crawl later", ""]

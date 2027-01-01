@@ -198,11 +198,13 @@ struct StorageBreakdownView: View {
                         } label: {
                             Label("Copy summary", systemImage: "doc.on.doc")
                         }
+                        .disabled(filteredRows.isEmpty)
                         Button {
                             exportCSV()
                         } label: {
                             Label("Export CSV", systemImage: "tablecells")
                         }
+                        .disabled(filteredRows.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -353,13 +355,15 @@ struct StorageBreakdownView: View {
     }
 
     private func copySummary() {
-        let listed = rows
+        let listed = filteredRows
         guard !listed.isEmpty else { return }
+        let listedBytes = listed.reduce(0) { $0 + $1.totalBytes }
+        let listedImages = listed.reduce(0) { $0 + $1.summary.imageCount }
         var lines: [String] = [
             "Image Crawler — storage breakdown",
             "",
-            "Total storage: \(byteText(totalBytes))",
-            "Images: \(totalImages)",
+            "Total storage: \(byteText(listedBytes))",
+            "Images: \(listedImages)",
             "Sessions: \(listed.count)",
             ""
         ]
@@ -373,7 +377,7 @@ struct StorageBreakdownView: View {
     }
 
     private func exportCSV() {
-        let listed = rows
+        let listed = filteredRows
         guard !listed.isEmpty else { return }
         var lines: [[String]] = [[
             "Session", "Images", "Image storage bytes", "Recently deleted", "Recently deleted bytes", "Total storage bytes"

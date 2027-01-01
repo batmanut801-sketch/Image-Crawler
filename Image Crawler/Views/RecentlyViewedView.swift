@@ -182,7 +182,7 @@ struct RecentlyViewedView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
-                .disabled(visibleEntries.isEmpty)
+                .disabled(filteredEntries.isEmpty)
                 .accessibilityLabel("Share recently viewed")
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -356,7 +356,7 @@ struct RecentlyViewedView: View {
     }
 
     private func shareRecentlyViewed() {
-        let shown = visibleEntries
+        let shown = filteredEntries
         guard !shown.isEmpty else { return }
         var lines: [String] = []
         for entry in shown {
