@@ -1254,6 +1254,20 @@ actor SessionDatabase {
         }
     }
 
+    /// Removes every recently deleted image that was deleted before the given
+    /// date for good, returning how many were removed.
+    @discardableResult
+    func clearDeletedImages(olderThan cutoff: Date) -> Int {
+        guard let handle else { return 0 }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "DELETE FROM deleted_images WHERE deleted_at < ?;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return 0 }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_double(statement, 1, cutoff.timeIntervalSince1970)
+        guard sqlite3_step(statement) == SQLITE_DONE else { return 0 }
+        return Int(sqlite3_changes(handle))
+    }
+
     /// The metadata of every deleted image, in id order, for building an export archive.
     func deletedExportRecords() -> [DeletedExportRecord] {
         guard let handle else { return [] }

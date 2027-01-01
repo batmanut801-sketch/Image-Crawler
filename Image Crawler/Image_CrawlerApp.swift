@@ -21,6 +21,9 @@ struct Image_CrawlerApp: App {
             .environmentObject(settingsStore)
             .environmentObject(lockStore)
             .environmentObject(appearanceStore)
+            .task {
+                await RecentlyDeletedCleaner.purgeExpired()
+            }
         }
     }
 }

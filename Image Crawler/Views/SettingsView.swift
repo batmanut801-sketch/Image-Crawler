@@ -9,6 +9,7 @@ struct SettingsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
     @EnvironmentObject private var lockStore: AppLockStore
     @EnvironmentObject private var appearanceStore: AppearanceStore
+    @ObservedObject private var retentionStore = RecentlyDeletedRetentionStore.shared
 
     var body: some View {
         Form {
@@ -221,6 +222,18 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("Shows how much space your sessions use, with each session's images and recently deleted items.")
+            }
+
+            Section {
+                Picker("Keep deleted images", selection: $retentionStore.days) {
+                    ForEach(RecentlyDeletedRetentionStore.optionDays, id: \.self) { days in
+                        Text(RecentlyDeletedRetentionStore.label(for: days)).tag(days)
+                    }
+                }
+            } header: {
+                Text("Recently deleted")
+            } footer: {
+                Text("Recently deleted images are kept for this long. Once that time has passed they are removed for good the next time the app opens. Never keeps them until you clear them yourself.")
             }
 
             Section("Request") {
