@@ -105,6 +105,7 @@ final class CrawlRun: ObservableObject {
             if let error = summary.lastError {
                 lastError = error
             }
+            CrawlFinishNotifier.notifyIfFinishedInBackground(sessionName: sessionName, imagesSaved: summary.imagesSaved)
             if summary.cancelled {
                 if summary.stoppedByTimeLimit {
                     phase = .timedOut

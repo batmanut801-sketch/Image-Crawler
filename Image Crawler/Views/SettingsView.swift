@@ -10,6 +10,7 @@ struct SettingsView: View {
     @EnvironmentObject private var lockStore: AppLockStore
     @EnvironmentObject private var appearanceStore: AppearanceStore
     @ObservedObject private var retentionStore = RecentlyDeletedRetentionStore.shared
+    @ObservedObject private var notificationStore = CrawlNotificationStore.shared
 
     var body: some View {
         Form {
@@ -247,6 +248,14 @@ struct SettingsView: View {
                 Text("Recently deleted")
             } footer: {
                 Text("Recently deleted images are kept for this long. Once that time has passed they are removed for good the next time the app opens. Never keeps them until you clear them yourself.")
+            }
+
+            Section {
+                Toggle("Notify when finished", isOn: $notificationStore.notifyOnFinish)
+            } header: {
+                Text("Notifications")
+            } footer: {
+                Text("Posts a notification naming the session and how many images it saved when a crawl finishes while the app is in the background. No notification is posted while the app is open. The first time you turn it on, iOS asks for notification permission.")
             }
 
             Section("Request") {
