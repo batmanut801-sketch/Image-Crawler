@@ -44,6 +44,32 @@ struct CrawlHistoryView: View {
         }
     }
 
+    private struct HistoryDayGroup: Identifiable {
+        let day: Date
+        let entries: [CrawlHistoryEntry]
+
+        var id: Double { day.timeIntervalSince1970 }
+    }
+
+    private var dayGroups: [HistoryDayGroup] {
+        let calendar = Calendar.current
+        var grouped: [Date: [CrawlHistoryEntry]] = [:]
+        for entry in filteredEntries {
+            let day = calendar.startOfDay(for: Date(timeIntervalSince1970: entry.date))
+            grouped[day, default: []].append(entry)
+        }
+        return grouped.keys.sorted(by: >).map { day in
+            HistoryDayGroup(day: day, entries: grouped[day] ?? [])
+        }
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(date: .complete, time: .omitted)
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -64,11 +90,20 @@ struct CrawlHistoryView: View {
                         }
                     } else {
                         List {
-                            ForEach(filteredEntries) { entry in
-                                row(entry)
-                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                    .listRowBackground(Color.clear)
-                                    .listRowSeparator(.hidden)
+                            ForEach(dayGroups) { group in
+                                Section {
+                                    ForEach(group.entries) { entry in
+                                        row(entry)
+                                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                            .listRowBackground(Color.clear)
+                                            .listRowSeparator(.hidden)
+                                    }
+                                } header: {
+                                    Text(dayTitle(group.day))
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .textCase(nil)
+                                }
                             }
                         }
                         .listStyle(.insetGrouped)
