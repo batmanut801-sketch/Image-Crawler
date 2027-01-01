@@ -233,6 +233,13 @@ struct SiteGroupsBrokenLinksView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
+                .contextMenu {
+                    Button {
+                        copyAddress(item.address)
+                    } label: {
+                        Label("Copy address", systemImage: "doc.on.doc")
+                    }
+                }
             }
         }
         .padding(14)
@@ -253,6 +260,12 @@ struct SiteGroupsBrokenLinksView: View {
             }
         }
         showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
+    }
+
+    private func copyAddress(_ address: String) {
+        guard !address.isEmpty else { return }
+        UIPasteboard.general.string = address
+        showNotice("Address copied")
     }
 
     private func showNotice(_ message: String) {
