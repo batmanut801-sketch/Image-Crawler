@@ -98,6 +98,15 @@ struct SiteGroupCompareView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    shareComparison()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(firstGroup == nil || secondGroup == nil)
+                .accessibilityLabel("Share comparison")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     exportCSV()
                 } label: {
                     Image(systemName: "tablecells")
@@ -168,6 +177,17 @@ struct SiteGroupCompareView: View {
             if copiedNotice == message {
                 copiedNotice = nil
             }
+        }
+    }
+
+    private func shareComparison() {
+        guard let text = comparisonText() else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("site-group-comparison.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
