@@ -25,9 +25,26 @@ struct AutoTagRulePreviewView: View {
     @State private var groups: [SessionMatch] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredGroups: [SessionMatch] {
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group -> SessionMatch? in
+            if group.summary.name.lowercased().contains(query) {
+                return group
+            }
+            let hits = group.images.filter { $0.url.lowercased().contains(query) }
+            guard !hits.isEmpty else { return nil }
+            return SessionMatch(summary: group.summary, images: hits)
+        }
+    }
 
     private var totalCount: Int {
-        groups.reduce(0) { $0 + $1.images.count }
+        filteredGroups.reduce(0) { $0 + $1.images.count }
     }
 
     var body: some View {
@@ -44,20 +61,29 @@ struct AutoTagRulePreviewView: View {
                 emptyState
             } else {
                 VStack(spacing: 0) {
-                    headerCard
+                    searchField
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
-                    List {
-                        ForEach(groups) { group in
-                            sessionCard(group)
-                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
+                    headerCard
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                    if filteredGroups.isEmpty {
+                        noMatchCard
+                            .padding(.horizontal, 16)
+                        Spacer(minLength: 0)
+                    } else {
+                        List {
+                            ForEach(filteredGroups) { group in
+                                sessionCard(group)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
                         }
+                        .listStyle(.insetGrouped)
+                        .scrollContentBackground(.hidden)
                     }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
                 }
             }
         }
@@ -70,6 +96,51 @@ struct AutoTagRulePreviewView: View {
             await tagColors.loadIfNeeded()
             await load()
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search images or sessions", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("No image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
     }
 
     private var emptyState: some View {
