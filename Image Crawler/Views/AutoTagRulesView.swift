@@ -18,6 +18,7 @@ struct AutoTagRulesView: View {
     @State private var toast: String?
     @State private var previewCount: Int?
     @State private var isChecking = false
+    @State private var sharePayload: SharePayload?
 
     var body: some View {
         ZStack {
@@ -96,11 +97,24 @@ struct AutoTagRulesView: View {
         .navigationTitle("Tag rules")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !store.rules.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareRules()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share rules")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Add rule") {
                     showingEditor = true
                 }
             }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .sheet(isPresented: $showingEditor) {
             AutoTagRuleEditorSheet { rule in
@@ -187,6 +201,25 @@ struct AutoTagRulesView: View {
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } })
+    }
+
+    private func shareRules() {
+        let listed = store.rules
+        guard !listed.isEmpty else { return }
+        let blocks = listed.map { rule -> String in
+            var lines: [String] = [AutoTagMatcher.summary(for: rule)]
+            lines.append(rule.isEnabled ? "On" : "Off")
+            lines.append("Labels: " + rule.tags.joined(separator: ", "))
+            return lines.joined(separator: "\n")
+        }
+        let text = blocks.joined(separator: "\n\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tag-rules.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            showToast("Could not write the file.")
+        }
     }
 
     private func duplicateRule(_ rule: AutoTagRule) {
