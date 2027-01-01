@@ -193,6 +193,16 @@ struct SettingsView: View {
                 Text("Hosts in the Skip image hosts setting. Future crawls ignore images from them.")
             }
 
+            Section {
+                NavigationLink {
+                    BackupView()
+                } label: {
+                    Label("Backup", systemImage: "externaldrive")
+                }
+            } footer: {
+                Text("Back up every session into one archive, or restore a backup archive as new sessions.")
+            }
+
             Section("Request") {
                 TextField("User-Agent", text: $settingsStore.settings.userAgent)
                     .textInputAutocapitalization(.never)

@@ -57,6 +57,16 @@ enum ArchiveExportError: Error, LocalizedError {
     }
 }
 
+struct SessionBackupExport: Sendable {
+    let url: URL
+    let sessionCount: Int
+    let imageCount: Int
+    let deletedCount: Int
+    let skippedCount: Int
+}
+
+typealias BackupProgressHandler = @MainActor @Sendable (_ fraction: Double, _ message: String) -> Void
+
 enum SessionArchiveExporter {
     static func export(sessionName: String, database: SessionDatabase, imageIDs: [Int64]? = nil, archivePrefix: String = "crawl") async throws -> URL {
         let allRecords = await database.exportRecords()
@@ -515,6 +525,186 @@ enum SessionArchiveExporter {
             try zipItem(at: folderToZip, to: destinationURL)
         }.value
         return destinationURL
+    }
+
+    /// Packs every session into one backup archive with its images, tags, note
+    /// and starred / recently deleted state, reporting progress as it goes.
+    static func exportBackup(sessions: [FavouriteArchiveSource], onProgress: @escaping BackupProgressHandler) async throws -> SessionBackupExport {
+        await onProgress(0.02, "Preparing backup…")
+        let fileManager = FileManager.default
+        let workDir = fileManager.temporaryDirectory.appendingPathComponent("backup-\(UUID().uuidString)", isDirectory: true)
+        let stagingDir = workDir.appendingPathComponent("backup", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        } catch {
+            throw ArchiveExportError.failed("Could not prepare the backup folder.")
+        }
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        struct Plan {
+            let source: FavouriteArchiveSource
+            let folderName: String
+            let records: [ImageExportRecord]
+            let deleted: [DeletedExportRecord]
+        }
+
+        var usedFolders = Set<String>()
+        var plans: [Plan] = []
+        var totalWork = 0
+        for source in sessions {
+            let databaseURL = SessionStore.directory(for: source.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let records = await database.exportRecords()
+            let deleted = await database.deletedExportRecords()
+            await database.close()
+            guard !records.isEmpty || !deleted.isEmpty else { continue }
+            let cleaned = sanitizedName(source.sessionName)
+            let baseFolder = cleaned.isEmpty ? "session" : cleaned
+            var folderName = baseFolder
+            var suffix = 2
+            while usedFolders.contains(folderName) {
+                folderName = "\(baseFolder)-\(suffix)"
+                suffix += 1
+            }
+            usedFolders.insert(folderName)
+            totalWork += records.count + deleted.count
+            plans.append(Plan(source: source, folderName: folderName, records: records, deleted: deleted))
+        }
+        guard !plans.isEmpty, totalWork > 0 else {
+            throw ArchiveExportError.failed("There are no sessions to back up yet.")
+        }
+
+        var sessionSections: [String] = []
+        var processed = 0
+        var imageCount = 0
+        var deletedCount = 0
+        var skippedCount = 0
+        var exportedSessions = 0
+
+        for plan in plans {
+            let databaseURL = SessionStore.directory(for: plan.source.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let tagsByImage = await database.allImageTags()
+            let deletedTags = await database.deletedImageTags()
+            let note = ((await database.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = plan.source.sessionName.isEmpty ? "Untitled" : plan.source.sessionName
+            let sessionDir = stagingDir.appendingPathComponent(plan.folderName, isDirectory: true)
+            do {
+                try fileManager.createDirectory(at: sessionDir, withIntermediateDirectories: true)
+            } catch {
+                await database.close()
+                continue
+            }
+
+            var blocks: [String] = []
+            for record in plan.records {
+                processed += 1
+                await onProgress(0.05 + 0.85 * Double(processed) / Double(totalWork), "Backing up \(title) — image \(processed) of \(totalWork)")
+                guard let data = await database.imageData(id: record.id), !data.isEmpty else {
+                    skippedCount += 1
+                    continue
+                }
+                let fileName = "\(record.id).\(fileExtension(forMime: record.mime))"
+                let fileURL = sessionDir.appendingPathComponent(fileName)
+                do {
+                    try data.write(to: fileURL)
+                } catch {
+                    skippedCount += 1
+                    continue
+                }
+                imageCount += 1
+                let imageTags = tagsByImage[record.id] ?? []
+                var lines: [String] = []
+                lines.append("#\(record.id)  \(plan.folderName)/\(fileName)")
+                lines.append("  Address: \(record.url)")
+                lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+                lines.append("  Dimensions: \(record.width) × \(record.height)")
+                lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+                lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                if record.favourite {
+                    lines.append("  Starred: yes")
+                }
+                blocks.append(lines.joined(separator: "\n"))
+            }
+
+            for record in plan.deleted {
+                processed += 1
+                await onProgress(0.05 + 0.85 * Double(processed) / Double(totalWork), "Backing up \(title) — image \(processed) of \(totalWork)")
+                guard let data = await database.deletedImageData(id: record.id), !data.isEmpty else {
+                    skippedCount += 1
+                    continue
+                }
+                let fileName = "deleted-\(record.id).\(fileExtension(forMime: record.mime))"
+                let fileURL = sessionDir.appendingPathComponent(fileName)
+                do {
+                    try data.write(to: fileURL)
+                } catch {
+                    skippedCount += 1
+                    continue
+                }
+                deletedCount += 1
+                let imageTags = deletedTags[record.id] ?? []
+                var lines: [String] = []
+                lines.append("#\(record.id)  \(plan.folderName)/\(fileName)")
+                lines.append("  Address: \(record.url)")
+                lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+                lines.append("  Dimensions: \(record.width) × \(record.height)")
+                lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+                lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                if record.favourite {
+                    lines.append("  Starred: yes")
+                }
+                lines.append("  Deleted: \(formattedDate(Date(timeIntervalSince1970: record.deletedAt)))")
+                blocks.append(lines.joined(separator: "\n"))
+            }
+            await database.close()
+
+            guard !blocks.isEmpty else {
+                try? fileManager.removeItem(at: sessionDir)
+                continue
+            }
+            exportedSessions += 1
+            var sectionLines = ["Session: \(title)  (folder: \(plan.folderName)/)"]
+            if !note.isEmpty {
+                sectionLines.append("Note: \(escapedNote(note))")
+            }
+            sectionLines.append("")
+            sectionLines.append(blocks.joined(separator: "\n\n"))
+            sessionSections.append(sectionLines.joined(separator: "\n"))
+        }
+        guard exportedSessions > 0 else {
+            throw ArchiveExportError.failed("None of your sessions could be backed up.")
+        }
+
+        var manifest: [String] = [
+            "Image Crawler sessions export",
+            "Exported: \(formattedDate(Date()))",
+            "Sessions: \(exportedSessions)",
+            "Images: \(imageCount)",
+            ""
+        ]
+        manifest.append(sessionSections.joined(separator: "\n\n"))
+        let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
+        do {
+            try manifest.joined(separator: "\n").appending("\n").write(to: manifestURL, atomically: true, encoding: .utf8)
+        } catch {
+            throw ArchiveExportError.failed("Could not write the backup manifest.")
+        }
+
+        await onProgress(0.93, "Packing the backup…")
+        let destinationURL = fileManager.temporaryDirectory.appendingPathComponent("image-crawler-backup.zip")
+        let folderToZip = stagingDir
+        try await Task.detached(priority: .userInitiated) {
+            try zipItem(at: folderToZip, to: destinationURL)
+        }.value
+        await onProgress(1, "Backup ready")
+        return SessionBackupExport(
+            url: destinationURL,
+            sessionCount: exportedSessions,
+            imageCount: imageCount,
+            deletedCount: deletedCount,
+            skippedCount: skippedCount
+        )
     }
 
     /// Packs every image of the given sessions into one archive, a folder per
