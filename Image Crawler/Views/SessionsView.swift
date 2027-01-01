@@ -266,6 +266,223 @@ struct SessionsView: View {
         }
     }
 
+    @ToolbarContentBuilder
+    private var leadingToolbar: some ToolbarContent {
+        if initialDay == nil && initialMonth == nil && initialYear == nil {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalSearchView()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel("Search")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    FavouritesView()
+                } label: {
+                    Image(systemName: "star")
+                }
+                .accessibilityLabel("Favourites")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllSessionsOverviewView()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                }
+                .accessibilityLabel("All sessions overview")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalRecentlyDeletedView()
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Recently deleted")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    DuplicateImagesView()
+                } label: {
+                    Image(systemName: "square.on.square")
+                }
+                .accessibilityLabel("Duplicate images")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllTagsView()
+                } label: {
+                    Image(systemName: "tag")
+                }
+                .accessibilityLabel("All tags")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    SessionNotesView()
+                } label: {
+                    Image(systemName: "note.text")
+                }
+                .accessibilityLabel("Session notes")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    CrawlLaterView()
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Crawl later")
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var trailingToolbar: some ToolbarContent {
+        if !sessions.isEmpty {
+            if isEditingList {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        exitEditing()
+                    }
+                }
+            } else {
+                filterToolbar
+                sortToolbar
+                if !filteredSessions.isEmpty {
+                    shareToolbarItems
+                }
+                newCrawlToolbarItem
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var filterToolbar: some ToolbarContent {
+        if hasActiveFilters {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    clearFilters()
+                } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .accessibilityLabel("Clear filters")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Edit") {
+                isEditingList = true
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                notedOnly.toggle()
+            } label: {
+                Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            }
+            .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                starredOnly.toggle()
+            } label: {
+                Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
+            }
+            .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                deletedOnly.toggle()
+            } label: {
+                Image(systemName: deletedOnly ? "trash.circle.fill" : "trash.circle")
+            }
+            .accessibilityLabel(deletedOnly ? "Show all sessions" : "Show only sessions with deleted images")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                pagesOnly.toggle()
+            } label: {
+                Image(systemName: pagesOnly ? "doc.circle.fill" : "doc.circle")
+            }
+            .accessibilityLabel(pagesOnly ? "Show all sessions" : "Show only sessions with pages")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Crawl length", selection: $crawlLength) {
+                    ForEach(CrawlLength.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
+            }
+            .accessibilityLabel("Filter by crawl length")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Image count", selection: $imageCountFilter) {
+                    ForEach(ImageCountFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: imageCountFilter == .any ? "photo.stack" : "photo.stack.fill")
+            }
+            .accessibilityLabel("Filter by image count")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var sortToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Sort", selection: $sort) {
+                    ForEach(SessionSort.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .accessibilityLabel("Sort crawls")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var shareToolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                shareCrawlList()
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+            }
+            .accessibilityLabel("Share crawls list")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button {
+                    copyCrawlList()
+                } label: {
+                    Label("Copy list", systemImage: "doc.on.doc")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("More actions")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var newCrawlToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                showingNewCrawl = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("New crawl")
+        }
+    }
+
     private var noMatchIcon: String {
         if !query.isEmpty { return "magnifyingglass" }
         if pagesOnly && !notedOnly && !starredOnly && !deletedOnly { return "doc.text" }
@@ -566,195 +783,8 @@ struct SessionsView: View {
         .navigationTitle("Crawls")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
-            if initialDay == nil && initialMonth == nil && initialYear == nil {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        GlobalSearchView()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel("Search")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        FavouritesView()
-                    } label: {
-                        Image(systemName: "star")
-                    }
-                    .accessibilityLabel("Favourites")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        AllSessionsOverviewView()
-                    } label: {
-                        Image(systemName: "chart.bar.xaxis")
-                    }
-                    .accessibilityLabel("All sessions overview")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        GlobalRecentlyDeletedView()
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .accessibilityLabel("Recently deleted")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        DuplicateImagesView()
-                    } label: {
-                        Image(systemName: "square.on.square")
-                    }
-                    .accessibilityLabel("Duplicate images")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        AllTagsView()
-                    } label: {
-                        Image(systemName: "tag")
-                    }
-                    .accessibilityLabel("All tags")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        SessionNotesView()
-                    } label: {
-                        Image(systemName: "note.text")
-                    }
-                    .accessibilityLabel("Session notes")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        CrawlLaterView()
-                    } label: {
-                        Image(systemName: "bookmark")
-                    }
-                    .accessibilityLabel("Crawl later")
-                }
-            }
-            if !sessions.isEmpty {
-                if isEditingList {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") {
-                            exitEditing()
-                        }
-                    }
-                } else {
-                    if hasActiveFilters {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                clearFilters()
-                            } label: {
-                                Image(systemName: "xmark.circle")
-                            }
-                            .accessibilityLabel("Clear filters")
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Edit") {
-                            isEditingList = true
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            notedOnly.toggle()
-                        } label: {
-                            Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        }
-                        .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            starredOnly.toggle()
-                        } label: {
-                            Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
-                        }
-                        .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            deletedOnly.toggle()
-                        } label: {
-                            Image(systemName: deletedOnly ? "trash.circle.fill" : "trash.circle")
-                        }
-                        .accessibilityLabel(deletedOnly ? "Show all sessions" : "Show only sessions with deleted images")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            pagesOnly.toggle()
-                        } label: {
-                            Image(systemName: pagesOnly ? "doc.circle.fill" : "doc.circle")
-                        }
-                        .accessibilityLabel(pagesOnly ? "Show all sessions" : "Show only sessions with pages")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Crawl length", selection: $crawlLength) {
-                                ForEach(CrawlLength.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
-                        }
-                        .accessibilityLabel("Filter by crawl length")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Image count", selection: $imageCountFilter) {
-                                ForEach(ImageCountFilter.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: imageCountFilter == .any ? "photo.stack" : "photo.stack.fill")
-                        }
-                        .accessibilityLabel("Filter by image count")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Sort", selection: $sort) {
-                                ForEach(SessionSort.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "arrow.up.arrow.down")
-                        }
-                        .accessibilityLabel("Sort crawls")
-                    }
-                    if !filteredSessions.isEmpty {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                shareCrawlList()
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .accessibilityLabel("Share crawls list")
-                        }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Menu {
-                                Button {
-                                    copyCrawlList()
-                                } label: {
-                                    Label("Copy list", systemImage: "doc.on.doc")
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                            }
-                            .accessibilityLabel("More actions")
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showingNewCrawl = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New crawl")
-                    }
-                }
-            }
+            leadingToolbar
+            trailingToolbar
         }
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)
