@@ -18,6 +18,7 @@ struct StorageBreakdownView: View {
     @State private var isPreparingTrim = false
     @State private var isTrimming = false
     @State private var showingLargest = false
+    @State private var showingDuplicates = false
     @State private var notice: String?
 
     private struct Row: Identifiable {
@@ -98,6 +99,11 @@ struct StorageBreakdownView: View {
                             Label("Largest images", systemImage: "photo")
                         }
                         Button {
+                            showingDuplicates = true
+                        } label: {
+                            Label("Duplicates", systemImage: "square.on.square")
+                        }
+                        Button {
                             prepareTrim()
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
@@ -117,6 +123,9 @@ struct StorageBreakdownView: View {
         }
         .navigationDestination(isPresented: $showingLargest) {
             LargestImagesView()
+        }
+        .navigationDestination(isPresented: $showingDuplicates) {
+            DuplicateImagesView()
         }
         .task { await load() }
     }

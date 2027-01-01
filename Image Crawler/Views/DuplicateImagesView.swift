@@ -42,6 +42,7 @@ enum DuplicateSort: String, CaseIterable, Identifiable {
 }
 
 struct DuplicateImagesView: View {
+    @Environment(\.appAccentColor) private var accent
     @State private var groups: [DuplicateGroup] = []
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
@@ -74,8 +75,6 @@ struct DuplicateImagesView: View {
             }
         )
     }
-
-    private let tileColumns = [GridItem(.adaptive(minimum: 96), spacing: 10, alignment: .top)]
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -182,6 +181,7 @@ struct DuplicateImagesView: View {
                     } else {
                         ScrollView {
                             LazyVStack(spacing: 12) {
+                                headerCard
                                 ForEach(filteredGroups) { group in
                                     groupCard(group)
                                 }
@@ -314,6 +314,33 @@ struct DuplicateImagesView: View {
         .accessibilityLabel("Filter by session")
     }
 
+    private var totalDuplicatedBytes: Int {
+        groups.reduce(0) { $0 + $1.duplicatedByteSize }
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Duplicated storage")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(byteText(totalDuplicatedBytes))
+                .font(.system(size: 34, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text("\(groups.count) duplicate \(groups.count == 1 ? "group" : "groups")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
     private func duplicatedBytesText(_ bytes: Int) -> String {
         if bytes <= 0 { return "No duplicated storage" }
         let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
@@ -347,41 +374,45 @@ struct DuplicateImagesView: View {
 
     private func groupCard(_ group: DuplicateGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(group.copies.count == 1 ? "1 copy" : "\(group.copies.count) copies")
-                    .font(.headline)
-                    .monospacedDigit()
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 2) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("\(group.width) × \(group.height) px")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.medium))
                         .monospacedDigit()
                     Text(duplicatedBytesText(group.duplicatedByteSize))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
+                Spacer(minLength: 8)
+                Text("\(group.copies.count)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accent.opacity(0.15), in: Capsule())
             }
-            LazyVGrid(columns: tileColumns, alignment: .leading, spacing: 10) {
-                ForEach(group.copies) { copy in
+            ForEach(Array(group.copies.enumerated()), id: \.element.id) { index, copy in
+                if index > 0 {
+                    Divider()
+                }
+                Button {
+                    open(copy, in: group)
+                } label: {
+                    copyRow(copy)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
                     Button {
-                        open(copy, in: group)
+                        openSession(copy)
                     } label: {
-                        tile(copy)
+                        Label("Open session", systemImage: "folder")
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button {
-                            openSession(copy)
-                        } label: {
-                            Label("Open session", systemImage: "folder")
-                        }
-                        Button(role: .destructive) {
-                            deleteTarget = copy
-                        } label: {
-                            Label("Delete from \(copy.sessionName)", systemImage: "trash")
-                        }
+                    Button(role: .destructive) {
+                        deleteTarget = copy
+                    } label: {
+                        Label("Delete from \(copy.sessionName)", systemImage: "trash")
                     }
                 }
             }
@@ -414,10 +445,10 @@ struct DuplicateImagesView: View {
         )
     }
 
-    private func tile(_ copy: DuplicateCopy) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func copyRow(_ copy: DuplicateCopy) -> some View {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color(.tertiarySystemFill))
                 if let image = UIImage(data: copy.record.thumbData) {
                     Image(uiImage: image)
@@ -428,19 +459,24 @@ struct DuplicateImagesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 96, height: 96)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Text(copy.sessionName)
-                .font(.caption2.weight(.medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text("\(copy.record.width) × \(copy.record.height) · \(ByteCountFormatter.string(fromByteCount: Int64(copy.record.byteSize), countStyle: .file))")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(copy.record.width) × \(copy.record.height)")
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                Text(byteText(copy.record.byteSize))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Text(copy.sessionName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
         }
-        .frame(width: 96, alignment: .leading)
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
     }
 
