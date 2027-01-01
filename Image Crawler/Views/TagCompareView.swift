@@ -170,6 +170,18 @@ struct TagCompareView: View {
                     }
                     .accessibilityLabel("Share comparison")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            exportCSV()
+                        } label: {
+                            Label("Export CSV", systemImage: "tablecells")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
         }
         .overlay(alignment: .bottom) {
@@ -428,6 +440,39 @@ struct TagCompareView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        var rows: [[String]] = [["Section", "Tag", "Width", "Height", "File size bytes", "URL"]]
+        for record in onlyFirst {
+            rows.append(csvRow(section: "Only in A", tag: firstTag, record: record))
+        }
+        for record in onlySecond {
+            rows.append(csvRow(section: "Only in B", tag: secondTag, record: record))
+        }
+        let bothTag = "\(firstTag) + \(secondTag)"
+        for record in both {
+            rows.append(csvRow(section: "In both", tag: bothTag, record: record))
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tag-comparison.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvRow(section: String, tag: String, record: ImageRecord) -> [String] {
+        [section, tag, "\(record.width)", "\(record.height)", "\(record.byteSize)", record.url]
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func startSlideshow() {
