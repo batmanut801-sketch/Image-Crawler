@@ -289,8 +289,16 @@ struct SiteGroupsView: View {
         } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(group.name)
-                        .font(.headline)
+                    HStack(spacing: 6) {
+                        if store.isPinned(group.id) {
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Pinned")
+                        }
+                        Text(group.name)
+                            .font(.headline)
+                    }
                     Text("\(group.sites.count) \(group.sites.count == 1 ? "site" : "sites")\(group.isBuiltIn ? "" : " · Custom")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -315,6 +323,14 @@ struct SiteGroupsView: View {
                     editor = GroupEditorRequest(id: group.id, group: group)
                 } label: {
                     Label("Edit group", systemImage: "pencil")
+                }
+                Button {
+                    store.setPinned(group.id, pinned: !store.isPinned(group.id))
+                } label: {
+                    Label(
+                        store.isPinned(group.id) ? "Unpin group" : "Pin group",
+                        systemImage: store.isPinned(group.id) ? "pin.slash" : "pin"
+                    )
                 }
                 Button(role: .destructive) {
                     deleteTarget = group

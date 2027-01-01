@@ -21,8 +21,10 @@ final class SiteGroupStore: ObservableObject {
     static let shared = SiteGroupStore()
 
     @Published private(set) var customGroups: [SiteGroup] = []
+    @Published private(set) var pinnedIDs: Set<String> = []
 
     private static let storageKey = "imagecrawler.siteGroups.v1"
+    private static let pinnedKey = "imagecrawler.siteGroups.pinned.v1"
 
     nonisolated static let builtInGroups: [SiteGroup] = [
         SiteGroup(
@@ -166,7 +168,9 @@ final class SiteGroupStore: ObservableObject {
     ]
 
     var groups: [SiteGroup] {
-        SiteGroupStore.builtInGroups + customGroups
+        let pinned = customGroups.filter { pinnedIDs.contains($0.id) }
+        let rest = customGroups.filter { !pinnedIDs.contains($0.id) }
+        return SiteGroupStore.builtInGroups + pinned + rest
     }
 
     private init() {
@@ -174,6 +178,24 @@ final class SiteGroupStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([SiteGroup].self, from: data) {
             customGroups = decoded.filter { !$0.isBuiltIn }
         }
+        let customIDs = Set(customGroups.map { $0.id })
+        let savedPinned = UserDefaults.standard.stringArray(forKey: SiteGroupStore.pinnedKey) ?? []
+        pinnedIDs = Set(savedPinned.filter { customIDs.contains($0) })
+    }
+
+    func isPinned(_ id: String) -> Bool {
+        pinnedIDs.contains(id)
+    }
+
+    /// Pins or unpins a custom group, so pinned groups sit above the rest.
+    func setPinned(_ id: String, pinned: Bool) {
+        guard customGroups.contains(where: { $0.id == id }) else { return }
+        if pinned {
+            guard pinnedIDs.insert(id).inserted else { return }
+        } else {
+            guard pinnedIDs.remove(id) != nil else { return }
+        }
+        UserDefaults.standard.set(Array(pinnedIDs).sorted(), forKey: SiteGroupStore.pinnedKey)
     }
 
     @discardableResult
@@ -195,6 +217,9 @@ final class SiteGroupStore: ObservableObject {
     func deleteGroup(id: String) {
         guard customGroups.contains(where: { $0.id == id }) else { return }
         customGroups.removeAll { $0.id == id }
+        if pinnedIDs.remove(id) != nil {
+            UserDefaults.standard.set(Array(pinnedIDs).sorted(), forKey: SiteGroupStore.pinnedKey)
+        }
         save()
     }
 
