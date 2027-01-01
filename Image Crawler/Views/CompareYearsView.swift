@@ -83,6 +83,7 @@ struct CompareYearsView: View {
     @Environment(\.appAccentColor) private var accent
 
     @State private var shareFile: SharePayload?
+    @State private var copiedNotice: String?
 
     var body: some View {
         ZStack {
@@ -107,6 +108,30 @@ struct CompareYearsView: View {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .accessibilityLabel("Share comparison")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        copyComparison()
+                    } label: {
+                        Label("Copy comparison", systemImage: "doc.on.doc")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More actions")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .sheet(item: $shareFile) { payload in
@@ -133,6 +158,18 @@ struct CompareYearsView: View {
             shareFile = SharePayload(urls: [fileURL])
         } catch {
             shareFile = nil
+        }
+    }
+
+    private func copyComparison() {
+        UIPasteboard.general.string = comparisonText()
+        let message = "Comparison copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
