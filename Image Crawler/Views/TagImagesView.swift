@@ -13,6 +13,7 @@ struct TagSessionImages: Identifiable {
     let summary: SessionSummary
     let images: [ImageRecord]
     let tagsByImage: [Int64: [String]]
+    let formatsByImage: [Int64: String]
 
     var id: String { summary.id }
 }
@@ -28,8 +29,14 @@ struct TagImagesView: View {
     @State private var isSavingToAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
+    @State private var galleryFilter = GalleryFilter()
+    @State private var showingFilterSheet = false
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
+
+    private var filterKey: String {
+        "tag:\(tag)"
+    }
 
     private var albumName: String {
         "Image Crawler \(tag)"
@@ -50,14 +57,15 @@ struct TagImagesView: View {
     }
 
     private var filteredGroups: [TagSessionImages] {
-        guard !query.isEmpty else { return groups }
-        return groups.compactMap { group in
+        groups.compactMap { group in
             let matched = group.images.filter { record in
+                guard galleryFilter.matches(record, formatLabel: group.formatsByImage[record.id]) else { return false }
+                guard !query.isEmpty else { return true }
                 if record.url.lowercased().contains(query) { return true }
                 return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
             }
             guard !matched.isEmpty else { return nil }
-            return TagSessionImages(summary: group.summary, images: matched, tagsByImage: group.tagsByImage)
+            return TagSessionImages(summary: group.summary, images: matched, tagsByImage: group.tagsByImage, formatsByImage: group.formatsByImage)
         }
     }
 
@@ -74,6 +82,9 @@ struct TagImagesView: View {
                     searchField
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
+                    if !galleryFilter.isEmpty {
+                        GalleryFilterChipBar(filter: $galleryFilter)
+                    }
                     if filteredGroups.isEmpty {
                         noMatchNote
                     } else {
@@ -105,6 +116,16 @@ struct TagImagesView: View {
         .navigationTitle(tag)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingFilterSheet = true
+                    } label: {
+                        Image(systemName: galleryFilter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter images")
+                }
+            }
             if !filteredGroups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save to album") {
@@ -128,6 +149,18 @@ struct TagImagesView: View {
             Text(albumMessage)
         }
         .task { await load() }
+        .onAppear {
+            let stored = GalleryFilterStore.shared.filter(for: filterKey)
+            if stored != galleryFilter {
+                galleryFilter = stored
+            }
+        }
+        .onChange(of: galleryFilter) { _, newValue in
+            GalleryFilterStore.shared.set(newValue, for: filterKey)
+        }
+        .sheet(isPresented: $showingFilterSheet) {
+            GalleryFilterSheet(filter: $galleryFilter)
+        }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
         }) { request in
@@ -184,18 +217,40 @@ struct TagImagesView: View {
 
     private var noMatchNote: some View {
         VStack(spacing: 12) {
-            Text("No image tagged “\(tag)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+            Text(noMatchText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
-            Button("Clear search") {
-                searchText = ""
+            if !query.isEmpty {
+                Button("Clear search") {
+                    searchText = ""
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
+            if !galleryFilter.isEmpty {
+                if query.isEmpty {
+                    Button("Clear filters") {
+                        galleryFilter = GalleryFilter()
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Clear filters") {
+                        galleryFilter = GalleryFilter()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
         }
         .padding(.top, 32)
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var noMatchText: String {
+        if !query.isEmpty {
+            return "No image tagged “\(tag)” matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”."
+        }
+        return "No image tagged “\(tag)” matches the filters."
     }
 
     private var emptyState: some View {
@@ -384,10 +439,11 @@ struct TagImagesView: View {
             guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
             let records = await database.records()
             let tagsByImage = await database.allImageTags()
+            let formatsByImage = await database.imageFormats()
             await database.close()
             let tagged = records.filter { (tagsByImage[$0.id] ?? []).contains(tag) }
             if !tagged.isEmpty {
-                found.append(TagSessionImages(summary: summary, images: tagged, tagsByImage: tagsByImage))
+                found.append(TagSessionImages(summary: summary, images: tagged, tagsByImage: tagsByImage, formatsByImage: formatsByImage))
             }
         }
         groups = found

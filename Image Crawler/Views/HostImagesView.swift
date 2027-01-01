@@ -53,8 +53,14 @@ struct HostImagesView: View {
     @State private var isExportingArchive = false
     @State private var archiveError: String?
     @State private var sharePayload: SharePayload?
+    @State private var galleryFilter = GalleryFilter()
+    @State private var showingFilterSheet = false
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
+
+    private var filterKey: String {
+        "host:\(host)"
+    }
 
     private var albumName: String {
         "Image Crawler \(host)"
@@ -99,7 +105,7 @@ struct HostImagesView: View {
     private var filteredGroups: [HostSessionImages] {
         let scoped = sessionScopedGroups
         let narrowed: [HostSessionImages]
-        if query.isEmpty && selectedFormat == nil {
+        if query.isEmpty && selectedFormat == nil && galleryFilter.isEmpty {
             narrowed = scoped
         } else {
             narrowed = scoped.compactMap { group in
@@ -107,6 +113,7 @@ struct HostImagesView: View {
                     if let selectedFormat, (group.formatsByImage[record.id] ?? "Other") != selectedFormat {
                         return false
                     }
+                    guard galleryFilter.matches(record, formatLabel: group.formatsByImage[record.id]) else { return false }
                     guard !query.isEmpty else { return true }
                     if record.url.lowercased().contains(query) { return true }
                     return (group.tagsByImage[record.id] ?? []).contains { $0.lowercased().contains(query) }
@@ -163,6 +170,9 @@ struct HostImagesView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    if !galleryFilter.isEmpty {
+                        GalleryFilterChipBar(filter: $galleryFilter)
+                    }
                     if filteredGroups.isEmpty {
                         noMatchNote
                     } else {
@@ -198,6 +208,16 @@ struct HostImagesView: View {
         .navigationTitle(host)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingFilterSheet = true
+                    } label: {
+                        Image(systemName: galleryFilter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter images")
+                }
+            }
             if !filteredGroups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -276,6 +296,18 @@ struct HostImagesView: View {
             Text("Labels are stored with the image in its session. Leave empty to remove tags.")
         }
         .task { await load() }
+        .onAppear {
+            let stored = GalleryFilterStore.shared.filter(for: filterKey)
+            if stored != galleryFilter {
+                galleryFilter = stored
+            }
+        }
+        .onChange(of: galleryFilter) { _, newValue in
+            GalleryFilterStore.shared.set(newValue, for: filterKey)
+        }
+        .sheet(isPresented: $showingFilterSheet) {
+            GalleryFilterSheet(filter: $galleryFilter)
+        }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
         }) { request in
@@ -411,6 +443,9 @@ struct HostImagesView: View {
         if let selectedFormat {
             return "No \(selectedFormat) images from “\(host)” are shown."
         }
+        if !galleryFilter.isEmpty {
+            return "No image from “\(host)” matches the filters."
+        }
         return "No images from “\(host)” are shown in this session."
     }
 
@@ -439,6 +474,12 @@ struct HostImagesView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+            }
+            if !galleryFilter.isEmpty {
+                Button("Clear filters") {
+                    galleryFilter = GalleryFilter()
+                }
+                .buttonStyle(.bordered)
             }
             if selectedSessionID != nil {
                 if query.isEmpty && selectedFormat == nil {

@@ -116,12 +116,30 @@ struct FavouritesView: View {
     @State private var tagText = ""
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
+    @State private var galleryFilter = GalleryFilter()
+    @State private var showingFilterSheet = false
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
+
+    private var filterKey: String {
+        "favourites"
+    }
 
     var body: some View {
         navigationContent
             .task { await load() }
+            .onAppear {
+                let stored = GalleryFilterStore.shared.filter(for: filterKey)
+                if stored != galleryFilter {
+                    galleryFilter = stored
+                }
+            }
+            .onChange(of: galleryFilter) { _, newValue in
+                GalleryFilterStore.shared.set(newValue, for: filterKey)
+            }
+            .sheet(isPresented: $showingFilterSheet) {
+                GalleryFilterSheet(filter: $galleryFilter)
+            }
             .sheet(item: $viewerRequest, onDismiss: {
                 Task { await load() }
             }) { request in
@@ -139,6 +157,14 @@ struct FavouritesView: View {
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search favourites")
             .toolbar {
                 if !groups.isEmpty && !isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showingFilterSheet = true
+                        } label: {
+                            Image(systemName: galleryFilter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        }
+                        .accessibilityLabel("Filter images")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Picker("Sort", selection: $sort) {
@@ -305,6 +331,9 @@ struct FavouritesView: View {
                         tagFilterBar
                     }
                     orientationFilterBar
+                    if !galleryFilter.isEmpty {
+                        GalleryFilterChipBar(filter: $galleryFilter)
+                    }
                     if displayedGroups.isEmpty {
                         emptyResults
                     } else {
@@ -328,6 +357,7 @@ struct FavouritesView: View {
             && selectedFormat == nil
             && minSizeKB == 0
             && selectedOrientation == .all
+            && galleryFilter.isEmpty
     }
 
     private var emptyResults: some View {
@@ -350,6 +380,7 @@ struct FavouritesView: View {
                     selectedFormat = nil
                     minSizeKB = 0
                     selectedOrientation = .all
+                    galleryFilter = GalleryFilter()
                 }
                 .buttonStyle(.borderedProminent)
                 if activeSessionID != nil {
@@ -536,7 +567,7 @@ struct FavouritesView: View {
 
     private var emptyResultsMessage: String {
         let scope = selectedSessionName.map { " in “\($0)”" } ?? ""
-        let hasFilter = selectedHost != nil || selectedFormat != nil || minSizeKB > 0 || selectedTag != nil || untaggedOnly || selectedOrientation != .all
+        let hasFilter = selectedHost != nil || selectedFormat != nil || minSizeKB > 0 || selectedTag != nil || untaggedOnly || selectedOrientation != .all || !galleryFilter.isEmpty
         if !query.isEmpty && hasFilter {
             return "No starred image\(scope) matches the current filters and “\(query)”."
         }
@@ -558,6 +589,9 @@ struct FavouritesView: View {
             return selectedOrientation == .portrait
                 ? "No starred image\(scope) is taller than wide."
                 : "No starred image\(scope) is wider than tall."
+        }
+        if !galleryFilter.isEmpty {
+            return "No starred image\(scope) matches the filters."
         }
         if untaggedOnly {
             return "No starred image\(scope) is untagged."
@@ -722,7 +756,7 @@ struct FavouritesView: View {
             sessionScoped = groups
         }
         let matching: [FavouriteGroup]
-        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all {
+        if query.isEmpty && selectedTag == nil && !untaggedOnly && selectedHost == nil && selectedFormat == nil && minSizeKB == 0 && selectedOrientation == .all && galleryFilter.isEmpty {
             matching = sessionScoped
         } else {
             matching = sessionScoped.compactMap { group in
@@ -762,6 +796,7 @@ struct FavouritesView: View {
 
     private func matches(_ record: ImageRecord, in group: FavouriteGroup) -> Bool {
         guard matchesOrientation(record) else { return false }
+        guard galleryFilter.matches(record, formatLabel: group.formatsByImage[record.id]) else { return false }
         if let selectedHost {
             guard host(of: record.url) == selectedHost else { return false }
         }

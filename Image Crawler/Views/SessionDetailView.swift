@@ -185,6 +185,12 @@ struct SessionDetailView: View {
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
     @State private var linkNotice: String?
+    @State private var galleryFilter = GalleryFilter()
+    @State private var showingFilterSheet = false
+
+    private var filterKey: String {
+        "session:\(summary.id)"
+    }
 
     @ViewBuilder
     private var linkNoticeBanner: some View {
@@ -234,6 +240,16 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
         .toolbar {
+            if database != nil, !isSelecting, mode == .images {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingFilterSheet = true
+                    } label: {
+                        Image(systemName: galleryFilter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                    }
+                    .accessibilityLabel("Filter images")
+                }
+            }
             if database != nil, !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -401,6 +417,15 @@ struct SessionDetailView: View {
         .onChange(of: thumbnailSize) { _, newValue in
             GalleryThumbnailStore.save(newValue)
         }
+        .onAppear {
+            let stored = GalleryFilterStore.shared.filter(for: filterKey)
+            if stored != galleryFilter {
+                galleryFilter = stored
+            }
+        }
+        .onChange(of: galleryFilter) { _, newValue in
+            GalleryFilterStore.shared.set(newValue, for: filterKey)
+        }
     }
 
     private var destinationsLayerA: some View {
@@ -468,6 +493,9 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $showingNewCrawl) {
             NewCrawlView(initialSettings: currentSessionSettings)
+        }
+        .sheet(isPresented: $showingFilterSheet) {
+            GalleryFilterSheet(filter: $galleryFilter)
         }
     }
 
@@ -662,6 +690,9 @@ struct SessionDetailView: View {
                     } else {
                         VStack(spacing: 0) {
                             galleryControls
+                            if !galleryFilter.isEmpty {
+                                GalleryFilterChipBar(filter: $galleryFilter)
+                            }
                             if displayedRecords.isEmpty {
                                 if filteredRecords.isEmpty {
                                     ContentUnavailableView.search(text: searchText)
@@ -761,6 +792,7 @@ struct SessionDetailView: View {
             if minWidth > 0 && record.width < minWidth { return false }
             if minHeight > 0 && record.height < minHeight { return false }
             if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return false }
+            guard galleryFilter.matches(record, formatLabel: formatsByImage[record.id]) else { return false }
             if let imageHostFilter {
                 guard SessionDetailView.host(of: record.url) == imageHostFilter else { return false }
             }
@@ -827,7 +859,7 @@ struct SessionDetailView: View {
     }
 
     private var hasGalleryFiltersToClear: Bool {
-        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || imageFormatFilter != nil || imageOrientationFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0
+        gallerySort != .newest || favouritesOnly || tagFilter != .all || imageHostFilter != nil || imageFormatFilter != nil || imageOrientationFilter != .all || minWidth > 0 || minHeight > 0 || minSizeKB > 0 || !galleryFilter.isEmpty
     }
 
     private func clearGalleryFilters() {
@@ -840,6 +872,7 @@ struct SessionDetailView: View {
         minWidth = 0
         minHeight = 0
         minSizeKB = 0
+        galleryFilter = GalleryFilter()
     }
 
     private func openGallery(tag: String) {
