@@ -84,6 +84,8 @@ struct CompareMonthsView: View {
 
     @Environment(\.appAccentColor) private var accent
 
+    @State private var shareFile: SharePayload?
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -99,6 +101,37 @@ struct CompareMonthsView: View {
         }
         .navigationTitle("Compare months")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareComparison()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share comparison")
+            }
+        }
+        .sheet(item: $shareFile) { payload in
+            ActivityView(items: payload.urls)
+        }
+    }
+
+    private func shareComparison() {
+        let lines: [String] = [
+            "Image Crawler — month comparison",
+            "",
+            "Metric\t\(first.name)\t\(second.name)",
+            "Sessions started\t\(first.sessions)\t\(second.sessions)",
+            "Images added\t\(first.images)\t\(second.images)",
+            "Average images per session\t\(averageText(roundedAverage(first)))\t\(averageText(roundedAverage(second)))"
+        ]
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("month-comparison.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            shareFile = nil
+        }
     }
 
     private var headerRow: some View {
