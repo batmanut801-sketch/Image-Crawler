@@ -22,6 +22,7 @@ struct StorageBreakdownView: View {
     @State private var showingDuplicates = false
     @State private var notice: String?
     @State private var shareFile: SharePayload?
+    @State private var searchText = ""
 
     private struct Row: Identifiable {
         let summary: SessionSummary
@@ -51,6 +52,15 @@ struct StorageBreakdownView: View {
         sessions.reduce(0) { $0 + $1.deletedCount }
     }
 
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredRows: [Row] {
+        guard !query.isEmpty else { return rows }
+        return rows.filter { $0.summary.name.lowercased().contains(query) }
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -66,8 +76,23 @@ struct StorageBreakdownView: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         headerCard
-                        ForEach(rows) { row in
-                            sessionCard(row)
+                        if filteredRows.isEmpty {
+                            VStack(spacing: 10) {
+                                Text("No session matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 20)
+                        } else {
+                            ForEach(filteredRows) { row in
+                                sessionCard(row)
+                            }
                         }
                     }
                     .padding(16)
@@ -91,6 +116,7 @@ struct StorageBreakdownView: View {
         }
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
         .toolbar {
             if !rows.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
