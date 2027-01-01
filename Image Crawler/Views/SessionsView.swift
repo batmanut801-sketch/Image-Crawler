@@ -326,6 +326,11 @@ struct SessionsView: View {
                             } label: {
                                 Label("Copy summary", systemImage: "doc.on.doc")
                             }
+                            Button {
+                                shareOverviewSummary(for: session)
+                            } label: {
+                                Label("Share summary", systemImage: "square.and.arrow.up")
+                            }
                             if session.deletedCount > 0 {
                                 Button {
                                     restoreTarget = session
@@ -836,30 +841,7 @@ struct SessionsView: View {
 
     private func copyOverviewSummary(for summary: SessionSummary) {
         Task { @MainActor in
-            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
-            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
-            let stats = await database.stats()
-            let pages = await database.pages()
-            let topPages = Array(
-                pages
-                    .filter { $0.imageCount > 0 }
-                    .sorted { lhs, rhs in
-                        if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
-                        return lhs.crawledAt < rhs.crawledAt
-                    }
-                    .prefix(5)
-            )
-            let note = (await database.meta("note")) ?? ""
-            let deleted = await database.deletedImages()
-            await database.close()
-            let text = SessionOverviewView.overviewSummaryText(
-                summary: summary,
-                stats: stats,
-                deletedCount: deleted.count,
-                deletedBytes: deleted.reduce(0) { $0 + $1.byteSize },
-                topPages: topPages,
-                note: note
-            )
+            guard let text = await loadOverviewSummaryText(for: summary) else { return }
             UIPasteboard.general.string = text
             let message = "Summary copied"
             copiedNotice = message
@@ -870,6 +852,51 @@ struct SessionsView: View {
                 }
             }
         }
+    }
+
+    private func shareOverviewSummary(for summary: SessionSummary) {
+        Task { @MainActor in
+            guard let text = await loadOverviewSummaryText(for: summary) else { return }
+            let cleanedName = summary.name
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .joined(separator: "-")
+            let fileName = cleanedName.isEmpty ? "crawl-summary.txt" : "crawl-summary-\(cleanedName).txt"
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+            do {
+                try text.write(to: fileURL, atomically: true, encoding: .utf8)
+                sharePayload = SharePayload(urls: [fileURL])
+            } catch {
+                sharePayload = nil
+            }
+        }
+    }
+
+    private func loadOverviewSummaryText(for summary: SessionSummary) async -> String? {
+        let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return nil }
+        let stats = await database.stats()
+        let pages = await database.pages()
+        let topPages = Array(
+            pages
+                .filter { $0.imageCount > 0 }
+                .sorted { lhs, rhs in
+                    if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                    return lhs.crawledAt < rhs.crawledAt
+                }
+                .prefix(5)
+        )
+        let note = (await database.meta("note")) ?? ""
+        let deleted = await database.deletedImages()
+        await database.close()
+        return SessionOverviewView.overviewSummaryText(
+            summary: summary,
+            stats: stats,
+            deletedCount: deleted.count,
+            deletedBytes: deleted.reduce(0) { $0 + $1.byteSize },
+            topPages: topPages,
+            note: note
+        )
     }
 
     private func copyCrawlList() {
