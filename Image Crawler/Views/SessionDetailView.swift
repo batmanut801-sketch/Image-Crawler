@@ -6,6 +6,7 @@
 import SwiftUI
 import UIKit
 import Photos
+import PhotosUI
 import LocalAuthentication
 
 struct SessionDetailView: View {
@@ -185,6 +186,8 @@ struct SessionDetailView: View {
     @State private var contactSheetError: String?
     @State private var showingContactSheetOptions = false
     @State private var contactSheetSelectionOnly = false
+    @State private var showingPhotoPicker = false
+    @State private var photoSelection: [PhotosPickerItem] = []
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -285,6 +288,12 @@ struct SessionDetailView: View {
                         } label: {
                             Label("New crawl", systemImage: "plus.circle")
                         }
+                        Button {
+                            showingPhotoPicker = true
+                        } label: {
+                            Label("Add photos", systemImage: "photo.badge.plus")
+                        }
+                        .disabled(isWorking)
                         if canContinue {
                             Button {
                                 recrawlRequest = RecrawlRequest(
@@ -536,6 +545,13 @@ struct SessionDetailView: View {
         }
         .fullScreenCover(item: $slideshowRequest) { request in
             SlideshowView(title: request.title, items: request.items)
+        }
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoSelection, maxSelectionCount: 50, matching: .images, photoLibrary: .shared())
+        .onChange(of: photoSelection) { _, items in
+            guard !items.isEmpty else { return }
+            let picked = items
+            photoSelection = []
+            addPhotosFromLibrary(picked)
         }
     }
 
@@ -1842,6 +1858,92 @@ struct SessionDetailView: View {
         availableTags = await database.allTags()
         if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
             tagFilter = .all
+        }
+    }
+
+    private func addPhotosFromLibrary(_ items: [PhotosPickerItem]) {
+        guard let database, !isWorking, !items.isEmpty else { return }
+        isWorking = true
+        showLinkNotice("Adding photos…")
+        Task { @MainActor in
+            let rules = AutoTagRuleStore.enabledRulesSnapshot()
+            let carryOver = await TagCarryOver.load()
+            var added = 0
+            var skipped = 0
+            for item in items {
+                guard let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty,
+                      let info = ImageDecoding.inspect(data: data) else {
+                    skipped += 1
+                    continue
+                }
+                let thumb = ImageDecoding.thumbnailData(from: data, maxPixel: 360) ?? (data.count < 300_000 ? data : Data())
+                let hash = ImageDecoding.contentHash(of: data)
+                let url = "photos-library:\(UUID().uuidString)"
+                let outcome = await database.insertImage(
+                    url: url,
+                    sourcePage: "Photos library",
+                    mime: imageMimeType(for: data),
+                    byteSize: data.count,
+                    width: info.width,
+                    height: info.height,
+                    hash: hash,
+                    skipDuplicates: true,
+                    data: data,
+                    thumb: thumb
+                )
+                if case .inserted(let imageID) = outcome {
+                    added += 1
+                    var tags = Set<String>()
+                    if !carryOver.isEmpty {
+                        tags.formUnion(carryOver.tags(url: url, hash: hash))
+                    }
+                    if !rules.isEmpty {
+                        tags.formUnion(AutoTagMatcher.tags(
+                            for: url,
+                            width: info.width,
+                            formatLabel: imageFormatLabel(for: data),
+                            rules: rules
+                        ))
+                    }
+                    if !tags.isEmpty {
+                        await database.setTags(ids: [imageID], tags: Array(tags))
+                    }
+                } else {
+                    skipped += 1
+                }
+            }
+            isWorking = false
+            await reloadRecords()
+            if added > 0 {
+                let photoText = added == 1 ? "photo" : "photos"
+                if skipped > 0 {
+                    showLinkNotice("Added \(added) \(photoText) · \(skipped) skipped")
+                } else {
+                    showLinkNotice("Added \(added) \(photoText)")
+                }
+            } else {
+                showLinkNotice("Nothing was added — those photos are already in this session")
+            }
+        }
+    }
+
+    private func imageMimeType(for data: Data) -> String {
+        switch ImageDecoding.format(of: data) {
+        case .jpeg: return "image/jpeg"
+        case .png: return "image/png"
+        case .gif: return "image/gif"
+        case .webp: return "image/webp"
+        case .other: return "image"
+        }
+    }
+
+    private func imageFormatLabel(for data: Data) -> String {
+        switch ImageDecoding.format(of: data) {
+        case .jpeg: return "JPEG"
+        case .png: return "PNG"
+        case .gif: return "GIF"
+        case .webp: return "WebP"
+        case .other: return "Other"
         }
     }
 
