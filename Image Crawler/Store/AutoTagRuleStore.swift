@@ -60,6 +60,12 @@ final class AutoTagRuleStore: ObservableObject {
         save()
     }
 
+    func update(_ rule: AutoTagRule) {
+        guard let index = rules.firstIndex(where: { $0.id == rule.id }) else { return }
+        rules[index] = rule
+        save()
+    }
+
     func delete(_ rulesToDelete: [AutoTagRule]) {
         let ids = Set(rulesToDelete.map { $0.id })
         rules.removeAll { ids.contains($0.id) }

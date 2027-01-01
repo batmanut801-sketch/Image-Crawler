@@ -32,6 +32,7 @@ struct AutoTagRulesView: View {
     @ObservedObject private var tagColors = TagColorStore.shared
 
     @State private var showingEditor = false
+    @State private var ruleToEdit: AutoTagRule?
     @State private var ruleToDelete: AutoTagRule?
     @State private var toast: String?
     @State private var previewCount: Int?
@@ -158,6 +159,11 @@ struct AutoTagRulesView: View {
                                     }
                                 }
                                 .contextMenu {
+                                    Button {
+                                        ruleToEdit = rule
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
                                     Button {
                                         previewRule = rule
                                     } label: {
@@ -321,6 +327,12 @@ struct AutoTagRulesView: View {
             AutoTagRuleEditorSheet { rule in
                 store.add(rule)
                 showToast("Rule added")
+            }
+        }
+        .sheet(item: $ruleToEdit) { rule in
+            AutoTagRuleEditorSheet(existing: rule) { updated in
+                store.update(updated)
+                showToast("Rule updated")
             }
         }
         .confirmationDialog(
@@ -722,17 +734,30 @@ struct AutoTagRulesView: View {
 }
 
 struct AutoTagRuleEditorSheet: View {
+    let existing: AutoTagRule?
     let onSave: (AutoTagRule) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var knownTags = KnownTagsStore.shared
 
-    @State private var condition: AutoTagConditionType = .host
-    @State private var hostText = ""
-    @State private var format: GalleryImageFormat = .jpeg
-    @State private var minWidth = 1000
-    @State private var tagsText = ""
+    @State private var condition: AutoTagConditionType
+    @State private var hostText: String
+    @State private var format: GalleryImageFormat
+    @State private var minWidth: Int
+    @State private var tagsText: String
     @FocusState private var hostFocused: Bool
+
+    init(existing: AutoTagRule? = nil, onSave: @escaping (AutoTagRule) -> Void) {
+        self.existing = existing
+        self.onSave = onSave
+        _condition = State(initialValue: existing?.condition ?? .host)
+        _hostText = State(initialValue: existing?.condition == .host ? existing?.value ?? "" : "")
+        let storedFormat = existing?.condition == .format ? existing?.value ?? "" : ""
+        _format = State(initialValue: GalleryImageFormat(rawValue: storedFormat) ?? .jpeg)
+        let storedWidth = Int(existing?.condition == .minWidth ? existing?.value ?? "" : "") ?? 1000
+        _minWidth = State(initialValue: min(8000, max(100, storedWidth)))
+        _tagsText = State(initialValue: existing?.tags.joined(separator: ", ") ?? "")
+    }
 
     private var value: String {
         switch condition {
@@ -809,7 +834,7 @@ struct AutoTagRuleEditorSheet: View {
                     Text("Every image matching the condition gets these labels. A rule needs at least one label.")
                 }
             }
-            .navigationTitle("Add tag rule")
+            .navigationTitle(existing == nil ? "Add tag rule" : "Edit tag rule")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -828,6 +853,7 @@ struct AutoTagRuleEditorSheet: View {
         }
         .task {
             await knownTags.loadIfNeeded()
+            guard existing == nil else { return }
             try? await Task.sleep(nanoseconds: 300_000_000)
             if condition == .host {
                 hostFocused = true
@@ -847,7 +873,13 @@ struct AutoTagRuleEditorSheet: View {
     }
 
     private func save() {
-        let rule = AutoTagRule(isEnabled: true, condition: condition, value: value, tags: labels)
+        let rule = AutoTagRule(
+            id: existing?.id ?? UUID(),
+            isEnabled: existing?.isEnabled ?? true,
+            condition: condition,
+            value: value,
+            tags: labels
+        )
         onSave(rule)
         dismiss()
     }
