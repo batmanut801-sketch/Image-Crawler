@@ -184,6 +184,7 @@ struct SessionDetailView: View {
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
     @State private var showingContactSheetOptions = false
+    @State private var contactSheetSelectionOnly = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -350,6 +351,7 @@ struct SessionDetailView: View {
                             Label("Export archive", systemImage: "doc.zipper")
                         }
                         Button {
+                            contactSheetSelectionOnly = false
                             showingContactSheetOptions = true
                         } label: {
                             Label("Export contact sheet", systemImage: "doc.richtext")
@@ -520,9 +522,16 @@ struct SessionDetailView: View {
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
         }
-        .sheet(isPresented: $showingContactSheetOptions) {
+        .sheet(isPresented: $showingContactSheetOptions, onDismiss: {
+            contactSheetSelectionOnly = false
+        }) {
             ContactSheetOptionsSheet { layout in
-                exportContactSheet(layout: layout)
+                if contactSheetSelectionOnly {
+                    contactSheetSelectionOnly = false
+                    exportSelectedContactSheet(layout: layout)
+                } else {
+                    exportContactSheet(layout: layout)
+                }
             }
         }
         .fullScreenCover(item: $slideshowRequest) { request in
@@ -1564,6 +1573,17 @@ struct SessionDetailView: View {
                     .accessibilityLabel("Export archive")
 
                     Button {
+                        contactSheetSelectionOnly = true
+                        showingContactSheetOptions = true
+                    } label: {
+                        Image(systemName: "doc.richtext")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty || isExportingContactSheet)
+                    .accessibilityLabel("Export contact sheet")
+
+                    Button {
                         startCompare()
                     } label: {
                         Image(systemName: "rectangle.split.2x1")
@@ -2298,6 +2318,31 @@ struct SessionDetailView: View {
         }
         let name = currentName.isEmpty ? summary.name : currentName
         slideshowRequest = SlideshowRequest(title: name, items: items)
+    }
+
+    private func exportSelectedContactSheet(layout: ContactSheetLayout) {
+        guard !selection.isEmpty, !isExportingContactSheet else { return }
+        let chosen = records.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        let name = currentName.isEmpty ? summary.name : currentName
+        let section = ContactSheetSection(
+            sessionID: summary.id,
+            sessionName: name,
+            sessionDate: summary.createdAt,
+            records: chosen
+        )
+        isExportingContactSheet = true
+        contactSheetError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await ContactSheetExporter.export(sections: [section], documentTitle: name, filePrefix: "contact-sheet", layout: layout)
+                isExportingContactSheet = false
+                sharePayload = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingContactSheet = false
+                contactSheetError = error.localizedDescription
+            }
+        }
     }
 
     private func exportSelectedArchive() {
