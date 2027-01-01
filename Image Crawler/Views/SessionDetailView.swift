@@ -196,6 +196,7 @@ struct SessionDetailView: View {
     @State private var sessionTagText = ""
     @State private var showingTrimSheet = false
     @State private var showingDuplicates = false
+    @State private var showingBrokenLinks = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -325,6 +326,12 @@ struct SessionDetailView: View {
                             showingTrimSheet = true
                         } label: {
                             Label("Trim small images", systemImage: "scissors")
+                        }
+                        .disabled(records.isEmpty || isWorking)
+                        Button {
+                            showingBrokenLinks = true
+                        } label: {
+                            Label("Check image links", systemImage: "link")
                         }
                         .disabled(records.isEmpty || isWorking)
                         if canContinue {
@@ -577,6 +584,11 @@ struct SessionDetailView: View {
         }
         .navigationDestination(isPresented: $showingDuplicates) {
             DuplicateImagesView(initialSessionID: summary.id)
+        }
+        .navigationDestination(isPresented: $showingBrokenLinks) {
+            if let database {
+                BrokenLinksView(summary: summary, database: database)
+            }
         }
     }
 
