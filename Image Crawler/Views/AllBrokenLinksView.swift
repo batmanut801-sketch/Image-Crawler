@@ -27,6 +27,7 @@ struct AllBrokenLinksView: View {
     @State private var groups: [SessionBrokenLinks] = []
     @State private var checkedCount = 0
     @State private var isLoading = true
+    @State private var isChecking = false
     @State private var openSession: SessionSummary?
     @State private var confirmingRemove = false
     @State private var isRemoving = false
@@ -73,6 +74,15 @@ struct AllBrokenLinksView: View {
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await checkAll() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(isLoading || isRemoving)
+                .accessibilityLabel("Check again")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     shareBrokenLinks()
@@ -325,6 +335,10 @@ struct AllBrokenLinksView: View {
 
     @MainActor
     private func checkAll() async {
+        guard !isChecking else { return }
+        isChecking = true
+        isLoading = true
+        groups = []
         let summaries = await SessionStore.list()
         var targets: [(summary: SessionSummary, records: [ImageRecord])] = []
         var total = 0
@@ -342,6 +356,7 @@ struct AllBrokenLinksView: View {
         guard total > 0 else {
             groups = []
             isLoading = false
+            isChecking = false
             return
         }
         let session = ImageLinkChecker.makeSession()
@@ -385,5 +400,6 @@ struct AllBrokenLinksView: View {
         }
         groups = grouped
         isLoading = false
+        isChecking = false
     }
 }
