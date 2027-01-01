@@ -20,49 +20,73 @@ struct PresetsView: View {
     @State private var sharePayload: SharePayload?
     @State private var message: String?
     @State private var notice: String?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredPresets: [CrawlPreset] {
+        guard !query.isEmpty else { return presetStore.presets }
+        return presetStore.presets.filter { preset in
+            if preset.name.lowercased().contains(query) { return true }
+            return (preset.addresses ?? []).contains { $0.lowercased().contains(query) }
+        }
+    }
 
     var body: some View {
         Group {
             if presetStore.presets.isEmpty {
                 emptyState
             } else {
-                List {
-                    ForEach(presetStore.presets) { preset in
-                        PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
-                            .contextMenu {
-                                Button {
-                                    sharePreset(preset)
-                                } label: {
-                                    Label("Share", systemImage: "square.and.arrow.up")
-                                }
-                                Button {
-                                    renameTarget = preset
-                                    renameText = preset.name
-                                    showingRenamePrompt = true
-                                } label: {
-                                    Label("Rename", systemImage: "pencil")
-                                }
-                                if presetStore.defaultPresetID == preset.id {
-                                    Button {
-                                        presetStore.setDefault(nil)
-                                    } label: {
-                                        Label("Remove Default", systemImage: "bookmark.slash")
+                VStack(spacing: 0) {
+                    searchField
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    if filteredPresets.isEmpty {
+                        noMatchState
+                    } else {
+                        List {
+                            ForEach(filteredPresets) { preset in
+                                PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
+                                    .contextMenu {
+                                        Button {
+                                            sharePreset(preset)
+                                        } label: {
+                                            Label("Share", systemImage: "square.and.arrow.up")
+                                        }
+                                        Button {
+                                            renameTarget = preset
+                                            renameText = preset.name
+                                            showingRenamePrompt = true
+                                        } label: {
+                                            Label("Rename", systemImage: "pencil")
+                                        }
+                                        if presetStore.defaultPresetID == preset.id {
+                                            Button {
+                                                presetStore.setDefault(nil)
+                                            } label: {
+                                                Label("Remove Default", systemImage: "bookmark.slash")
+                                            }
+                                        } else {
+                                            Button {
+                                                presetStore.setDefault(preset.id)
+                                            } label: {
+                                                Label("Default", systemImage: "bookmark.fill")
+                                            }
+                                        }
                                     }
-                                } else {
-                                    Button {
-                                        presetStore.setDefault(preset.id)
-                                    } label: {
-                                        Label("Default", systemImage: "bookmark.fill")
-                                    }
-                                }
                             }
-                    }
-                    .onDelete { offsets in
-                        presetStore.delete(at: offsets)
+                            .onDelete { offsets in
+                                let ids = Set(offsets.map { filteredPresets[$0].id })
+                                let fullOffsets = IndexSet(presetStore.presets.indices.filter { ids.contains(presetStore.presets[$0].id) })
+                                presetStore.delete(at: fullOffsets)
+                            }
+                        }
+                        .listStyle(.insetGrouped)
+                        .scrollContentBackground(.hidden)
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -200,6 +224,49 @@ struct PresetsView: View {
                 notice = nil
             }
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search presets", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchState: some View {
+        VStack(spacing: 12) {
+            Text("No preset matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.borderedProminent)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var emptyState: some View {
