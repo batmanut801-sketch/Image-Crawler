@@ -198,6 +198,18 @@ final class SiteGroupStore: ObservableObject {
         save()
     }
 
+    @discardableResult
+    func updateGroup(id: String, name: String, sites: [String]) -> SiteGroup? {
+        guard let index = customGroups.firstIndex(where: { $0.id == id }) else { return nil }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanedSites = SiteGroupStore.normalizedSites(sites)
+        guard !trimmedName.isEmpty, !cleanedSites.isEmpty else { return nil }
+        customGroups[index].name = trimmedName
+        customGroups[index].sites = cleanedSites
+        save()
+        return customGroups[index]
+    }
+
     func deleteGroup(_ group: SiteGroup) {
         guard !group.isBuiltIn else { return }
         deleteGroup(id: group.id)
