@@ -257,8 +257,13 @@ struct TagManagerView: View {
                     .listRowSeparator(.hidden)
                 } else {
                     ForEach(filteredRows) { row in
-                        tagRow(row)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        NavigationLink {
+                            TagImagesView(tag: row.tag)
+                        } label: {
+                            tagRow(row)
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -395,6 +400,9 @@ struct TagManagerView: View {
                 .padding(.vertical, 5)
                 .background(tagColor.opacity(0.14), in: Capsule())
                 .accessibilityLabel("\(row.imageCount) \(row.imageCount == 1 ? "image" : "images")")
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
