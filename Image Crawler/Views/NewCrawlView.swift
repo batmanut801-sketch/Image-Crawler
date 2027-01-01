@@ -73,7 +73,15 @@ struct NewCrawlView: View {
         }
         if let preset = presetStore.defaultPreset() {
             selectedPresetID = preset.id
-            settingsStore.settings = preset.settings
+            applyPreset(preset)
+        }
+    }
+
+    private func applyPreset(_ preset: CrawlPreset) {
+        settingsStore.settings = preset.settings
+        let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty, let addresses = preset.addresses, !addresses.isEmpty {
+            urlText = addresses.joined(separator: "\n")
         }
     }
 
@@ -157,7 +165,7 @@ struct NewCrawlView: View {
                         ForEach(presetStore.presets) { preset in
                             Button(preset.name) {
                                 selectedPresetID = preset.id
-                                settingsStore.settings = preset.settings
+                                applyPreset(preset)
                             }
                         }
                     } label: {

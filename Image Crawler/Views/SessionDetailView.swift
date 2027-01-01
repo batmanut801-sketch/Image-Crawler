@@ -188,6 +188,8 @@ struct SessionDetailView: View {
     @State private var contactSheetSelectionOnly = false
     @State private var showingPhotoPicker = false
     @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var showingSavePresetPrompt = false
+    @State private var presetNameText = ""
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -294,6 +296,12 @@ struct SessionDetailView: View {
                             Label("Add photos", systemImage: "photo.badge.plus")
                         }
                         .disabled(isWorking)
+                        Button {
+                            presetNameText = currentName.isEmpty ? summary.name : currentName
+                            showingSavePresetPrompt = true
+                        } label: {
+                            Label("Save as preset", systemImage: "bookmark")
+                        }
                         if canContinue {
                             Button {
                                 recrawlRequest = RecrawlRequest(
@@ -686,6 +694,19 @@ struct SessionDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert("Save as preset", isPresented: $showingSavePresetPrompt) {
+            TextField("Preset name", text: $presetNameText)
+            Button("Save") {
+                let name = presetNameText
+                presetNameText = ""
+                saveSessionAsPreset(named: name)
+            }
+            Button("Cancel", role: .cancel) {
+                presetNameText = ""
+            }
+        } message: {
+            Text("Saves this session's start addresses and crawl settings as a new preset.")
         }
     }
 
@@ -1859,6 +1880,14 @@ struct SessionDetailView: View {
         if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
             tagFilter = .all
         }
+    }
+
+    private func saveSessionAsPreset(named rawName: String) {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let addresses = (openSession?.startURLs ?? []).map { $0.absoluteString }
+        PresetStore.shared.add(name: name, settings: currentSessionSettings, addresses: addresses)
+        showLinkNotice("Preset “\(name)” saved")
     }
 
     private func addPhotosFromLibrary(_ items: [PhotosPickerItem]) {

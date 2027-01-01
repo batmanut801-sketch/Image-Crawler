@@ -149,7 +149,8 @@ struct PresetsView: View {
             format: PresetTransferFile.formatIdentifier,
             version: PresetTransferFile.currentVersion,
             name: preset.name,
-            settings: preset.settings
+            settings: preset.settings,
+            addresses: preset.addresses
         )
         do {
             let encoder = JSONEncoder()
@@ -184,7 +185,7 @@ struct PresetsView: View {
                 return
             }
             let trimmed = file.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            presetStore.add(name: trimmed.isEmpty ? "Imported preset" : trimmed, settings: file.settings)
+            presetStore.add(name: trimmed.isEmpty ? "Imported preset" : trimmed, settings: file.settings, addresses: file.addresses ?? [])
             showNotice("Preset imported")
         } catch {
             message = "This file is not a valid Image Crawler preset."

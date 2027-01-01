@@ -10,6 +10,8 @@ struct CrawlPreset: Codable, Identifiable, Equatable {
     let id: UUID
     var name: String
     var settings: CrawlSettings
+    /// The start addresses saved with the preset, when it came from a session.
+    var addresses: [String]? = nil
 }
 
 /// The file shared for one preset, so another device can import it.
@@ -21,6 +23,7 @@ struct PresetTransferFile: Codable {
     let version: Int
     let name: String
     let settings: CrawlSettings
+    let addresses: [String]?
 }
 
 final class PresetStore: ObservableObject {
@@ -44,10 +47,18 @@ final class PresetStore: ObservableObject {
         }
     }
 
-    func add(name: String, settings: CrawlSettings) {
+    func add(name: String, settings: CrawlSettings, addresses: [String] = []) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        presets.append(CrawlPreset(id: UUID(), name: trimmed, settings: settings))
+        let cleanedAddresses = addresses
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        presets.append(CrawlPreset(
+            id: UUID(),
+            name: trimmed,
+            settings: settings,
+            addresses: cleanedAddresses.isEmpty ? nil : cleanedAddresses
+        ))
         persist()
     }
 
