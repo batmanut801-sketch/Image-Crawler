@@ -249,6 +249,16 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink {
+                    UntaggedImagesView()
+                } label: {
+                    Label("Untagged images", systemImage: "tag")
+                }
+            } footer: {
+                Text("Lists the images with no tags across every session, grouped by session, so they can be reviewed and given tags.")
+            }
+
+            Section {
                 Picker("Keep deleted images", selection: $retentionStore.days) {
                     ForEach(RecentlyDeletedRetentionStore.optionDays, id: \.self) { days in
                         Text(RecentlyDeletedRetentionStore.label(for: days)).tag(days)
