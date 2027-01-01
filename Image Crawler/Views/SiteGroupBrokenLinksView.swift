@@ -26,6 +26,7 @@ struct SiteGroupBrokenLinksView: View {
     @State private var isLoading = true
     @State private var isChecking = false
     @State private var shareFile: SharePayload?
+    @State private var copiedNotice: String?
 
     var body: some View {
         NavigationStack {
@@ -71,6 +72,15 @@ struct SiteGroupBrokenLinksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(failed.isEmpty || isLoading)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareBrokenAddresses()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -90,6 +100,18 @@ struct SiteGroupBrokenLinksView: View {
             }
             .sheet(item: $shareFile) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .overlay(alignment: .bottom) {
+                if let copiedNotice {
+                    Text(copiedNotice)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 16)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
             }
             .task {
                 await checkAddresses()
@@ -152,6 +174,31 @@ struct SiteGroupBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func summaryText() -> String {
+        var lines: [String] = []
+        for item in failed {
+            if !item.reason.isEmpty {
+                lines.append(item.reason)
+            }
+            lines.append(item.address)
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func copySummary() {
+        guard !failed.isEmpty else { return }
+        UIPasteboard.general.string = summaryText()
+        let message = "Broken addresses copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func shareBrokenAddresses() {
