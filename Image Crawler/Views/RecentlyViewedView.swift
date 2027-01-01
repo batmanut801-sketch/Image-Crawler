@@ -15,10 +15,12 @@ struct RecentlyViewedView: View {
     @ObservedObject private var store = ViewedImageStore.shared
 
     @State private var thumbnails: [String: Data] = [:]
+    @State private var imageURLs: [String: String] = [:]
     @State private var missing: Set<String> = []
     @State private var isLoading = true
     @State private var confirmingClear = false
     @State private var viewerRequest: ViewerRequest?
+    @State private var sharePayload: SharePayload?
 
     private var visibleEntries: [ViewedImageEntry] {
         store.entries.filter { !missing.contains($0.id) }
@@ -48,6 +50,15 @@ struct RecentlyViewedView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareRecentlyViewed()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(visibleEntries.isEmpty)
+                .accessibilityLabel("Share recently viewed")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Clear") {
                     confirmingClear = true
                 }
@@ -62,6 +73,7 @@ struct RecentlyViewedView: View {
             Button("Clear", role: .destructive) {
                 store.clear()
                 thumbnails = [:]
+                imageURLs = [:]
                 missing = []
             }
             Button("Cancel", role: .cancel) {}
@@ -73,6 +85,9 @@ struct RecentlyViewedView: View {
             Task { await loadThumbnails() }
         }) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
     }
 
@@ -143,6 +158,24 @@ struct RecentlyViewedView: View {
         return "Opened \(formatter.localizedString(for: date, relativeTo: Date()))"
     }
 
+    private func shareRecentlyViewed() {
+        let shown = visibleEntries
+        guard !shown.isEmpty else { return }
+        var lines: [String] = []
+        for entry in shown {
+            let name = entry.sessionName.isEmpty ? "Untitled crawl" : entry.sessionName
+            let address = imageURLs[entry.id] ?? ""
+            lines.append("\(name) — \(entry.width)×\(entry.height) px — \(address)")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("recently-viewed.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
     private func open(_ entry: ViewedImageEntry) {
         let databaseURL = SessionStore.directory(for: entry.sessionID).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
@@ -160,12 +193,14 @@ struct RecentlyViewedView: View {
     @MainActor
     private func loadThumbnails() async {
         var found: [String: Data] = [:]
+        var urls: [String: String] = [:]
         var gone = Set<String>()
         var openDatabases: [String: SessionDatabase] = [:]
         for entry in store.entries {
             if let database = openDatabases[entry.sessionID] {
                 if let record = await database.imageRecord(id: entry.imageID) {
                     found[entry.id] = record.thumbData
+                    urls[entry.id] = record.url
                 } else {
                     gone.insert(entry.id)
                 }
@@ -179,6 +214,7 @@ struct RecentlyViewedView: View {
             openDatabases[entry.sessionID] = database
             if let record = await database.imageRecord(id: entry.imageID) {
                 found[entry.id] = record.thumbData
+                urls[entry.id] = record.url
             } else {
                 gone.insert(entry.id)
             }
@@ -187,6 +223,7 @@ struct RecentlyViewedView: View {
             await database.close()
         }
         thumbnails = found
+        imageURLs = urls
         missing = gone
         isLoading = false
     }
