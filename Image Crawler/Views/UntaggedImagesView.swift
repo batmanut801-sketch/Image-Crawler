@@ -30,6 +30,7 @@ struct UntaggedImagesView: View {
     @State private var searchText = ""
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
+    @State private var sharePayload: SharePayload?
 
     private var totalCount: Int {
         groups.reduce(0) { $0 + $1.images.count }
@@ -85,7 +86,21 @@ struct UntaggedImagesView: View {
         }
         .navigationTitle("Untagged images")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    exportCSV()
+                } label: {
+                    Image(systemName: "tablecells")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Export CSV")
+            }
+        }
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images or sessions")
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .sheet(isPresented: Binding(
             get: { tagTarget != nil },
             set: { isOn in
@@ -236,6 +251,39 @@ struct UntaggedImagesView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func exportCSV() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for group in listed {
+            let sessionName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for record in group.images {
+                lines.append([
+                    sessionName.isEmpty ? "Untitled crawl" : sessionName,
+                    "\(record.width)",
+                    "\(record.height)",
+                    "\(record.byteSize)",
+                    record.url
+                ])
+            }
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("untagged-images.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func openTagPrompt(for record: ImageRecord, in group: SessionUntagged) {
