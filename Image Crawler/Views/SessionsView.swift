@@ -57,6 +57,9 @@ struct SessionsView: View {
     @State private var isRestoringDeleted = false
     @State private var clearTarget: SessionSummary?
     @State private var isClearingDeleted = false
+    @State private var showingRename = false
+    @State private var renameTarget: SessionSummary?
+    @State private var renameText = ""
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -282,6 +285,13 @@ struct SessionsView: View {
                                 } label: {
                                     Label("Clear deleted", systemImage: "trash.slash")
                                 }
+                            }
+                            Button {
+                                renameTarget = session
+                                renameText = session.name
+                                showingRename = true
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
                             }
                             Button {
                                 copyName(session.name)
@@ -567,6 +577,20 @@ struct SessionsView: View {
                  ? "Removes 1 image from “\(session.name)” for good. It cannot be restored afterwards."
                  : "Removes \(count) images from “\(session.name)” for good. They cannot be restored afterwards.")
         }
+        .alert("Rename session", isPresented: $showingRename) {
+            TextField("Session name", text: $renameText)
+            Button("Save") {
+                if let target = renameTarget {
+                    renameSession(target)
+                }
+                renameTarget = nil
+            }
+            Button("Cancel", role: .cancel) {
+                renameTarget = nil
+            }
+        } message: {
+            Text("The new name is saved with this session.")
+        }
         .onAppear {
             Task { await reload() }
         }
@@ -702,6 +726,27 @@ struct SessionsView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if copiedNotice == message {
                 copiedNotice = nil
+            }
+        }
+    }
+
+    private func renameSession(_ summary: SessionSummary) {
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !newName.isEmpty, newName != summary.name else { return }
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            if let database = try? SessionDatabase(fileURL: databaseURL) {
+                await database.setMeta("name", newName)
+                await database.close()
+            }
+            await reload()
+            let message = "Session renamed"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
             }
         }
     }
