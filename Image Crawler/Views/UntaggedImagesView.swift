@@ -41,6 +41,7 @@ struct UntaggedImagesView: View {
     @State private var tagTarget: TagTarget?
     @State private var tagText = ""
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
     @State private var selectedSessionID: String?
     @State private var sort: UntaggedImagesSort = .newest
 
@@ -169,6 +170,15 @@ struct UntaggedImagesView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    copySummary()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Copy summary")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     exportCSV()
                 } label: {
                     Image(systemName: "tablecells")
@@ -197,6 +207,18 @@ struct UntaggedImagesView: View {
         }
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
+        }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .task { await load() }
     }
@@ -356,6 +378,29 @@ struct UntaggedImagesView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func copySummary() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                lines.append("\(sessionName) — \(record.width)×\(record.height) px — \(record.url)")
+            }
+        }
+        guard !lines.isEmpty else { return }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = lines.count == 1 ? "Copied 1 image" : "Copied \(lines.count) images"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func exportCSV() {
