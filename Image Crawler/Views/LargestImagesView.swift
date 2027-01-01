@@ -16,6 +16,7 @@ struct LargestImagesView: View {
     @State private var entries: [Entry] = []
     @State private var sessionOptions: [SessionSummary] = []
     @State private var selectedSessionID: String?
+    @State private var searchText = ""
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
 
@@ -27,9 +28,23 @@ struct LargestImagesView: View {
         var id: String { "\(sessionID)-\(record.id)" }
     }
 
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     private var displayedEntries: [Entry] {
-        guard let selectedSessionID else { return entries }
-        return entries.filter { $0.sessionID == selectedSessionID }
+        var matched = entries
+        if let selectedSessionID {
+            matched = matched.filter { $0.sessionID == selectedSessionID }
+        }
+        guard !query.isEmpty else { return matched }
+        return matched.filter { entry in
+            if entry.record.url.lowercased().contains(query) { return true }
+            if entry.sessionName.lowercased().contains(query) { return true }
+            if let host = URL(string: entry.record.url)?.host?.lowercased(), host.contains(query) { return true }
+            if let sourceHost = URL(string: entry.record.sourcePage)?.host?.lowercased(), sourceHost.contains(query) { return true }
+            return false
+        }
     }
 
     private var selectedSessionName: String? {
@@ -61,8 +76,23 @@ struct LargestImagesView: View {
                     ScrollView {
                         VStack(spacing: 12) {
                             headerCard
-                            ForEach(displayedEntries) { entry in
-                                rowCard(entry)
+                            if displayedEntries.isEmpty {
+                                VStack(spacing: 10) {
+                                    Text("No image matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.center)
+                                    Button("Clear search") {
+                                        searchText = ""
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 20)
+                            } else {
+                                ForEach(displayedEntries) { entry in
+                                    rowCard(entry)
+                                }
                             }
                         }
                         .padding(16)
@@ -72,6 +102,7 @@ struct LargestImagesView: View {
         }
         .navigationTitle("Largest images")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images")
         .toolbar {
             if !entries.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
