@@ -291,6 +291,7 @@ struct AllSessionsOverviewView: View {
             "Sessions\t\(overview.sessionCount)",
             "Images\t\(overview.totalImages)",
             "Storage\t\(byteText(overview.totalBytes))",
+            "Pages\t\(overview.totalPages)",
             "Duplicates skipped\t\(overview.duplicatesSkipped)"
         ]
         if overview.blockedHostCount > 0 {
