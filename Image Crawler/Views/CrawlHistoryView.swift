@@ -9,6 +9,13 @@
 import SwiftUI
 
 struct CrawlHistoryView: View {
+    private struct ReCrawlRequest: Identifiable {
+        let address: String
+
+        var id: String { address }
+    }
+
+    @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = CrawlHistoryStore.shared
 
     @State private var sessionsByID: [String: SessionSummary] = [:]
@@ -17,6 +24,7 @@ struct CrawlHistoryView: View {
     @State private var openSession: SessionSummary?
     @State private var searchText = ""
     @State private var shareFile: SharePayload?
+    @State private var reCrawlRequest: ReCrawlRequest?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -75,6 +83,9 @@ struct CrawlHistoryView: View {
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
         }
+        .sheet(item: $reCrawlRequest) { request in
+            NewCrawlView(initialAddress: request.address)
+        }
         .confirmationDialog(
             "Clear crawl history?",
             isPresented: $confirmingClear,
@@ -102,23 +113,39 @@ struct CrawlHistoryView: View {
     }
 
     private func row(_ entry: CrawlHistoryEntry) -> some View {
-        let card = historyCard(entry)
-        return Group {
+        HStack(spacing: 12) {
             if let summary = sessionsByID[entry.sessionID] {
                 Button {
                     openSession = summary
                 } label: {
-                    card
+                    historyContent(entry, showsChevron: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open \(entry.sessionName)")
             } else {
-                card
+                historyContent(entry, showsChevron: false)
             }
+            Button {
+                reCrawlRequest = ReCrawlRequest(address: entry.startAddress)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .background(accent.opacity(0.12), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(entry.startAddress.isEmpty)
+            .accessibilityLabel("Crawl again")
         }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
     }
 
-    private func historyCard(_ entry: CrawlHistoryEntry) -> some View {
+    private func historyContent(_ entry: CrawlHistoryEntry, showsChevron: Bool) -> some View {
         HStack(spacing: 12) {
             Image(systemName: hasError(entry) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .font(.title3)
@@ -149,17 +176,12 @@ struct CrawlHistoryView: View {
                 }
             }
             Spacer(minLength: 8)
-            if sessionsByID[entry.sessionID] != nil {
+            if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-        )
         .contentShape(Rectangle())
     }
 
