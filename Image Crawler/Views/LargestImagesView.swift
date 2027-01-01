@@ -14,6 +14,8 @@ struct LargestImagesView: View {
 
     @State private var summariesByID: [String: SessionSummary] = [:]
     @State private var entries: [Entry] = []
+    @State private var sessionOptions: [SessionSummary] = []
+    @State private var selectedSessionID: String?
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
 
@@ -25,8 +27,18 @@ struct LargestImagesView: View {
         var id: String { "\(sessionID)-\(record.id)" }
     }
 
+    private var displayedEntries: [Entry] {
+        guard let selectedSessionID else { return entries }
+        return entries.filter { $0.sessionID == selectedSessionID }
+    }
+
+    private var selectedSessionName: String? {
+        guard let selectedSessionID else { return nil }
+        return sessionOptions.first { $0.id == selectedSessionID }?.name
+    }
+
     private var totalBytes: Int {
-        entries.reduce(0) { $0 + $1.record.byteSize }
+        displayedEntries.reduce(0) { $0 + $1.record.byteSize }
     }
 
     var body: some View {
@@ -41,14 +53,20 @@ struct LargestImagesView: View {
                     Text("Images saved in your sessions show up here, largest first.")
                 }
             } else {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        headerCard
-                        ForEach(entries) { entry in
-                            rowCard(entry)
+                VStack(spacing: 0) {
+                    sessionPicker
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            headerCard
+                            ForEach(displayedEntries) { entry in
+                                rowCard(entry)
+                            }
                         }
+                        .padding(16)
                     }
-                    .padding(16)
                 }
             }
         }
@@ -76,6 +94,33 @@ struct LargestImagesView: View {
         .task { await load() }
     }
 
+    private var sessionPicker: some View {
+        Menu {
+            Button("All sessions") {
+                selectedSessionID = nil
+            }
+            ForEach(sessionOptions) { session in
+                Button(session.name) {
+                    selectedSessionID = session.id
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .font(.footnote)
+                Text(selectedSessionName ?? "All sessions")
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityLabel("Filter by session")
+    }
+
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Total storage")
@@ -86,7 +131,9 @@ struct LargestImagesView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Text("\(entries.count) \(entries.count == 1 ? "image" : "images") across \(summariesByID.count) \(summariesByID.count == 1 ? "session" : "sessions")")
+            let shownCount = displayedEntries.count
+            let sessionCount = Set(displayedEntries.map { $0.sessionID }).count
+            Text("\(shownCount) \(shownCount == 1 ? "image" : "images") across \(sessionCount) \(sessionCount == 1 ? "session" : "sessions")")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -164,7 +211,7 @@ struct LargestImagesView: View {
 
     private func exportCSV() {
         var lines: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
-        for entry in entries {
+        for entry in displayedEntries {
             lines.append([
                 entry.sessionName,
                 "\(entry.record.width)",
@@ -210,9 +257,15 @@ struct LargestImagesView: View {
             }
         }
         summariesByID = byID
+        sessionOptions = summaries.filter { summary in
+            collected.contains { $0.sessionID == summary.id }
+        }
         entries = collected.sorted { lhs, rhs in
             if lhs.record.byteSize != rhs.record.byteSize { return lhs.record.byteSize > rhs.record.byteSize }
             return lhs.id < rhs.id
+        }
+        if let selectedSessionID, !sessionOptions.contains(where: { $0.id == selectedSessionID }) {
+            self.selectedSessionID = nil
         }
         isLoading = false
     }
