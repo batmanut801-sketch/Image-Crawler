@@ -97,6 +97,7 @@ struct HostCompareView: View {
     @State private var both: [ImageRecord] = []
     @State private var isLoading = true
     @State private var pickerSlot: PickerSlot?
+    @State private var slideshowRequest: SlideshowRequest?
 
     private struct HostImageEntry {
         let record: ImageRecord
@@ -141,6 +142,22 @@ struct HostCompareView: View {
         }
         .navigationTitle("Compare hosts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isLoading {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        startSlideshow()
+                    } label: {
+                        Image(systemName: "play.rectangle")
+                    }
+                    .disabled(both.isEmpty)
+                    .accessibilityLabel("Play slideshow")
+                }
+            }
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
+        }
         .task { await loadAll() }
         .sheet(item: $pickerSlot) { slot in
             let base = slot == .first ? secondHost : firstHost
@@ -314,6 +331,12 @@ struct HostCompareView: View {
         imagesByHost = grouped
         isLoading = false
         compute()
+    }
+
+    private func startSlideshow() {
+        let items = both.map { SlideshowItem(sessionID: summary.id, imageID: $0.id) }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: "\(firstHost) + \(secondHost)", items: items)
     }
 
     private func compute() {
