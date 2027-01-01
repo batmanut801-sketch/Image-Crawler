@@ -177,8 +177,11 @@ struct SessionsView: View {
         !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
     }
 
-    private func clearFilters() {
-        searchText = ""
+    private var hasNonSearchFilters: Bool {
+        notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
+    }
+
+    private func clearNonSearchFilters() {
         notedOnly = false
         starredOnly = false
         deletedOnly = false
@@ -189,6 +192,78 @@ struct SessionsView: View {
         dayFilter = nil
         monthFilter = nil
         yearFilter = nil
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        clearNonSearchFilters()
+    }
+
+    private var noMatchMessage: String {
+        if !query.isEmpty {
+            if pagesOnly { return "No crawl with pages matches “\(query)”." }
+            if deletedOnly { return "No crawl with deleted images matches “\(query)”." }
+            if notedOnly && starredOnly { return "No noted crawl with a starred image matches “\(query)”." }
+            if notedOnly { return "No noted crawl name matches “\(query)”." }
+            if starredOnly { return "No starred crawl name matches “\(query)”." }
+            return "No crawl name matches “\(query)”."
+        }
+        if let selectedStartHost {
+            var extras: [String] = []
+            if notedOnly { extras.append("noted") }
+            if starredOnly { extras.append("starred") }
+            if deletedOnly { extras.append("deleted") }
+            if pagesOnly { extras.append("paged") }
+            if extras.isEmpty {
+                return "No session started from \(selectedStartHost)."
+            }
+            return "No \(extras.joined(separator: " and ")) session started from \(selectedStartHost)."
+        }
+        if pagesOnly { return pagesOnlyNoMatchText }
+        if deletedOnly { return deletedOnlyNoMatchText }
+        if crawlLength != .any { return crawlLengthNoMatchText }
+        if imageCountFilter != .any { return imageCountNoMatchText }
+        if dayFilter != nil { return dayNoMatchText }
+        if monthFilter != nil { return monthNoMatchText }
+        if yearFilter != nil { return yearNoMatchText }
+        if notedOnly && starredOnly { return "No session is both noted and starred." }
+        if starredOnly { return "No session has a starred image." }
+        return "No session carries a note."
+    }
+
+    private var noMatchesView: some View {
+        ContentUnavailableView {
+            Label("No matches", systemImage: noMatchIcon)
+        } description: {
+            Text(noMatchMessage)
+        } actions: {
+            if !query.isEmpty {
+                Button("Clear search") {
+                    searchText = ""
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if hasNonSearchFilters {
+                showAllSessionsButton
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder
+    private var showAllSessionsButton: some View {
+        if query.isEmpty {
+            Button("Show all sessions") {
+                clearNonSearchFilters()
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            Button("Show all sessions") {
+                clearNonSearchFilters()
+            }
+            .buttonStyle(.bordered)
+        }
     }
 
     private var noMatchIcon: String {
@@ -360,92 +435,7 @@ struct SessionsView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
-                ContentUnavailableView {
-                    Label("No matches", systemImage: noMatchIcon)
-                } description: {
-                    if !query.isEmpty {
-                        if pagesOnly {
-                            Text("No crawl with pages matches “\(query)”.")
-                        } else if deletedOnly {
-                            Text("No crawl with deleted images matches “\(query)”.")
-                        } else if notedOnly && starredOnly {
-                            Text("No noted crawl with a starred image matches “\(query)”.")
-                        } else if notedOnly {
-                            Text("No noted crawl name matches “\(query)”.")
-                        } else if starredOnly {
-                            Text("No starred crawl name matches “\(query)”.")
-                        } else {
-                            Text("No crawl name matches “\(query)”.")
-                        }
-                    } else if let selectedStartHost {
-                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil, deletedOnly ? "deleted" : nil, pagesOnly ? "paged" : nil].compactMap { $0 }
-                        if extras.isEmpty {
-                            Text("No session started from \(selectedStartHost).")
-                        } else {
-                            Text("No \(extras.joined(separator: " and ")) session started from \(selectedStartHost).")
-                        }
-                    } else if pagesOnly {
-                        Text(pagesOnlyNoMatchText)
-                    } else if deletedOnly {
-                        Text(deletedOnlyNoMatchText)
-                    } else if crawlLength != .any {
-                        Text(crawlLengthNoMatchText)
-                    } else if imageCountFilter != .any {
-                        Text(imageCountNoMatchText)
-                    } else if dayFilter != nil {
-                        Text(dayNoMatchText)
-                    } else if monthFilter != nil {
-                        Text(monthNoMatchText)
-                    } else if yearFilter != nil {
-                        Text(yearNoMatchText)
-                    } else if notedOnly && starredOnly {
-                        Text("No session is both noted and starred.")
-                    } else if starredOnly {
-                        Text("No session has a starred image.")
-                    } else {
-                        Text("No session carries a note.")
-                    }
-                } actions: {
-                    if !query.isEmpty {
-                        Button("Clear search") {
-                            searchText = ""
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil {
-                        if query.isEmpty {
-                            Button("Show all sessions") {
-                                notedOnly = false
-                                starredOnly = false
-                                deletedOnly = false
-                                pagesOnly = false
-                                selectedStartHost = nil
-                                crawlLength = .any
-                                imageCountFilter = .any
-                                dayFilter = nil
-                                monthFilter = nil
-                                yearFilter = nil
-                            }
-                            .buttonStyle(.borderedProminent)
-                        } else {
-                            Button("Show all sessions") {
-                                notedOnly = false
-                                starredOnly = false
-                                deletedOnly = false
-                                pagesOnly = false
-                                selectedStartHost = nil
-                                crawlLength = .any
-                                imageCountFilter = .any
-                                dayFilter = nil
-                                monthFilter = nil
-                                yearFilter = nil
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                noMatchesView
             } else {
                 ForEach(filteredSessions) { session in
                     if isEditingList {
