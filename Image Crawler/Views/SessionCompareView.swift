@@ -78,6 +78,8 @@ struct SessionCompareView: View {
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
+    @State private var sharedSlideshowItems: [SlideshowItem] = []
+    @State private var slideshowRequest: SlideshowRequest?
 
     var body: some View {
         ZStack {
@@ -138,6 +140,15 @@ struct SessionCompareView: View {
             if firstStats != nil && secondStats != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        startSharedSlideshow()
+                    } label: {
+                        Image(systemName: "play.rectangle")
+                    }
+                    .disabled(sharedSlideshowItems.isEmpty)
+                    .accessibilityLabel("Play slideshow")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareComparison()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -172,6 +183,9 @@ struct SessionCompareView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
         .task { await load() }
     }
@@ -300,7 +314,28 @@ struct SessionCompareView: View {
             .frame(maxWidth: .infinity)
     }
 
+    private func startSharedSlideshow() {
+        guard !sharedSlideshowItems.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: "Shared images", items: sharedSlideshowItems)
+    }
+
+    private struct SessionImages {
+        let records: [ImageRecord]
+        let hashes: [Int64: String]
+    }
+
+    private func loadImages(from database: SessionDatabase) async -> SessionImages {
+        let records = await database.records()
+        var map: [Int64: String] = [:]
+        for item in await database.hashedImages() {
+            map[item.record.id] = item.hash
+        }
+        return SessionImages(records: records, hashes: map)
+    }
+
     private func load() async {
+        var firstImages: SessionImages?
+        var secondImages: SessionImages?
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: first.id).appendingPathComponent(SessionStore.databaseFileName)) {
             firstStats = await database.stats()
             firstPagesWithImages = await database.pages().filter { $0.imageCount > 0 }.count
@@ -308,6 +343,7 @@ struct SessionCompareView: View {
             firstDeleted = firstDeletedImages.count
             firstDeletedBytes = firstDeletedImages.reduce(0) { $0 + $1.byteSize }
             firstCrawlSeconds = await crawlDuration(in: database)
+            firstImages = await loadImages(from: database)
             await database.close()
         }
         if let database = try? SessionDatabase(fileURL: SessionStore.directory(for: second.id).appendingPathComponent(SessionStore.databaseFileName)) {
@@ -317,7 +353,20 @@ struct SessionCompareView: View {
             secondDeleted = secondDeletedImages.count
             secondDeletedBytes = secondDeletedImages.reduce(0) { $0 + $1.byteSize }
             secondCrawlSeconds = await crawlDuration(in: database)
+            secondImages = await loadImages(from: database)
             await database.close()
+        }
+        if let firstImages, let secondImages {
+            let secondURLs = Set(secondImages.records.map { $0.url })
+            let secondHashes = Set(secondImages.hashes.values)
+            sharedSlideshowItems = firstImages.records.filter { record in
+                if secondURLs.contains(record.url) { return true }
+                if let hash = firstImages.hashes[record.id], secondHashes.contains(hash) { return true }
+                return false
+            }
+            .map { SlideshowItem(sessionID: first.id, imageID: $0.id) }
+        } else {
+            sharedSlideshowItems = []
         }
         isLoading = false
     }
