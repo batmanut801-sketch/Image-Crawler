@@ -1254,6 +1254,11 @@ struct SessionRow: View {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file))
                     Text("·")
                     Text(summary.createdAt, style: .date)
+                    if let durationText = summary.durationText {
+                        Text("·")
+                        Text(durationText)
+                            .accessibilityLabel("Took \(durationText)")
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

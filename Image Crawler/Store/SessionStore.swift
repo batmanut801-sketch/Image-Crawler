@@ -99,6 +99,10 @@ enum SessionStore {
             let favourites = await database.favouriteCount()
             let deleted = await database.deletedCount()
             let deletedBytes = await database.deletedStorageBytes()
+            let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
+            let duration: Double? = (createdSeconds > 0 && finishedSeconds > 0 && finishedSeconds >= createdSeconds)
+                ? finishedSeconds - createdSeconds
+                : nil
             await database.close()
             summaries.append(SessionSummary(
                 id: entry.lastPathComponent,
@@ -115,7 +119,8 @@ enum SessionStore {
                 favouriteCount: favourites,
                 deletedCount: deleted,
                 deletedBytes: deletedBytes,
-                locked: locked
+                locked: locked,
+                durationSeconds: duration
             ))
         }
         let sorted = summaries.sorted { $0.createdAt > $1.createdAt }

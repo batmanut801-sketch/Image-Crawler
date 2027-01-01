@@ -70,8 +70,28 @@ struct SessionSummary: Identifiable, Hashable {
     var deletedCount: Int = 0
     var deletedBytes: Int = 0
     var locked: Bool = false
+    var durationSeconds: Double? = nil
 
     var host: String {
         URL(string: startURL)?.host ?? startURL
+    }
+
+    var durationText: String? {
+        guard let durationSeconds, durationSeconds >= 0 else { return nil }
+        return SessionSummary.formatDuration(durationSeconds)
+    }
+
+    static func formatDuration(_ seconds: Double) -> String {
+        guard seconds > 0 else { return "0s" }
+        let total = Int(seconds.rounded())
+        guard total > 0 else { return "< 1s" }
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        var parts: [String] = []
+        if hours > 0 { parts.append("\(hours)h") }
+        if minutes > 0 { parts.append("\(minutes)m") }
+        parts.append("\(secs)s")
+        return parts.joined(separator: " ")
     }
 }
