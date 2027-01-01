@@ -100,6 +100,7 @@ enum CrawlEngine {
         var blocked: Bool = false
         var title: String? = nil
         var crawlDelay: TimeInterval? = nil
+        var personTags: [String] = []
     }
 
     private struct ImageResult: Sendable {
@@ -259,8 +260,9 @@ enum CrawlEngine {
                             imagesQueued += 1
                             imagesFromPage += 1
                             let sourcePage = page.url.absoluteString
+                            let pageTags = page.personTags
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags, autoTagRules: autoTagRules, gate: gate)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags, autoTagRules: autoTagRules, pageTags: pageTags, gate: gate)
                                 return .image(result)
                             }
                         }
@@ -388,16 +390,18 @@ enum CrawlEngine {
                 guard data.count <= 8_000_000 else {
                     return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: [], images: [], errorDescription: "Page too large")
                 }
-                let parsed = HTMLParser.parse(html: decodeText(data), baseURL: finalURL)
+                let html = decodeText(data)
+                let parsed = HTMLParser.parse(html: html, baseURL: finalURL)
                 var working = parsed
-                if settings.fillAgeGate, let gate = AgeGate.dobForm(in: parsed.forms, pageText: HTMLParser.decodeText(data)) {
+                if settings.fillAgeGate, let gate = AgeGate.dobForm(in: parsed.forms, pageText: html) {
                     if let solved = await AgeGate.submit(gate, pageURL: finalURL, settings: settings, session: session) {
                         working = solved.page
                     }
                 }
                 let links = working.links.filter { acceptLink($0, settings: settings, allowedHosts: allowedHosts, pathScopes: pathScopes) }
                 let images = working.imageURLs.filter { acceptImage($0, settings: settings, allowedHosts: allowedHosts) }
-                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: working.title ?? parsed.title)
+                let personTags = PersonTagExtractor.tags(fromHTML: html, pageURL: finalURL, links: working.links, images: working.imageURLs)
+                return PageResult(url: finalURL, depth: depth, status: http.statusCode, links: links, images: images, errorDescription: nil, title: working.title ?? parsed.title, personTags: personTags)
             } catch {
                 if Task.isCancelled {
                     return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
@@ -421,6 +425,7 @@ enum CrawlEngine {
         deadline: Date?,
         carriedTags: TagCarryOver,
         autoTagRules: [AutoTagRule],
+        pageTags: [String],
         gate: CrawlGate?
     ) async -> ImageResult {
         // A continued session already holds this image: leave it untouched.
@@ -457,7 +462,7 @@ enum CrawlEngine {
             await limiter.release()
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
-        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database, carriedTags: carriedTags, autoTagRules: autoTagRules)
+        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database, carriedTags: carriedTags, autoTagRules: autoTagRules, pageTags: pageTags)
         result.crawlDelay = crawlDelay
         await limiter.release()
         return result
@@ -470,7 +475,8 @@ enum CrawlEngine {
         session: URLSession,
         database: SessionDatabase,
         carriedTags: TagCarryOver,
-        autoTagRules: [AutoTagRule]
+        autoTagRules: [AutoTagRule],
+        pageTags: [String]
     ) async -> ImageResult {
         if Task.isCancelled {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
@@ -523,6 +529,9 @@ enum CrawlEngine {
                 if !autoTagRules.isEmpty {
                     let formatLabel = CrawlEngine.formatLabel(for: ImageDecoding.format(of: data))
                     appliedTags.formUnion(AutoTagMatcher.tags(for: url.absoluteString, width: info.width, formatLabel: formatLabel, rules: autoTagRules))
+                }
+                if !pageTags.isEmpty {
+                    appliedTags.formUnion(pageTags)
                 }
                 if !appliedTags.isEmpty {
                     await database.setTags(ids: [imageID], tags: Array(appliedTags))
