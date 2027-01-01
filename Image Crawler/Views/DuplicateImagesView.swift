@@ -251,6 +251,11 @@ struct DuplicateImagesView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
+                                copyDuplicatesSummary()
+                            } label: {
+                                Label("Copy summary", systemImage: "doc.on.doc")
+                            }
+                            Button {
                                 exportDuplicatesCSV()
                             } label: {
                                 Label("Export CSV", systemImage: "tablecells")
@@ -431,6 +436,22 @@ struct DuplicateImagesView: View {
             await load()
             showNotice(moved > 0 ? "Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted" : "Nothing was trimmed")
         }
+    }
+
+    private func copyDuplicatesSummary() {
+        let shown = filteredGroups
+        guard !shown.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — duplicate images", ""]
+        for (index, group) in shown.enumerated() {
+            let copiesLabel = group.copies.count == 1 ? "1 copy" : "\(group.copies.count) copies"
+            lines.append("Group \(index + 1) — \(copiesLabel) · \(group.width) × \(group.height) px · \(byteText(group.duplicatedByteSize)) duplicated")
+            for copy in group.copies {
+                lines.append("  \(copy.sessionName) · \(copy.record.width) × \(copy.record.height) · \(byteText(copy.record.byteSize)) · \(copy.record.url)")
+            }
+            lines.append("")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showNotice("Duplicates copied")
     }
 
     private func exportDuplicatesCSV() {
