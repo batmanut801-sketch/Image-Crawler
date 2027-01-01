@@ -29,6 +29,7 @@ struct AllSessionsOverview {
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let deletedCounts: [String: Int]
+    let deletedBytesCounts: [String: Int]
     let hostCounts: [SessionStats.HostCount]
     let hostStorageBytes: [String: Int]
     let hostSessionCounts: [String: Int]
@@ -609,7 +610,8 @@ struct AllSessionsOverviewView: View {
                                     valueText: valueText(
                                         for: summary,
                                         starred: overview.favouriteCounts[summary.id] ?? 0,
-                                        deleted: overview.deletedCounts[summary.id] ?? 0
+                                        deleted: overview.deletedCounts[summary.id] ?? 0,
+                                        deletedBytes: overview.deletedBytesCounts[summary.id] ?? 0
                                     )
                                 )
                                 Image(systemName: "chevron.right")
@@ -696,7 +698,7 @@ struct AllSessionsOverviewView: View {
         }
     }
 
-    private func valueText(for summary: SessionSummary, starred: Int, deleted: Int) -> String {
+    private func valueText(for summary: SessionSummary, starred: Int, deleted: Int, deletedBytes: Int) -> String {
         let base: String
         switch sort {
         case .storage:
@@ -706,7 +708,7 @@ struct AllSessionsOverviewView: View {
         }
         var text = "\(base) · ★ \(starred)"
         if deleted > 0 {
-            text += " · \(deleted) deleted"
+            text += " · \(deleted) deleted · \(byteText(deletedBytes))"
         }
         return text
     }
@@ -1056,6 +1058,7 @@ struct AllSessionsOverviewView: View {
         var hostSessions: [String: Int] = [:]
         var favourites: [String: Int] = [:]
         var deletedCounts: [String: Int] = [:]
+        var deletedBytesCounts: [String: Int] = [:]
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
         var hashCopies: [String: Int] = [:]
@@ -1082,6 +1085,7 @@ struct AllSessionsOverviewView: View {
             await database.close()
             tags.formUnion(sessionTags)
             deletedCounts[summary.id] = sessionDeleted
+            deletedBytesCounts[summary.id] = sessionDeletedBytes
             totalDeleted += sessionDeleted
             totalDeletedBytes += sessionDeletedBytes
             if sessionDeleted > 0 {
@@ -1154,6 +1158,7 @@ struct AllSessionsOverviewView: View {
             rankedSessions: ranked,
             favouriteCounts: favourites,
             deletedCounts: deletedCounts,
+            deletedBytesCounts: deletedBytesCounts,
             hostCounts: sortedHosts,
             hostStorageBytes: hostBytes,
             hostSessionCounts: hostSessions
