@@ -58,6 +58,11 @@ final class ZipArchiveReader {
         entries[path] != nil
     }
 
+    /// The uncompressed size of one entry, or nil when the archive has no such entry.
+    func size(forPath path: String) -> Int? {
+        entries[path]?.uncompressedSize
+    }
+
     /// The bytes of one entry, or nil when the archive has no such entry.
     func data(forPath path: String) throws -> Data? {
         guard let entry = entries[path] else { return nil }

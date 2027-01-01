@@ -48,6 +48,8 @@ struct BackupView: View {
     @State private var pendingShareURL: URL?
     @State private var sharePayload: SharePayload?
     @State private var showingRestorePicker = false
+    @State private var restorePreviewRequest: RestorePreviewRequest?
+    @State private var pendingRestoreURL: URL?
 
     var body: some View {
         ScrollView {
@@ -79,11 +81,22 @@ struct BackupView: View {
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
         }
+        .sheet(item: $restorePreviewRequest, onDismiss: {
+            if let pendingRestoreURL {
+                self.pendingRestoreURL = nil
+                startRestore(from: pendingRestoreURL)
+            }
+        }) { request in
+            RestorePreviewView(archiveURL: request.url) { url in
+                pendingRestoreURL = url
+                restorePreviewRequest = nil
+            }
+        }
         .fileImporter(isPresented: $showingRestorePicker, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls):
                 if let url = urls.first {
-                    startRestore(from: url)
+                    restorePreviewRequest = RestorePreviewRequest(url: url)
                 }
             case .failure:
                 errorMessage = "The backup file could not be opened from Files."

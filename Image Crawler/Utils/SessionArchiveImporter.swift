@@ -49,6 +49,19 @@ enum ArchiveImportError: Error, LocalizedError {
 
 typealias ArchiveImportProgressHandler = @MainActor @Sendable (_ fraction: Double, _ message: String) -> Void
 
+struct ArchivePreviewSession: Identifiable {
+    let id = UUID()
+    let name: String
+    let imageCount: Int
+}
+
+struct ArchivePreview {
+    let exportedDate: Date?
+    let sessions: [ArchivePreviewSession]
+    let totalImages: Int
+    let totalBytes: Int
+}
+
 enum SessionArchiveImporter {
     /// The session export's manifest header line.
     private static let singleHeader = "Image Crawler session export"
@@ -212,6 +225,69 @@ enum SessionArchiveImporter {
             restoredTags: restoredTags,
             restoredNotes: restoredNotes,
             skippedImages: skipped
+        )
+    }
+
+    /// Reads an archive's manifest without restoring anything, telling what
+    /// sessions and images it holds and how much space they take.
+    static func previewArchive(at url: URL) async throws -> ArchivePreview {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let reader: ZipArchiveReader
+        do {
+            reader = try ZipArchiveReader(url: url)
+        } catch ZipArchiveError.unsupported(let message) {
+            throw ArchiveImportError.failed(message)
+        } catch ZipArchiveError.unreadable {
+            throw ArchiveImportError.failed("The file could not be opened. Make sure it is still available in the Files app and try again.")
+        } catch {
+            throw ArchiveImportError.notArchive
+        }
+
+        guard let manifestPath = findManifest(in: reader.paths) else {
+            throw ArchiveImportError.missingManifest
+        }
+        let manifestData: Data?
+        do {
+            manifestData = try reader.data(forPath: manifestPath)
+        } catch {
+            throw ArchiveImportError.corruptManifest
+        }
+        guard let manifestData, let manifestText = String(data: manifestData, encoding: .utf8) else {
+            throw ArchiveImportError.missingManifest
+        }
+
+        let folderPrefix = directoryPrefix(of: manifestPath)
+        let sections = try parseManifest(manifestText).filter { !$0.images.isEmpty }
+        guard !sections.isEmpty else { throw ArchiveImportError.emptyArchive }
+
+        var rows: [ArchivePreviewSession] = []
+        var totalImages = 0
+        var totalBytes = 0
+        for section in sections {
+            var count = 0
+            for image in section.images {
+                let path = folderPrefix + image.path
+                guard reader.contains(path) else { continue }
+                count += 1
+                totalBytes += reader.size(forPath: path) ?? 0
+            }
+            guard count > 0 else { continue }
+            let trimmed = section.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(ArchivePreviewSession(name: trimmed.isEmpty ? "Imported session" : trimmed, imageCount: count))
+            totalImages += count
+        }
+        guard totalImages > 0 else { throw ArchiveImportError.emptyArchive }
+        return ArchivePreview(
+            exportedDate: parseExportedDate(in: manifestText),
+            sessions: rows,
+            totalImages: totalImages,
+            totalBytes: totalBytes
         )
     }
 
@@ -446,6 +522,18 @@ enum SessionArchiveImporter {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         return formatter.date(from: text)
+    }
+
+    private static func parseExportedDate(in manifestText: String) -> Date? {
+        for line in manifestText.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("Exported:") else { continue }
+            let value = String(trimmed.dropFirst("Exported:".count)).trimmingCharacters(in: .whitespaces)
+            if let date = parseDate(value) {
+                return date
+            }
+        }
+        return nil
     }
 
     // MARK: - Helpers
