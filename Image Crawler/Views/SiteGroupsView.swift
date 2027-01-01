@@ -43,6 +43,7 @@ struct SiteGroupsView: View {
     @State private var showingCompare = false
     @State private var sortByName = false
     @State private var kindFilter: SiteGroupKindFilter = .all
+    @State private var brokenLinksGroup: SiteGroup?
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -204,6 +205,9 @@ struct SiteGroupsView: View {
             }
             .sheet(item: $sharePayload) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .sheet(item: $brokenLinksGroup) { group in
+                SiteGroupBrokenLinksView(groupName: group.name, addresses: group.sites)
             }
             .navigationDestination(isPresented: $showingCompare) {
                 SiteGroupCompareView()
@@ -570,6 +574,12 @@ struct SiteGroupsView: View {
             } label: {
                 Label("Save for later", systemImage: "clock")
             }
+            Button {
+                brokenLinksGroup = group
+            } label: {
+                Label("Check image links", systemImage: "link")
+            }
+            .disabled(group.sites.isEmpty)
             if !group.isBuiltIn {
                 Button {
                     editor = GroupEditorRequest(id: group.id, group: group)

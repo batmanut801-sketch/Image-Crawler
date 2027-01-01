@@ -1,0 +1,188 @@
+//
+//  SiteGroupBrokenLinksView.swift
+//  Image Crawler
+//
+//  Asks the network whether each address of a site group still responds and
+//  lists the ones that fail with the status or error.
+//
+
+import SwiftUI
+
+struct SiteGroupBrokenLinksView: View {
+    let groupName: String
+    let addresses: [String]
+
+    @Environment(\.dismiss) private var dismiss
+
+    private struct BrokenAddress: Identifiable {
+        let address: String
+        let reason: String
+
+        var id: String { address }
+    }
+
+    @State private var failed: [BrokenAddress] = []
+    @State private var checkedCount = 0
+    @State private var isLoading = true
+    @State private var isChecking = false
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(.systemGroupedBackground).ignoresSafeArea()
+                if isLoading {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("Checking addresses…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        headerCard
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                            .padding(.bottom, 8)
+                        if failed.isEmpty {
+                            emptyState
+                        } else {
+                            List {
+                                ForEach(failed) { item in
+                                    row(item)
+                                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                        .listRowBackground(Color.clear)
+                                        .listRowSeparator(.hidden)
+                                }
+                            }
+                            .listStyle(.insetGrouped)
+                            .scrollContentBackground(.hidden)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Broken addresses")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await checkAddresses() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(isLoading || isChecking)
+                    .accessibilityLabel("Check again")
+                }
+            }
+            .task {
+                await checkAddresses()
+            }
+        }
+    }
+
+    private var headerCard: some View {
+        HStack(spacing: 16) {
+            headerStat(title: "Addresses checked", value: "\(checkedCount)", color: .primary)
+            Divider()
+                .frame(height: 34)
+            headerStat(title: "Failed", value: "\(failed.count)", color: failed.isEmpty ? .primary : .orange)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func headerStat(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("Every address still responds", systemImage: "checkmark.circle")
+        } description: {
+            Text(checkedCount == 1
+                 ? "The 1 address in “\(groupName)” answered when checked."
+                 : "All \(checkedCount) addresses in “\(groupName)” answered when checked.")
+        }
+    }
+
+    private func row(_ item: BrokenAddress) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.address)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            Text(item.reason)
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    @MainActor
+    private func checkAddresses() async {
+        guard !isChecking else { return }
+        isChecking = true
+        isLoading = true
+        failed = []
+        let targets = addresses.filter { address in
+            guard let scheme = URL(string: address)?.scheme?.lowercased() else { return false }
+            return scheme == "http" || scheme == "https"
+        }
+        checkedCount = targets.count
+        guard !targets.isEmpty else {
+            failed = []
+            isLoading = false
+            isChecking = false
+            return
+        }
+        let session = ImageLinkChecker.makeSession()
+        let limiter = AsyncLimiter(limit: 6)
+        var failures: [BrokenAddress] = []
+        await withTaskGroup(of: BrokenAddress?.self) { group in
+            for address in targets {
+                group.addTask {
+                    await limiter.acquire()
+                    let reason = await ImageLinkChecker.check(urlString: address, session: session)
+                    await limiter.release()
+                    if let reason {
+                        return BrokenAddress(address: address, reason: reason)
+                    }
+                    return nil
+                }
+            }
+            for await result in group {
+                if let result {
+                    failures.append(result)
+                }
+            }
+        }
+        session.finishTasksAndInvalidate()
+        let order = Dictionary(uniqueKeysWithValues: targets.enumerated().map { ($1, $0) })
+        failed = failures.sorted { (order[$0.address] ?? 0) < (order[$1.address] ?? 0) }
+        isLoading = false
+        isChecking = false
+    }
+}
