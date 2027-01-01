@@ -33,6 +33,12 @@ struct AllSessionsOverview {
         var id: Int { year }
     }
 
+    struct MostActiveWeekday {
+        let weekday: Int
+        let sessionCount: Int
+        let imageCount: Int
+    }
+
     let sessionCount: Int
     let totalImages: Int
     let totalBytes: Int
@@ -55,6 +61,7 @@ struct AllSessionsOverview {
     let busiestDay: BusiestDay?
     let busiestMonth: BusiestMonth?
     let busiestYear: BusiestYear?
+    let mostActiveWeekday: MostActiveWeekday?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let deletedCounts: [String: Int]
@@ -181,6 +188,7 @@ struct AllSessionsOverviewView: View {
                         busiestDayCard
                         busiestMonthCard
                         busiestYearCard
+                        mostActiveWeekdayCard
                     }
                     .padding(16)
                 }
@@ -1094,6 +1102,38 @@ struct AllSessionsOverviewView: View {
         return "\(sessions) · \(images)"
     }
 
+    private var mostActiveWeekdayCard: some View {
+        card(title: "Most active weekday") {
+            if let active = overview?.mostActiveWeekday {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(weekdayName(active.weekday))
+                        .font(.footnote.weight(.medium))
+                    Text(mostActiveWeekdayCaption(active))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } else {
+                Text("No sessions saved yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func weekdayName(_ weekday: Int) -> String {
+        let symbols = Calendar.current.weekdaySymbols
+        let index = weekday - 1
+        guard symbols.indices.contains(index) else { return "" }
+        return symbols[index]
+    }
+
+    private func mostActiveWeekdayCaption(_ active: AllSessionsOverview.MostActiveWeekday) -> String {
+        let sessions = "\(active.sessionCount) \(active.sessionCount == 1 ? "session" : "sessions") started"
+        let images = "\(active.imageCount) \(active.imageCount == 1 ? "image" : "images") added"
+        return "\(sessions) · \(images)"
+    }
+
     private func openLargest(_ entry: LargestImageEntry) {
         let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
@@ -1538,6 +1578,21 @@ struct AllSessionsOverviewView: View {
                 return lhs.year < rhs.year
             }
 
+        var weekdayCounts: [Int: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            let weekday = calendar.component(.weekday, from: summary.createdAt)
+            var entry = weekdayCounts[weekday] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            weekdayCounts[weekday] = entry
+        }
+        let mostActiveWeekday = weekdayCounts
+            .map { AllSessionsOverview.MostActiveWeekday(weekday: $0.key, sessionCount: $0.value.sessions, imageCount: $0.value.images) }
+            .max { lhs, rhs in
+                if lhs.sessionCount != rhs.sessionCount { return lhs.sessionCount < rhs.sessionCount }
+                return lhs.weekday > rhs.weekday
+            }
+
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         let blockedHostCount = Set(CrawlSettings.terms(from: settingsStore.settings.skipHostsText)).count
         let sortedHosts = hosts
@@ -1567,6 +1622,7 @@ struct AllSessionsOverviewView: View {
             busiestDay: busiestDay,
             busiestMonth: busiestMonth,
             busiestYear: busiestYear,
+            mostActiveWeekday: mostActiveWeekday,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             deletedCounts: deletedCounts,
