@@ -23,8 +23,10 @@ struct CrawlLaterView: View {
 
     @ObservedObject private var store = CrawlLaterStore.shared
     @EnvironmentObject private var settingsStore: SettingsStore
+    @Environment(\.appAccentColor) private var accent
     @State private var inputText = ""
     @State private var sort: CrawlLaterSort = .newest
+    @State private var pinnedOnly = false
     @State private var target: CrawlTarget?
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
@@ -53,8 +55,9 @@ struct CrawlLaterView: View {
     }
 
     private var filteredAddresses: [String] {
-        guard !query.isEmpty else { return displayedAddresses }
-        return displayedAddresses.filter { address in
+        let base = pinnedOnly ? displayedAddresses.filter { store.isPinned($0) } : displayedAddresses
+        guard !query.isEmpty else { return base }
+        return base.filter { address in
             address.lowercased().contains(query) || host(of: address).lowercased().contains(query)
         }
     }
@@ -84,6 +87,11 @@ struct CrawlLaterView: View {
                     searchField
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
+                    if pinnedOnly {
+                        pinnedFilterChip
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     if filteredAddresses.isEmpty {
                         noMatchCard
                             .padding(.horizontal, 16)
@@ -167,6 +175,17 @@ struct CrawlLaterView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !store.addresses.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $pinnedOnly) {
+                            Text("All addresses").tag(false)
+                            Text("Pinned only").tag(true)
+                        }
+                    } label: {
+                        Image(systemName: pinnedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter addresses")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareAddresses()
@@ -269,16 +288,63 @@ struct CrawlLaterView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private var pinnedFilterChip: some View {
+        HStack {
+            Button {
+                pinnedOnly = false
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text("Pinned only")
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove Pinned only filter")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var noMatchText: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return "No address matches “\(trimmed)”."
+        }
+        if pinnedOnly {
+            return "No pinned addresses yet. Pin an address from its context menu to keep it at the top."
+        }
+        return "No addresses to show."
+    }
+
     private var noMatchCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("No address matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+            Text(noMatchText)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Button("Clear search") {
-                searchText = ""
+            HStack(spacing: 8) {
+                if !searchText.isEmpty {
+                    Button("Clear search") {
+                        searchText = ""
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                if pinnedOnly {
+                    Button("Show all addresses") {
+                        pinnedOnly = false
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
