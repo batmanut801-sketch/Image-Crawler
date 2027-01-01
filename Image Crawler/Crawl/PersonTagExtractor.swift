@@ -31,6 +31,17 @@ enum PersonTagExtractor {
     private static let countyRegex = try! NSRegularExpression(pattern: #"\bcounty\s*[:\-–]\s*([A-Za-z][^\n]{1,45})"#, options: [.caseInsensitive])
     private static let zipRegex = try! NSRegularExpression(pattern: #"\b(?:zip|zip\s*code|postal\s*code|postcode)\s*[:\-–]\s*([A-Za-z0-9][A-Za-z0-9 -]{2,12})"#, options: [.caseInsensitive])
     private static let nicknameRegex = try! NSRegularExpression(pattern: #"\b(?:nickname|nick\s*name|username|user\s*name|handle|screen\s*name|alias)\s*[:\-–]\s*@?([A-Za-z0-9._-]{2,40})"#, options: [.caseInsensitive])
+    private static let phoneLabelRegex = try! NSRegularExpression(pattern: #"\b(?:phone|tel|telephone|mobile|cell|whatsapp|contact\s*number|call)\b[^\n\d+]{0,15}(\+?\d[\d\s().-]{6,}\d)"#, options: [.caseInsensitive])
+    private static let phoneUSRegex = try! NSRegularExpression(pattern: #"(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b"#, options: [])
+    private static let phoneIntlRegex = try! NSRegularExpression(pattern: #"\+\d[\d\s().-]{7,}\d"#, options: [])
+    private static let tellHrefRegex = try! NSRegularExpression(pattern: #"tel:([+\d().\s-]{7,})"#, options: [.caseInsensitive])
+    private static let isoDateRegex = try! NSRegularExpression(pattern: #"\b\d{4}-\d{1,2}-\d{1,2}\b"#, options: [])
+    private static let slashDateRegex = try! NSRegularExpression(pattern: #"\b\d{1,2}/\d{1,2}/\d{2,4}\b"#, options: [])
+    private static let monthDayYearRegex = try! NSRegularExpression(pattern: #"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b"#, options: [.caseInsensitive])
+    private static let dayMonthYearRegex = try! NSRegularExpression(pattern: #"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?,?\s+\d{4}\b"#, options: [.caseInsensitive])
+    private static let monthYearRegex = try! NSRegularExpression(pattern: #"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{4}\b"#, options: [.caseInsensitive])
+    private static let datetimeAttrRegex = try! NSRegularExpression(pattern: #"datetime\s*=\s*["']([^"']+)["']"#, options: [.caseInsensitive])
+    private static let clippingRegex = try! NSRegularExpression(pattern: #"\b(?:obituary|obituaries|clipping|clippings|newspaper|newspapers|press|archive|announcement|announcements|memorial|birth\s+announcement|wedding|engagement|graduation)\b"#, options: [.caseInsensitive])
 
     private static let stopWords: Set<String> = [
         "user", "users", "profile", "profiles", "member", "members", "people",
@@ -44,6 +55,7 @@ enum PersonTagExtractor {
         var personTags = Set<String>()
         var contactTags = Set<String>()
         var linkTags = Set<String>()
+        var dateTags = Set<String>()
         var nameCandidates: [String] = []
 
         mutating func addGiven(_ raw: String) {
@@ -126,6 +138,40 @@ enum PersonTagExtractor {
             contactTags.insert(value)
         }
 
+        mutating func addPhone(_ raw: String) {
+            let digits = raw.filter { $0.isNumber }
+            guard digits.count >= 7, digits.count <= 15 else { return }
+            personTags.insert(digits)
+            let formatted = raw
+                .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+                .joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .,;:()[]\"'"))
+                .lowercased()
+            if formatted.count >= 7, formatted.count <= 30, formatted != digits {
+                personTags.insert(formatted)
+            }
+            personSignal = true
+        }
+
+        mutating func recordDate(_ raw: String) {
+            let cleaned = raw
+                .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" })
+                .joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .,;:!?\"'()[]{}"))
+                .lowercased()
+            guard cleaned.count >= 4, cleaned.count <= 40 else { return }
+            if dateTags.count < 12 || dateTags.contains(cleaned) {
+                dateTags.insert(cleaned)
+            }
+            if let match = PersonTagExtractor.firstCapture(PersonTagExtractor.yearRegex, in: cleaned, group: 1),
+               let year = Int(match) {
+                let upper = Calendar.current.component(.year, from: Date()) + 1
+                if year >= 1900, year <= upper {
+                    personTags.insert("\(year)")
+                }
+            }
+        }
+
         mutating func addHandle(_ raw: String) {
             var value = raw.trimmingCharacters(in: CharacterSet(charactersIn: " @.,;:()[]\"'"))
             if value.lowercased().hasPrefix("@") {
@@ -145,9 +191,15 @@ enum PersonTagExtractor {
             linkTags.insert(value)
         }
 
+        mutating func scanDates(_ raw: String) {
+            for date in PersonTagExtractor.dateMatches(in: raw) {
+                recordDate(date)
+            }
+        }
+
         func finished() -> [String] {
             guard personSignal else { return [] }
-            let combined = personTags.union(contactTags).union(linkTags)
+            let combined = personTags.union(contactTags).union(linkTags).union(dateTags)
             return combined.filter { tag in
                 !tag.isEmpty && tag.count <= 200 && !PersonTagExtractor.stopWords.contains(tag)
             }.sorted()
@@ -191,7 +243,16 @@ enum PersonTagExtractor {
             case "og:description", "description":
                 scanText(content, into: &collector)
             default:
-                break
+                if key.contains("phone") || key.contains("tel") {
+                    collector.addPhone(content)
+                }
+                if key.contains("date") || key.contains("time") || key.contains("birth") {
+                    collector.scanDates(content)
+                    if key.contains("birth") {
+                        collector.addYear(from: content)
+                        collector.personSignal = true
+                    }
+                }
             }
         }
 
@@ -231,7 +292,11 @@ enum PersonTagExtractor {
                 case "familyname":
                     collector.addFamily(value)
                 case "birthdate":
+                    collector.scanDates(value)
                     collector.addYear(from: value)
+                    collector.personSignal = true
+                case "telephone", "phone":
+                    collector.addPhone(value)
                 case "age":
                     collector.addAge(value)
                 case "addressregion":
@@ -266,6 +331,33 @@ enum PersonTagExtractor {
         }
         for handle in captures(handleRegex, in: text, group: 1) {
             collector.addHandle(handle)
+        }
+        for phone in captures(phoneLabelRegex, in: text, group: 1) {
+            collector.addPhone(phone)
+        }
+        for raw in captures(tellHrefRegex, in: html, group: 1) {
+            collector.addPhone(raw)
+        }
+        for phone in captures(phoneUSRegex, in: text, group: 0) {
+            collector.addPhone(phone)
+        }
+        for phone in captures(phoneIntlRegex, in: text, group: 0) {
+            collector.addPhone(phone)
+        }
+
+        // Dates, years and birth dates.
+        collector.scanDates(text)
+        for raw in captures(datetimeAttrRegex, in: html, group: 1) {
+            collector.scanDates(raw)
+        }
+
+        // A newspaper clipping or announcement page often shows the date and a
+        // person's name without any profile markup.
+        if !collector.personSignal, !collector.dateTags.isEmpty, hasClippingWord(in: text) {
+            for candidate in collector.nameCandidates where isLikelyPersonName(candidate) {
+                collector.addFullName(candidate)
+                break
+            }
         }
 
         // The page's heading and share titles often hold the person's full name.
@@ -337,7 +429,9 @@ enum PersonTagExtractor {
             collector.addHandle(raw)
         }
         if let raw = dictionary["birthDate"] as? String {
+            collector.scanDates(raw)
             collector.addYear(from: raw)
+            collector.personSignal = true
         }
         if let raw = dictionary["age"] as? String {
             collector.addAge(raw)
@@ -409,7 +503,9 @@ enum PersonTagExtractor {
         }
         for match in birthRegex.matches(in: text, options: [], range: NSRange(location: 0, length: (text as NSString).length)) {
             let found = (text as NSString).substring(with: match.range(at: 0))
+            collector.scanDates(found)
             collector.addYear(from: found)
+            collector.personSignal = true
         }
         for match in stateRegex.matches(in: text, options: [], range: NSRange(location: 0, length: (text as NSString).length)) {
             if match.numberOfRanges >= 2 {
@@ -435,6 +531,42 @@ enum PersonTagExtractor {
     }
 
     // MARK: - Helpers
+
+    private static func dateMatches(in text: String) -> [String] {
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        var results: [String] = []
+        for regex in [isoDateRegex, slashDateRegex, monthDayYearRegex, dayMonthYearRegex, monthYearRegex] {
+            for match in regex.matches(in: text, options: [], range: range) {
+                let value = ns.substring(with: match.range(at: 0))
+                if !results.contains(value) {
+                    results.append(value)
+                }
+            }
+        }
+        return results
+    }
+
+    private static func hasClippingWord(in text: String) -> Bool {
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        return clippingRegex.firstMatch(in: text, options: [], range: range) != nil
+    }
+
+    private static func isLikelyPersonName(_ raw: String) -> Bool {
+        let segments = raw.components(separatedBy: CharacterSet(charactersIn: "|•·\n"))
+        guard let first = segments.first else { return false }
+        let tokens = first
+            .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," })
+            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: " \"'()[]")) }
+            .filter { !$0.isEmpty }
+        guard tokens.count >= 2, tokens.count <= 4 else { return false }
+        return tokens.allSatisfy { token in
+            let lower = token.lowercased()
+            guard !stopWords.contains(lower) else { return false }
+            return token.range(of: #"^[A-Za-z][A-Za-z'.-]*$"#, options: .regularExpression) != nil
+        }
+    }
 
     private static func nameToken(_ raw: String) -> String? {
         let value = raw.trimmingCharacters(in: CharacterSet(charactersIn: " .,;:!?\"'()[]{}"))
