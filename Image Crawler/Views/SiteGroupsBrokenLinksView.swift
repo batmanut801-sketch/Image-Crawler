@@ -32,6 +32,13 @@ struct SiteGroupsBrokenLinksView: View {
         let failures: [BrokenAddress]
     }
 
+    private enum GroupSort: String, CaseIterable, Identifiable {
+        case mostFailed = "Most failed"
+        case nameAZ = "Name A to Z"
+
+        var id: String { rawValue }
+    }
+
     @State private var failedGroups: [GroupFailures] = []
     @State private var checkedCount = 0
     @State private var isLoading = true
@@ -39,6 +46,7 @@ struct SiteGroupsBrokenLinksView: View {
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
     @State private var browserTarget: BrowserTarget?
+    @State private var sort: GroupSort = .mostFailed
     @State private var searchText = ""
 
     private var query: String {
@@ -57,6 +65,25 @@ struct SiteGroupsBrokenLinksView: View {
             }
             guard !matches.isEmpty else { return nil }
             return GroupFailures(id: group.id, name: group.name, failures: matches)
+        }
+    }
+
+    private var listedGroups: [GroupFailures] {
+        let matched = filteredGroups
+        switch sort {
+        case .mostFailed:
+            return matched.enumerated().sorted { lhs, rhs in
+                if lhs.element.failures.count != rhs.element.failures.count {
+                    return lhs.element.failures.count > rhs.element.failures.count
+                }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
+        case .nameAZ:
+            return matched.enumerated().sorted { lhs, rhs in
+                let order = lhs.element.name.localizedCaseInsensitiveCompare(rhs.element.name)
+                if order != .orderedSame { return order == .orderedAscending }
+                return lhs.offset < rhs.offset
+            }.map(\.element)
         }
     }
 
@@ -88,7 +115,7 @@ struct SiteGroupsBrokenLinksView: View {
                         } else {
                             ScrollView {
                                 VStack(spacing: 12) {
-                                    ForEach(filteredGroups) { group in
+                                    ForEach(listedGroups) { group in
                                         groupCard(group)
                                     }
                                 }
@@ -109,12 +136,25 @@ struct SiteGroupsBrokenLinksView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(GroupSort.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .disabled(failedGroups.isEmpty || isLoading)
+                    .accessibilityLabel("Sort groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         saveAllForLater()
                     } label: {
                         Image(systemName: "clock")
                     }
-                    .disabled(filteredGroups.isEmpty || isLoading)
+                    .disabled(listedGroups.isEmpty || isLoading)
                     .accessibilityLabel("Save all addresses for later")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -123,7 +163,7 @@ struct SiteGroupsBrokenLinksView: View {
                     } label: {
                         Image(systemName: "tablecells")
                     }
-                    .disabled(filteredGroups.isEmpty || isLoading)
+                    .disabled(listedGroups.isEmpty || isLoading)
                     .accessibilityLabel("Export CSV")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -132,7 +172,7 @@ struct SiteGroupsBrokenLinksView: View {
                     } label: {
                         Image(systemName: "doc.on.doc")
                     }
-                    .disabled(filteredGroups.isEmpty || isLoading)
+                    .disabled(listedGroups.isEmpty || isLoading)
                     .accessibilityLabel("Copy summary")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -141,7 +181,7 @@ struct SiteGroupsBrokenLinksView: View {
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .disabled(filteredGroups.isEmpty || isLoading)
+                    .disabled(listedGroups.isEmpty || isLoading)
                     .accessibilityLabel("Share broken addresses")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -304,7 +344,7 @@ struct SiteGroupsBrokenLinksView: View {
     }
 
     private func saveAllForLater() {
-        let listed = filteredGroups
+        let listed = listedGroups
         guard !listed.isEmpty else { return }
         var added = 0
         for group in listed {
@@ -338,7 +378,7 @@ struct SiteGroupsBrokenLinksView: View {
 
     private func summaryText() -> String {
         var lines: [String] = []
-        for group in filteredGroups {
+        for group in listedGroups {
             lines.append(group.name)
             for item in group.failures {
                 if !item.reason.isEmpty {
@@ -352,7 +392,7 @@ struct SiteGroupsBrokenLinksView: View {
     }
 
     private func copySummary() {
-        guard !filteredGroups.isEmpty else { return }
+        guard !listedGroups.isEmpty else { return }
         UIPasteboard.general.string = summaryText()
         let message = "Broken addresses copied"
         copiedNotice = message
@@ -365,9 +405,9 @@ struct SiteGroupsBrokenLinksView: View {
     }
 
     private func exportCSV() {
-        guard !filteredGroups.isEmpty else { return }
+        guard !listedGroups.isEmpty else { return }
         var lines: [[String]] = [["Group", "Status", "Address"]]
-        for group in filteredGroups {
+        for group in listedGroups {
             for item in group.failures {
                 lines.append([group.name, item.reason, item.address])
             }
@@ -390,9 +430,9 @@ struct SiteGroupsBrokenLinksView: View {
     }
 
     private func shareBrokenAddresses() {
-        guard !filteredGroups.isEmpty else { return }
+        guard !listedGroups.isEmpty else { return }
         var lines: [String] = []
-        for group in filteredGroups {
+        for group in listedGroups {
             for item in group.failures {
                 let comment = [group.name, item.reason].filter { !$0.isEmpty }.joined(separator: " · ")
                 lines.append("# \(comment)")
