@@ -33,6 +33,12 @@ struct AllSessionsOverview {
         var id: Int { year }
     }
 
+    struct DaySessionsTarget: Identifiable, Hashable {
+        let date: Date
+
+        var id: Date { date }
+    }
+
     struct MostActiveWeekday {
         let weekday: Int
         let sessionCount: Int
@@ -177,6 +183,7 @@ struct AllSessionsOverviewView: View {
     @State private var showingMonths = false
     @State private var showingYears = false
     @State private var yearSessions: AllSessionsOverview.YearSessionsTarget?
+    @State private var daySessions: AllSessionsOverview.DaySessionsTarget?
 
     var body: some View {
         ZStack {
@@ -308,6 +315,9 @@ struct AllSessionsOverviewView: View {
         }
         .navigationDestination(item: $yearSessions) { target in
             SessionsView(initialYear: target.year)
+        }
+        .navigationDestination(item: $daySessions) { target in
+            SessionsView(initialDay: target.date)
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -1015,6 +1025,13 @@ struct AllSessionsOverviewView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        daySessions = AllSessionsOverview.DaySessionsTarget(date: busiest.date)
+                    } label: {
+                        Label("View sessions", systemImage: "calendar")
+                    }
+                }
             } else {
                 Text("No sessions started in the last fourteen days.")
                     .font(.footnote)
