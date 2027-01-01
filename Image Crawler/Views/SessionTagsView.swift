@@ -114,6 +114,15 @@ struct SessionTagsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(visibleTags.isEmpty)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareTags()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -243,6 +252,23 @@ struct SessionTagsView: View {
         guard !tag.isEmpty else { return }
         UIPasteboard.general.string = tag
         let message = "Tag copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func copySummary() {
+        let listed = visibleTags
+        guard !listed.isEmpty else { return }
+        let text = listed.map { item in
+            "\(item.tag) — \(item.count) \(item.count == 1 ? "image" : "images")"
+        }.joined(separator: "\n")
+        UIPasteboard.general.string = text
+        let message = "Copied \(listed.count) \(listed.count == 1 ? "tag" : "tags")"
         copiedNotice = message
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
