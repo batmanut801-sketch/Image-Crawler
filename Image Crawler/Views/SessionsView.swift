@@ -61,6 +61,7 @@ struct SessionsView: View {
 
     var initialDay: Date? = nil
     var initialMonth: Date? = nil
+    var initialYear: Int? = nil
 
     @State private var sessions: [SessionSummary] = []
     @State private var sort: SessionSort = .newest
@@ -83,6 +84,8 @@ struct SessionsView: View {
     @State private var didApplyInitialDay = false
     @State private var monthFilter: Date?
     @State private var didApplyInitialMonth = false
+    @State private var yearFilter: Int?
+    @State private var didApplyInitialYear = false
     @State private var compareBase: SessionSummary?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
@@ -158,6 +161,9 @@ struct SessionsView: View {
         if let monthFilter {
             candidates = candidates.filter { Calendar.current.isDate($0.createdAt, equalTo: monthFilter, toGranularity: .month) }
         }
+        if let yearFilter {
+            candidates = candidates.filter { Calendar.current.component(.year, from: $0.createdAt) == yearFilter }
+        }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
             $0.name.lowercased().contains(query)
@@ -168,7 +174,7 @@ struct SessionsView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
     }
 
     private func clearFilters() {
@@ -182,6 +188,7 @@ struct SessionsView: View {
         imageCountFilter = .any
         dayFilter = nil
         monthFilter = nil
+        yearFilter = nil
     }
 
     private var noMatchIcon: String {
@@ -194,6 +201,7 @@ struct SessionsView: View {
         if imageCountFilter != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "photo.stack" }
         if dayFilter != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "calendar" }
         if monthFilter != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "calendar" }
+        if yearFilter != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "calendar" }
         return "note.text"
     }
 
@@ -256,6 +264,11 @@ struct SessionsView: View {
         guard let monthFilter else { return "No session matches." }
         let name = monthFilter.formatted(.dateTime.month(.wide).year())
         return "No session was started in \(name)."
+    }
+
+    private var yearNoMatchText: String {
+        guard let yearFilter else { return "No session matches." }
+        return "No session was started in \(String(yearFilter))."
     }
 
     private var allSelected: Bool {
@@ -383,6 +396,8 @@ struct SessionsView: View {
                         Text(dayNoMatchText)
                     } else if monthFilter != nil {
                         Text(monthNoMatchText)
+                    } else if yearFilter != nil {
+                        Text(yearNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
                     } else if starredOnly {
@@ -397,7 +412,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil {
+                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
@@ -409,6 +424,7 @@ struct SessionsView: View {
                                 imageCountFilter = .any
                                 dayFilter = nil
                                 monthFilter = nil
+                                yearFilter = nil
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
@@ -422,6 +438,7 @@ struct SessionsView: View {
                                 imageCountFilter = .any
                                 dayFilter = nil
                                 monthFilter = nil
+                                yearFilter = nil
                             }
                             .buttonStyle(.bordered)
                         }
@@ -559,7 +576,7 @@ struct SessionsView: View {
         .navigationTitle("Crawls")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
-            if initialDay == nil && initialMonth == nil {
+            if initialDay == nil && initialMonth == nil && initialYear == nil {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
                         GlobalSearchView()
@@ -885,6 +902,10 @@ struct SessionsView: View {
                 didApplyInitialMonth = true
                 let calendar = Calendar.current
                 monthFilter = calendar.date(from: calendar.dateComponents([.year, .month], from: initialMonth)) ?? initialMonth
+            }
+            if !didApplyInitialYear, let initialYear {
+                didApplyInitialYear = true
+                yearFilter = initialYear
             }
             Task { await reload() }
         }

@@ -26,6 +26,7 @@ struct MonthsView: View {
     @State private var compareBase: MonthComparisonStats?
     @State private var pendingComparison: MonthComparison?
     @State private var monthComparison: MonthComparison?
+    @State private var showingYears = false
 
     private var totalSessions: Int {
         months.reduce(0) { $0 + $1.sessionCount }
@@ -68,6 +69,11 @@ struct MonthsView: View {
         .navigationTitle("Months")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Years") {
+                    showingYears = true
+                }
+            }
             if !isLoading && !months.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -99,6 +105,9 @@ struct MonthsView: View {
         }
         .navigationDestination(item: $monthComparison) { pair in
             CompareMonthsView(first: pair.first, second: pair.second)
+        }
+        .navigationDestination(isPresented: $showingYears) {
+            YearsView()
         }
         .sheet(item: $compareBase, onDismiss: {
             if let pending = pendingComparison {

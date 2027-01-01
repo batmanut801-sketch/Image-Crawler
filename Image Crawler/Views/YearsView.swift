@@ -1,0 +1,137 @@
+//
+//  YearsView.swift
+//  Image Crawler
+//
+//  Crawls started per year over the last five years.
+//
+
+import SwiftUI
+
+struct YearsView: View {
+    private struct ActivityYear: Identifiable, Hashable {
+        let year: Int
+        let sessionCount: Int
+        let imageCount: Int
+
+        var id: Int { year }
+    }
+
+    @Environment(\.appAccentColor) private var accent
+
+    @State private var years: [ActivityYear] = []
+    @State private var isLoading = true
+    @State private var selectedYear: ActivityYear?
+
+    private var totalSessions: Int {
+        years.reduce(0) { $0 + $1.sessionCount }
+    }
+
+    private var totalImages: Int {
+        years.reduce(0) { $0 + $1.imageCount }
+    }
+
+    private var busiestSessionCount: Int {
+        years.map { $0.sessionCount }.max() ?? 0
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if years.isEmpty {
+                ContentUnavailableView {
+                    Label("No activity", systemImage: "calendar")
+                } description: {
+                    Text("No crawls were started in the last five years.")
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Text(summaryLine)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(years) { year in
+                            yearCard(year)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .navigationTitle("Years")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedYear) { year in
+            SessionsView(initialYear: year.year)
+        }
+        .task { await load() }
+    }
+
+    private var summaryLine: String {
+        let sessions = "\(totalSessions) \(totalSessions == 1 ? "session" : "sessions")"
+        let images = "\(totalImages) \(totalImages == 1 ? "image" : "images")"
+        return "\(sessions) started · \(images) added in the last 5 years"
+    }
+
+    private func yearCard(_ year: ActivityYear) -> some View {
+        Button {
+            selectedYear = year
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(year.year))
+                    .font(.headline)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(year.sessionCount == 1 ? "1 session started" : "\(year.sessionCount) sessions started")
+                        Text(year.imageCount == 1 ? "1 image added" : "\(year.imageCount) images added")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    Spacer(minLength: 8)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color(.tertiarySystemFill))
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(6, proxy.size.width * CGFloat(year.sessionCount) / CGFloat(max(busiestSessionCount, 1))))
+                        }
+                    }
+                    .frame(width: 90, height: 6)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func load() async {
+        let summaries = await SessionStore.list()
+        let calendar = Calendar.current
+        let currentYear = calendar.component(.year, from: Date())
+        var counts: [Int: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            let year = calendar.component(.year, from: summary.createdAt)
+            guard year <= currentYear, year > currentYear - 5 else { continue }
+            var entry = counts[year] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            counts[year] = entry
+        }
+        years = counts.keys
+            .sorted(by: >)
+            .map { year in
+                let entry = counts[year] ?? (0, 0)
+                return ActivityYear(year: year, sessionCount: entry.sessions, imageCount: entry.images)
+            }
+        isLoading = false
+    }
+}
