@@ -23,12 +23,20 @@ enum AgeGate {
 
     private static let submitTypes: Set<String> = ["hidden", "submit", "button", "image", "reset", "file"]
 
+    /// Controls whose values are not sent with the form, left out when submitting.
+    private static let skippedOnSubmit: Set<String> = ["submit", "button", "image", "reset", "file"]
+
     /// Finds a date-of-birth form on the page, or nil when the page has none.
     /// Pass nil for pageText when the page is already known to be an age check.
     static func dobForm(in forms: [ParsedForm], pageText: String?) -> ParsedForm? {
         if let pageText {
             let lowered = pageText.lowercased()
-            let mentionsAge = ["age", "18", "21", "born", "birth", "dob", "date of birth"].contains { lowered.contains($0) }
+            let keywords = [
+                "age", "18", "21", "born", "birth", "dob", "date of birth", "birthday", "bday",
+                "old enough", "years old", "legal drinking", "verify", "must be",
+                "gebur", "naissance", "cumple", "nascita"
+            ]
+            let mentionsAge = keywords.contains { lowered.contains($0) }
             guard mentionsAge else { return nil }
         }
         for form in forms {
@@ -43,10 +51,20 @@ enum AgeGate {
             let days = classified.filter { $0.1 == .day }
             let years = classified.filter { $0.1 == .year }
             let singles = classified.filter { $0.1 == .single }
-            let hasTrio = !years.isEmpty && (!months.isEmpty || !days.isEmpty)
+            let hasFullTrio = !months.isEmpty && !days.isEmpty && !years.isEmpty
             let hasMonthDay = !months.isEmpty && !days.isEmpty
-            if hasTrio || hasMonthDay {
+            let hasYearDay = !years.isEmpty && !days.isEmpty
+            if hasFullTrio || hasMonthDay || hasYearDay {
                 return form
+            }
+            // A month and year picked with names about birth, without a day field.
+            if !months.isEmpty && !years.isEmpty {
+                let mentionsBirth = fields.contains { field in
+                    field.hint.contains("dob") || field.hint.contains("birth") || field.hint.contains("bday")
+                }
+                if mentionsBirth {
+                    return form
+                }
             }
             if classified.count == 1, let single = singles.first, looksLikeDateOfBirth(single.0) {
                 return form
@@ -71,7 +89,12 @@ enum AgeGate {
         let day = max(1, min(31, settings.ageGateDay))
         let year = max(1900, settings.ageGateYear)
         var values: [(String, String)] = []
-        for field in form.fields where !submitTypes.contains(field.type) {
+        for field in form.fields where !skippedOnSubmit.contains(field.type) {
+            // Hidden fields go along unchanged, whatever their names look like.
+            if field.type == "hidden" {
+                values.append((field.name, field.value))
+                continue
+            }
             switch kind(of: field) {
             case .month:
                 values.append((field.name, dateValue(field, zeroPadded: String(format: "%02d", month), plain: "\(month)", monthIndex: month)))
@@ -183,10 +206,19 @@ enum AgeGate {
         for token in tokens {
             if token.contains("year") || token == "yyyy" || token == "yy" || token == "yr" { return .year }
         }
-        for token in tokens where token.contains("day") {
-            return .day
+        for token in tokens {
+            if token == "day" || token == "dd" { return .day }
         }
-        for token in tokens where token.contains("dob") || token.contains("birth") || token == "date" || token == "birthday" {
+        for token in tokens {
+            if token.hasSuffix("day") && token != "birthday" && token != "bday" { return .day }
+        }
+        for token in tokens {
+            if token == "dob" || token == "birth" || token == "birthdate" || token == "birthday"
+                || token == "date" || token == "bday" || token == "bdate" {
+                return .single
+            }
+        }
+        if hint.contains("date of birth") || hint.contains("dateofbirth") {
             return .single
         }
         return nil
