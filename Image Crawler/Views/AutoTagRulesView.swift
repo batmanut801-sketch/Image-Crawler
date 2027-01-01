@@ -164,6 +164,11 @@ struct AutoTagRulesView: View {
                                         Label("Preview", systemImage: "magnifyingglass")
                                     }
                                     Button {
+                                        copyLabels(of: rule)
+                                    } label: {
+                                        Label("Copy labels", systemImage: "doc.on.doc")
+                                    }
+                                    Button {
                                         store.setEnabled(!rule.isEnabled, for: rule)
                                     } label: {
                                         Label(rule.isEnabled ? "Turn off" : "Turn on", systemImage: rule.isEnabled ? "pause.circle" : "play.circle")
@@ -558,6 +563,15 @@ struct AutoTagRulesView: View {
         }
         UIPasteboard.general.string = blocks.joined(separator: "\n\n")
         showToast(listed.count == 1 ? "Copied 1 rule" : "Copied \(listed.count) rules")
+    }
+
+    private func copyLabels(of rule: AutoTagRule) {
+        guard !rule.tags.isEmpty else {
+            showToast("This rule carries no labels")
+            return
+        }
+        UIPasteboard.general.string = rule.tags.joined(separator: "\n")
+        showToast(rule.tags.count == 1 ? "Copied 1 label" : "Copied \(rule.tags.count) labels")
     }
 
     private func duplicateRule(_ rule: AutoTagRule) {
