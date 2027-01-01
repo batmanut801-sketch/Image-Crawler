@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SiteGroupsView: View {
     let onAdd: (SiteGroup) -> Void
@@ -17,6 +18,8 @@ struct SiteGroupsView: View {
     @State private var deleteTarget: SiteGroup?
     @State private var searchText = ""
     @State private var sharePayload: SharePayload?
+    @State private var showingImporter = false
+    @State private var importMessage: String?
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,6 +64,14 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        showingImporter = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                    .accessibilityLabel("Import groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareGroups()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -87,6 +98,32 @@ struct SiteGroupsView: View {
             }
             .sheet(item: $sharePayload) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: [.plainText],
+                allowsMultipleSelection: false
+            ) { outcome in
+                switch outcome {
+                case .success(let urls):
+                    if let url = urls.first {
+                        importGroups(from: url)
+                    }
+                case .failure:
+                    importMessage = "The file could not be opened from Files."
+                }
+            }
+            .alert("Import groups", isPresented: Binding(
+                get: { importMessage != nil },
+                set: { isOn in
+                    if !isOn { importMessage = nil }
+                }
+            )) {
+                Button("OK", role: .cancel) {
+                    importMessage = nil
+                }
+            } message: {
+                Text(importMessage ?? "")
             }
             .confirmationDialog(
                 deleteTarget.map { "Delete “\($0.name)”?" } ?? "Delete group?",
@@ -123,6 +160,61 @@ struct SiteGroupsView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func importGroups(from url: URL) {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let data = try? Data(contentsOf: url) else {
+            importMessage = "The file could not be read."
+            return
+        }
+        let text = String(data: data, encoding: .utf8)
+            ?? String(data: data, encoding: .isoLatin1)
+            ?? ""
+        var groups: [(name: String, sites: [String])] = []
+        var currentName: String?
+        var currentLines: [String] = []
+        func flushCurrent() {
+            guard let name = currentName else { return }
+            let sites = SiteGroupStore.normalizedSites(currentLines)
+            if !sites.isEmpty {
+                groups.append((name: name, sites: sites))
+            }
+            currentName = nil
+            currentLines = []
+        }
+        for rawLine in text.components(separatedBy: .newlines) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                flushCurrent()
+            } else if currentName == nil {
+                if !trimmed.hasPrefix("#") {
+                    currentName = trimmed
+                }
+            } else {
+                currentLines.append(trimmed)
+            }
+        }
+        flushCurrent()
+        guard !groups.isEmpty else {
+            importMessage = "No usable groups were found in “\(url.lastPathComponent)”."
+            return
+        }
+        var added = 0
+        for group in groups where store.addGroup(name: group.name, sites: group.sites) != nil {
+            added += 1
+        }
+        let total = groups.count
+        if added == total {
+            importMessage = "Added \(added) group\(added == 1 ? "" : "s") from the file."
+        } else {
+            importMessage = "Added \(added) of \(total) groups from the file."
         }
     }
 
