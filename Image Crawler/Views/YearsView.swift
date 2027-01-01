@@ -23,6 +23,9 @@ struct YearsView: View {
     @State private var selectedYear: ActivityYear?
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var compareBase: YearComparisonStats?
+    @State private var pendingComparison: YearComparison?
+    @State private var yearComparison: YearComparison?
 
     private var totalSessions: Int {
         years.reduce(0) { $0 + $1.sessionCount }
@@ -106,6 +109,20 @@ struct YearsView: View {
         .navigationDestination(item: $selectedYear) { year in
             SessionsView(initialYear: year.year)
         }
+        .navigationDestination(item: $yearComparison) { pair in
+            CompareYearsView(first: pair.first, second: pair.second)
+        }
+        .sheet(item: $compareBase, onDismiss: {
+            if let pending = pendingComparison {
+                pendingComparison = nil
+                yearComparison = pending
+            }
+        }) { base in
+            CompareYearsPicker(base: base, years: comparisonStats) { other in
+                pendingComparison = YearComparison(first: base, second: other)
+                compareBase = nil
+            }
+        }
         .task { await load() }
     }
 
@@ -188,6 +205,26 @@ struct YearsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                compareBase = comparisonStats(for: year)
+            } label: {
+                Label("Compare with…", systemImage: "rectangle.split.2x1")
+            }
+        }
+    }
+
+    private var comparisonStats: [YearComparisonStats] {
+        let currentYear = Calendar.current.component(.year, from: Date())
+        return (0..<5).compactMap { offset in
+            let year = currentYear - offset
+            let entry = years.first { $0.year == year }
+            return YearComparisonStats(year: year, sessions: entry?.sessionCount ?? 0, images: entry?.imageCount ?? 0)
+        }
+    }
+
+    private func comparisonStats(for year: ActivityYear) -> YearComparisonStats {
+        YearComparisonStats(year: year.year, sessions: year.sessionCount, images: year.imageCount)
     }
 
     private func load() async {
