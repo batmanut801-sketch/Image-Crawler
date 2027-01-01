@@ -34,6 +34,7 @@ struct AutoTagRulesView: View {
     @State private var ruleToDelete: AutoTagRule?
     @State private var toast: String?
     @State private var previewCount: Int?
+    @State private var ruleCounts: [UUID: Int] = [:]
     @State private var isChecking = false
     @State private var sharePayload: SharePayload?
     @State private var stateFilter: RuleStateFilter = .all
@@ -368,6 +369,10 @@ struct AutoTagRulesView: View {
                         }
                     }
                 }
+                Text(ruleCountText(for: rule))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
             Spacer(minLength: 8)
             Toggle("", isOn: Binding(
@@ -384,6 +389,21 @@ struct AutoTagRulesView: View {
                 .fill(Color(.secondarySystemGroupedBackground))
         )
         .opacity(rule.isEnabled ? 1 : 0.65)
+    }
+
+    private func ruleCountText(for rule: AutoTagRule) -> String {
+        if isChecking {
+            return "Checking matched images…"
+        }
+        let count = ruleCounts[rule.id] ?? 0
+        let label = count == 1 ? "1 image" : "\(count) images"
+        if count == 0 {
+            return "No images to label"
+        }
+        if rule.isEnabled {
+            return "Would label \(label)"
+        }
+        return "Would label \(label) when switched on"
     }
 
     private var footerText: String {
@@ -497,12 +517,14 @@ struct AutoTagRulesView: View {
 
     @MainActor
     private func computePreview() async {
-        let rules = store.enabledRules
-        guard !rules.isEmpty else {
+        let allRules = store.rules
+        guard !allRules.isEmpty else {
             previewCount = 0
+            ruleCounts = [:]
             isChecking = false
             return
         }
+        let enabled = store.enabledRules
         isChecking = true
         let fileManager = FileManager.default
         let entries = (try? fileManager.contentsOfDirectory(
@@ -511,6 +533,7 @@ struct AutoTagRulesView: View {
             options: [.skipsHiddenFiles]
         )) ?? []
         var count = 0
+        var counts: [UUID: Int] = [:]
         for entry in entries {
             let databaseURL = entry.appendingPathComponent(SessionStore.databaseFileName)
             guard fileManager.fileExists(atPath: databaseURL.path),
@@ -520,16 +543,23 @@ struct AutoTagRulesView: View {
             let tags = await database.allImageTags()
             await database.close()
             for record in records {
-                let ruleTags = AutoTagMatcher.tags(for: record, formatLabel: formats[record.id], rules: rules)
-                guard !ruleTags.isEmpty else { continue }
                 let existing = tags[record.id] ?? []
-                if ruleTags.contains(where: { !existing.contains($0) }) {
+                let formatLabel = formats[record.id]
+                let ruleTags = AutoTagMatcher.tags(for: record, formatLabel: formatLabel, rules: enabled)
+                if !ruleTags.isEmpty, ruleTags.contains(where: { !existing.contains($0) }) {
                     count += 1
+                }
+                for rule in allRules {
+                    guard AutoTagMatcher.matches(rule, url: record.url, width: record.width, formatLabel: formatLabel) else { continue }
+                    if rule.tags.contains(where: { !existing.contains($0) }) {
+                        counts[rule.id, default: 0] += 1
+                    }
                 }
             }
         }
         guard !Task.isCancelled else { return }
         previewCount = count
+        ruleCounts = counts
         isChecking = false
     }
 }
