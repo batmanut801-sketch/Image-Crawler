@@ -63,6 +63,23 @@ final class ViewedImageStore: ObservableObject {
         save()
     }
 
+    /// Removes a single entry, leaving the rest of the list as it is.
+    func remove(id: String) {
+        entries.removeAll { $0.id == id }
+        save()
+    }
+
+    /// Puts a removed entry back where it was, for Undo.
+    func restore(_ entry: ViewedImageEntry, at index: Int) {
+        guard !entries.contains(where: { $0.id == entry.id }) else { return }
+        let position = max(0, min(index, entries.count))
+        entries.insert(entry, at: position)
+        if entries.count > ViewedImageStore.maxCount {
+            entries = Array(entries.prefix(ViewedImageStore.maxCount))
+        }
+        save()
+    }
+
     private func save() {
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: ViewedImageStore.storageKey)

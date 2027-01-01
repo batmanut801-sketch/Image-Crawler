@@ -29,6 +29,9 @@ struct RecentlyViewedView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var sharePayload: SharePayload?
     @State private var selectedSessionID: String?
+    @State private var removedEntry: ViewedImageEntry?
+    @State private var removedIndex: Int?
+    @State private var undoNotice: String?
 
     private var visibleEntries: [ViewedImageEntry] {
         store.entries.filter { !missing.contains($0.id) }
@@ -96,6 +99,13 @@ struct RecentlyViewedView: View {
                                         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                         .listRowBackground(Color.clear)
                                         .listRowSeparator(.hidden)
+                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                            Button(role: .destructive) {
+                                                removeEntry(entry)
+                                            } label: {
+                                                Label("Remove", systemImage: "trash")
+                                            }
+                                        }
                                 }
                             } header: {
                                 Text(dayTitle(group.day))
@@ -108,6 +118,24 @@ struct RecentlyViewedView: View {
                     .listStyle(.insetGrouped)
                     .scrollContentBackground(.hidden)
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let undoNotice, removedEntry != nil {
+                HStack(spacing: 12) {
+                    Text(undoNotice)
+                        .font(.footnote.weight(.medium))
+                    Button("Undo") {
+                        undoRemove()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 16)
+                .transition(.opacity)
             }
         }
         .navigationTitle("Recently viewed")
@@ -156,6 +184,9 @@ struct RecentlyViewedView: View {
                 imageURLs = [:]
                 missing = []
                 selectedSessionID = nil
+                undoNotice = nil
+                removedEntry = nil
+                removedIndex = nil
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -280,6 +311,36 @@ struct RecentlyViewedView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func removeEntry(_ entry: ViewedImageEntry) {
+        let index = store.entries.firstIndex(where: { $0.id == entry.id }) ?? 0
+        store.remove(id: entry.id)
+        removedEntry = entry
+        removedIndex = index
+        if let selected = selectedSessionID,
+           !store.entries.contains(where: { $0.sessionID == selected && !missing.contains($0.id) }) {
+            selectedSessionID = nil
+        }
+        let message = "Removed from recently viewed"
+        undoNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if undoNotice == message {
+                undoNotice = nil
+                removedEntry = nil
+                removedIndex = nil
+            }
+        }
+    }
+
+    private func undoRemove() {
+        guard let entry = removedEntry else { return }
+        let index = removedIndex ?? 0
+        undoNotice = nil
+        removedEntry = nil
+        removedIndex = nil
+        store.restore(entry, at: index)
     }
 
     private func open(_ entry: ViewedImageEntry) {
