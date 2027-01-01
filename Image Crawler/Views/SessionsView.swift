@@ -990,6 +990,11 @@ struct SessionRow: View {
                     .lineLimit(1)
                 HStack(spacing: 8) {
                     Label("\(summary.imageCount) images", systemImage: "photo")
+                    if summary.pageCount > 0 {
+                        Text("·")
+                        Label("\(summary.pageCount)", systemImage: "doc.text")
+                            .accessibilityLabel(summary.pageCount == 1 ? "1 page" : "\(summary.pageCount) pages")
+                    }
                     if summary.favouriteCount > 0 {
                         Text("·")
                         Label("\(summary.favouriteCount)", systemImage: "star")
