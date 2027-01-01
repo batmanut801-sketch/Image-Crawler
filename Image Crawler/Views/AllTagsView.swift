@@ -54,6 +54,7 @@ struct AllTagsView: View {
     @State private var searchText = ""
     @State private var selectedSessionID: String?
     @State private var sort: AllTagsSort = .mostImages
+    @State private var starredOnly = false
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
     @State private var renamingTag: String?
@@ -83,7 +84,7 @@ struct AllTagsView: View {
     }
 
     private var filteredGroups: [GlobalTagGroup] {
-        let scoped = sessionScopedGroups
+        let scoped = starredOnly ? sessionScopedGroups.filter { starredTags.isStarred($0.tag) } : sessionScopedGroups
         let matched: [GlobalTagGroup]
         if query.isEmpty {
             matched = scoped
@@ -118,6 +119,11 @@ struct AllTagsView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
+                    if starredOnly {
+                        starredFilterChip
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     if filteredGroups.isEmpty {
                         VStack(spacing: 12) {
                             Text(noMatchText)
@@ -127,6 +133,13 @@ struct AllTagsView: View {
                                 .padding(.horizontal, 24)
                             if !query.isEmpty {
                                 Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            if starredOnly {
+                                Button("Show all tags") {
+                                    starredOnly = false
                                     searchText = ""
                                 }
                                 .buttonStyle(.borderedProminent)
@@ -206,6 +219,17 @@ struct AllTagsView: View {
                 }
             }
             if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $starredOnly) {
+                            Text("All tags").tag(false)
+                            Text("Starred tags").tag(true)
+                        }
+                    } label: {
+                        Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
+                    }
+                    .accessibilityLabel("Filter tags")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
@@ -321,10 +345,41 @@ struct AllTagsView: View {
     }
 
     private var noMatchText: String {
-        if !query.isEmpty {
-            return "No tag matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”."
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if starredOnly {
+            if trimmed.isEmpty {
+                return "No starred tags here yet. Star a tag from the Tag manager to list it first."
+            }
+            return "No starred tag matches “\(trimmed)”."
+        }
+        if !trimmed.isEmpty {
+            return "No tag matches “\(trimmed)”."
         }
         return "No tags were found in this session."
+    }
+
+    private var starredFilterChip: some View {
+        HStack {
+            Button {
+                starredOnly = false
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "star.fill")
+                        .font(.caption2)
+                    Text("Starred tags")
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove Starred tags filter")
+            Spacer(minLength: 0)
+        }
     }
 
     private var sessionPicker: some View {
