@@ -1,0 +1,138 @@
+//
+//  MonthsView.swift
+//  Image Crawler
+//
+//  Crawls started per month over the last year.
+//
+
+import SwiftUI
+
+struct MonthsView: View {
+    private struct ActivityMonth: Identifiable, Hashable {
+        let month: Date
+        let sessionCount: Int
+        let imageCount: Int
+
+        var id: Date { month }
+    }
+
+    @Environment(\.appAccentColor) private var accent
+
+    @State private var months: [ActivityMonth] = []
+    @State private var isLoading = true
+    @State private var selectedMonth: ActivityMonth?
+
+    private var totalSessions: Int {
+        months.reduce(0) { $0 + $1.sessionCount }
+    }
+
+    private var totalImages: Int {
+        months.reduce(0) { $0 + $1.imageCount }
+    }
+
+    private var busiestSessionCount: Int {
+        months.map { $0.sessionCount }.max() ?? 0
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if months.isEmpty {
+                ContentUnavailableView {
+                    Label("No activity", systemImage: "calendar")
+                } description: {
+                    Text("No crawls were started in the last twelve months.")
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Text(summaryLine)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(months) { month in
+                            monthCard(month)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .navigationTitle("Months")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedMonth) { month in
+            SessionsView(initialMonth: month.month)
+        }
+        .task { await load() }
+    }
+
+    private var summaryLine: String {
+        let sessions = "\(totalSessions) \(totalSessions == 1 ? "session" : "sessions")"
+        let images = "\(totalImages) \(totalImages == 1 ? "image" : "images")"
+        return "\(sessions) started · \(images) added in the last 12 months"
+    }
+
+    private func monthCard(_ month: ActivityMonth) -> some View {
+        Button {
+            selectedMonth = month
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(month.month.formatted(.dateTime.month(.wide).year()))
+                    .font(.headline)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(month.sessionCount == 1 ? "1 session started" : "\(month.sessionCount) sessions started")
+                        Text(month.imageCount == 1 ? "1 image added" : "\(month.imageCount) images added")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    Spacer(minLength: 8)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color(.tertiarySystemFill))
+                            Capsule()
+                                .fill(accent)
+                                .frame(width: max(6, proxy.size.width * CGFloat(month.sessionCount) / CGFloat(max(busiestSessionCount, 1))))
+                        }
+                    }
+                    .frame(width: 90, height: 6)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func load() async {
+        let summaries = await SessionStore.list()
+        let calendar = Calendar.current
+        let currentMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? Date()
+        var counts: [Date: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            guard let month = calendar.date(from: calendar.dateComponents([.year, .month], from: summary.createdAt)) else { continue }
+            guard let monthDelta = calendar.dateComponents([.month], from: month, to: currentMonth).month,
+                  monthDelta >= 0, monthDelta < 12 else { continue }
+            var entry = counts[month] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            counts[month] = entry
+        }
+        months = counts.keys
+            .sorted(by: >)
+            .map { month in
+                let entry = counts[month] ?? (0, 0)
+                return ActivityMonth(month: month, sessionCount: entry.sessions, imageCount: entry.images)
+            }
+        isLoading = false
+    }
+}

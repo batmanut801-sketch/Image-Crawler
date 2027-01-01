@@ -23,6 +23,7 @@ struct CrawlActivityView: View {
     @State private var selectedDay: ActivityDay?
     @State private var sharePayload: SharePayload?
     @State private var copiedNotice: String?
+    @State private var showingMonths = false
 
     private var totalSessions: Int {
         days.reduce(0) { $0 + $1.sessionCount }
@@ -65,6 +66,11 @@ struct CrawlActivityView: View {
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Months") {
+                    showingMonths = true
+                }
+            }
             if !isLoading && !days.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -93,6 +99,9 @@ struct CrawlActivityView: View {
         }
         .navigationDestination(item: $selectedDay) { day in
             SessionsView(initialDay: day.date)
+        }
+        .navigationDestination(isPresented: $showingMonths) {
+            MonthsView()
         }
         .overlay(alignment: .bottom) {
             if let copiedNotice {
