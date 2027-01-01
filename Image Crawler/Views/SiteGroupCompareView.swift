@@ -24,6 +24,7 @@ struct SiteGroupCompareView: View {
     @State private var secondID = ""
     @State private var pickerSlot: PickerSlot?
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
 
     private var groups: [SiteGroup] {
         store.groups
@@ -97,6 +98,15 @@ struct SiteGroupCompareView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    exportCSV()
+                } label: {
+                    Image(systemName: "tablecells")
+                }
+                .disabled(firstGroup == nil || secondGroup == nil)
+                .accessibilityLabel("Export CSV")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     copyComparison()
                 } label: {
                     Image(systemName: "doc.on.doc")
@@ -107,6 +117,9 @@ struct SiteGroupCompareView: View {
         }
         .onAppear {
             selectDefaultsIfNeeded()
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .sheet(item: $pickerSlot) { slot in
             SiteGroupComparePicker(groups: groups, excludedID: slot == .first ? secondID : firstID) { picked in
@@ -156,6 +169,35 @@ struct SiteGroupCompareView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func exportCSV() {
+        guard let first = firstGroup, let second = secondGroup else { return }
+        var lines: [[String]] = [["Section", "Group", "Address"]]
+        for address in onlyFirst {
+            lines.append(["Only in A", first.name, address])
+        }
+        for address in onlySecond {
+            lines.append(["Only in B", second.name, address])
+        }
+        for address in both {
+            lines.append(["In both", first.name, address])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("site-group-comparison.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     // MARK: - Picker cards
