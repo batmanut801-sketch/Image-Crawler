@@ -37,6 +37,9 @@ struct SlideshowView: View {
     @State private var isPlaying = true
     @State private var controlsVisible = true
     @State private var intervalSeconds = 5
+    @State private var isShuffled = false
+    @State private var shuffledOrder: [Int] = []
+    @State private var shufflePosition = 0
     @State private var currentImage: UIImage?
     @State private var loadFailed = false
     @State private var hideControlsTask: Task<Void, Never>?
@@ -58,7 +61,8 @@ struct SlideshowView: View {
 
     private var positionText: String {
         guard !items.isEmpty else { return "" }
-        return "\(min(index + 1, items.count)) of \(items.count)"
+        let position = isShuffled ? shufflePosition + 1 : index + 1
+        return "\(min(position, items.count)) of \(items.count)"
     }
 
     var body: some View {
@@ -82,7 +86,7 @@ struct SlideshowView: View {
             let seconds = UInt64(max(1, intervalSeconds))
             try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
             guard !Task.isCancelled else { return }
-            index = (index + 1) % items.count
+            advance()
         }
         .task(id: currentItem?.id) {
             guard let item = currentItem else { return }
@@ -148,7 +152,7 @@ struct SlideshowView: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             Button {
                 if isPlaying {
                     pause()
@@ -164,13 +168,25 @@ struct SlideshowView: View {
             }
             .accessibilityLabel(isPlaying ? "Pause slideshow" : "Play slideshow")
 
+            Button {
+                toggleShuffle()
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(isShuffled ? 0.42 : 0.18), in: Circle())
+            }
+            .accessibilityLabel(isShuffled ? "Turn shuffle off" : "Turn shuffle on")
+            .accessibilityAddTraits(isShuffled ? .isSelected : [])
+
             Picker("Interval", selection: $intervalSeconds) {
                 ForEach(SlideshowView.intervals, id: \.self) { seconds in
                     Text("\(seconds)s").tag(seconds)
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 150)
+            .frame(width: 132)
             .onChange(of: intervalSeconds) { _, _ in
                 if isPlaying {
                     scheduleControlsHide()
@@ -188,13 +204,49 @@ struct SlideshowView: View {
             }
             .accessibilityLabel("Close slideshow")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color.black.opacity(0.55), in: Capsule())
         .padding(.bottom, 12)
         .opacity(controlsVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .allowsHitTesting(controlsVisible)
+    }
+
+    private func advance() {
+        guard items.count > 1 else { return }
+        if isShuffled {
+            shufflePosition += 1
+            if shufflePosition >= shuffledOrder.count {
+                var next = Array(items.indices).shuffled()
+                if next.count > 1, next[0] == index {
+                    next.swapAt(0, 1)
+                }
+                shuffledOrder = next
+                shufflePosition = 0
+            }
+            if shuffledOrder.indices.contains(shufflePosition) {
+                index = shuffledOrder[shufflePosition]
+            }
+        } else {
+            index = (index + 1) % items.count
+        }
+    }
+
+    private func toggleShuffle() {
+        isShuffled.toggle()
+        if isShuffled {
+            // Show the current image first, then the rest in random order.
+            let rest = Array(items.indices).filter { $0 != index }.shuffled()
+            shuffledOrder = [index] + rest
+            shufflePosition = 0
+        } else {
+            shuffledOrder = []
+            shufflePosition = 0
+        }
+        if isPlaying {
+            scheduleControlsHide()
+        }
     }
 
     private func handleTap() {
