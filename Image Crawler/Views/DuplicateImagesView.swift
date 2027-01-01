@@ -43,7 +43,9 @@ enum DuplicateSort: String, CaseIterable, Identifiable {
 
 struct DuplicateImagesView: View {
     @Environment(\.appAccentColor) private var accent
-    @State private var groups: [DuplicateGroup] = []
+    @State private var allGroups: [DuplicateGroup] = []
+    @State private var crossSessionGroups: [DuplicateGroup] = []
+    @State private var includeSameSession = false
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
@@ -78,6 +80,10 @@ struct DuplicateImagesView: View {
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var groups: [DuplicateGroup] {
+        includeSameSession ? allGroups : crossSessionGroups
     }
 
     private var selectedSessionName: String? {
@@ -148,7 +154,18 @@ struct DuplicateImagesView: View {
                     sessionPicker
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.top, 8)
+                    HStack(spacing: 12) {
+                        Text("Also show duplicates within one session")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Toggle("Also show duplicates within one session", isOn: $includeSameSession)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
                     if filteredGroups.isEmpty {
                         VStack(spacing: 12) {
                             Text(noMatchText)
@@ -569,14 +586,17 @@ struct DuplicateImagesView: View {
             }
         }
         let found = byHash.compactMap { hash, copies -> DuplicateGroup? in
-            let sessionIDs = Set(copies.map { $0.sessionID })
-            guard sessionIDs.count > 1 else { return nil }
+            guard copies.count > 1 else { return nil }
             return DuplicateGroup(hash: hash, copies: copies)
         }
-        groups = found.sorted { lhs, rhs in
+        let sortedGroups = found.sorted { lhs, rhs in
             if lhs.copies.count != rhs.copies.count { return lhs.copies.count > rhs.copies.count }
             if lhs.width != rhs.width { return lhs.width > rhs.width }
             return lhs.hash < rhs.hash
+        }
+        allGroups = sortedGroups
+        crossSessionGroups = sortedGroups.filter { group in
+            Set(group.copies.map { $0.sessionID }).count > 1
         }
         isLoading = false
     }
