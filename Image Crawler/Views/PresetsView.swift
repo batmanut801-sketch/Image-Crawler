@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PresetsView: View {
     @EnvironmentObject private var settingsStore: SettingsStore
@@ -15,6 +16,10 @@ struct PresetsView: View {
     @State private var showingRenamePrompt = false
     @State private var renameTarget: CrawlPreset?
     @State private var renameText = ""
+    @State private var showingImporter = false
+    @State private var sharePayload: SharePayload?
+    @State private var message: String?
+    @State private var notice: String?
 
     var body: some View {
         Group {
@@ -25,6 +30,11 @@ struct PresetsView: View {
                     ForEach(presetStore.presets) { preset in
                         PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
                             .contextMenu {
+                                Button {
+                                    sharePreset(preset)
+                                } label: {
+                                    Label("Share", systemImage: "square.and.arrow.up")
+                                }
                                 Button {
                                     renameTarget = preset
                                     renameText = preset.name
@@ -57,8 +67,55 @@ struct PresetsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle("Presets")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showingImporter = true
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                }
+                .accessibilityLabel("Import preset")
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    importPreset(from: url)
+                }
+            case .failure:
+                message = "The file could not be opened from Files."
+            }
+        }
+        .alert("Preset", isPresented: Binding(
+            get: { message != nil },
+            set: { isOn in
+                if !isOn { message = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                message = nil
+            }
+        } message: {
+            Text(message ?? "")
+        }
         .safeAreaInset(edge: .bottom) {
             saveBar
         }
@@ -84,6 +141,63 @@ struct PresetsView: View {
             }
         } message: {
             Text("The preset keeps its settings and default marking.")
+        }
+    }
+
+    private func sharePreset(_ preset: CrawlPreset) {
+        let file = PresetTransferFile(
+            format: PresetTransferFile.formatIdentifier,
+            version: PresetTransferFile.currentVersion,
+            name: preset.name,
+            settings: preset.settings
+        )
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(file)
+            let cleaned = preset.name
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .joined(separator: "-")
+            let fileName = cleaned.isEmpty ? "crawl-preset.json" : "preset-\(cleaned).json"
+            let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+            try data.write(to: fileURL, options: .atomic)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            message = "Could not prepare the preset file."
+        }
+    }
+
+    private func importPreset(from url: URL) {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            let file = try JSONDecoder().decode(PresetTransferFile.self, from: data)
+            guard file.format == PresetTransferFile.formatIdentifier,
+                  file.version <= PresetTransferFile.currentVersion else {
+                message = "This file is not a valid Image Crawler preset."
+                return
+            }
+            let trimmed = file.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            presetStore.add(name: trimmed.isEmpty ? "Imported preset" : trimmed, settings: file.settings)
+            showNotice("Preset imported")
+        } catch {
+            message = "This file is not a valid Image Crawler preset."
+        }
+    }
+
+    private func showNotice(_ text: String) {
+        notice = text
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if notice == text {
+                notice = nil
+            }
         }
     }
 

@@ -12,6 +12,17 @@ struct CrawlPreset: Codable, Identifiable, Equatable {
     var settings: CrawlSettings
 }
 
+/// The file shared for one preset, so another device can import it.
+struct PresetTransferFile: Codable {
+    static let formatIdentifier = "image-crawler-preset"
+    static let currentVersion = 1
+
+    let format: String
+    let version: Int
+    let name: String
+    let settings: CrawlSettings
+}
+
 final class PresetStore: ObservableObject {
     static let shared = PresetStore()
 
