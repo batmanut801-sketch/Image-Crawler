@@ -93,6 +93,13 @@ struct SessionOverviewView: View {
                         } label: {
                             Label("Copy summary", systemImage: "doc.on.doc")
                         }
+                        if !note.isEmpty {
+                            Button {
+                                copyNote()
+                            } label: {
+                                Label("Copy note", systemImage: "note.text")
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -206,6 +213,12 @@ struct SessionOverviewView: View {
         } catch {
             shareFile = nil
         }
+    }
+
+    private func copyNote() {
+        guard !note.isEmpty else { return }
+        UIPasteboard.general.string = note
+        showNotice("Note copied")
     }
 
     private func copySummary() {
