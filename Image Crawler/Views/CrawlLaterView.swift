@@ -214,6 +214,15 @@ struct CrawlLaterView: View {
                     .accessibilityLabel("Share addresses")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        savePreset()
+                    } label: {
+                        Image(systemName: "bookmark")
+                    }
+                    .disabled(filteredAddresses.isEmpty)
+                    .accessibilityLabel("Save as preset")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Sort", selection: $sort) {
                             ForEach(CrawlLaterSort.allCases) { option in
@@ -278,6 +287,22 @@ struct CrawlLaterView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func savePreset() {
+        let listed = filteredAddresses
+        guard !listed.isEmpty else { return }
+        let hosts = Set(listed.map { host(of: $0) })
+        let name: String
+        if hosts.count == 1, let shared = hosts.first, !shared.isEmpty {
+            name = shared
+        } else if listed.count == 1 {
+            name = "Crawl later (1 address)"
+        } else {
+            name = "Crawl later (\(listed.count) addresses)"
+        }
+        PresetStore.shared.add(name: name, settings: CrawlSettings(), addresses: listed)
+        showNotice("Saved preset “\(name)”")
     }
 
     private func exportCSV() {
