@@ -190,6 +190,7 @@ struct SessionDetailView: View {
     @State private var showingPhotoPicker = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var showingAddFromLinks = false
+    @State private var showingImportAddresses = false
     @State private var showingSavePresetPrompt = false
     @State private var presetNameText = ""
     @State private var showingTagSessionPrompt = false
@@ -307,6 +308,12 @@ struct SessionDetailView: View {
                             showingAddFromLinks = true
                         } label: {
                             Label("Add from links", systemImage: "link.badge.plus")
+                        }
+                        .disabled(isWorking)
+                        Button {
+                            showingImportAddresses = true
+                        } label: {
+                            Label("Import addresses", systemImage: "square.and.arrow.down")
                         }
                         .disabled(isWorking)
                         Button {
@@ -633,6 +640,13 @@ struct SessionDetailView: View {
         .sheet(isPresented: $showingAddFromLinks) {
             if let database {
                 AddFromLinksSheet(database: database, userAgent: currentSessionSettings.userAgent) {
+                    Task { await reloadRecords() }
+                }
+            }
+        }
+        .sheet(isPresented: $showingImportAddresses) {
+            if let database {
+                ImportAddressesSheet(database: database, userAgent: currentSessionSettings.userAgent) {
                     Task { await reloadRecords() }
                 }
             }
