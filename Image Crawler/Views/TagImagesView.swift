@@ -41,6 +41,15 @@ struct TagImagesView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
+    @State private var tagTarget: TagTarget?
+    @State private var tagText = ""
+
+    private struct TagTarget: Identifiable {
+        let record: ImageRecord
+        let sessionID: String
+
+        var id: Int64 { record.id }
+    }
 
     private struct SelectionKey: Hashable {
         let sessionID: String
@@ -201,17 +210,28 @@ struct TagImagesView: View {
         } message: {
             Text(contactSheetError ?? "")
         }
-        .alert(
-            selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
-            isPresented: $showingSelectionTagPrompt
-        ) {
-            TextField("Comma separated labels", text: $selectionTagText)
-            Button("Save") {
+        .sheet(isPresented: Binding(
+            get: { tagTarget != nil },
+            set: { isOn in
+                if !isOn { tagTarget = nil }
+            }
+        )) {
+            TagEntrySheet(
+                title: "Tag image",
+                message: "Labels are stored with the image in its session. Leave empty to remove tags.",
+                text: $tagText
+            ) {
+                saveTags()
+            }
+        }
+        .sheet(isPresented: $showingSelectionTagPrompt) {
+            TagEntrySheet(
+                title: selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
+                message: "Labels are added to each chosen image in its session, keeping the tags it already has.",
+                text: $selectionTagText
+            ) {
                 applyTagsToSelection()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are added to each chosen image in its session, keeping the tags it already has.")
         }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
@@ -371,6 +391,15 @@ struct TagImagesView: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if !isSelecting {
+                            Button {
+                                openTagPrompt(for: record, in: group)
+                            } label: {
+                                Label("Tag image", systemImage: "tag")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -845,6 +874,29 @@ struct TagImagesView: View {
             if copiedNotice == message {
                 copiedNotice = nil
             }
+        }
+    }
+
+    private func openTagPrompt(for record: ImageRecord, in group: TagSessionImages) {
+        let sessionID = group.summary.id
+        Task { @MainActor in
+            guard let database = openDatabase(for: sessionID) else { return }
+            let existing = await database.tags(for: record.id)
+            await database.close()
+            tagText = existing.joined(separator: ", ")
+            tagTarget = TagTarget(record: record, sessionID: sessionID)
+        }
+    }
+
+    private func saveTags() {
+        guard let target = tagTarget else { return }
+        let tags = CrawlSettings.terms(from: tagText)
+        Task { @MainActor in
+            guard let database = openDatabase(for: target.sessionID) else { return }
+            await database.setTags(ids: [target.record.id], tags: tags)
+            await database.close()
+            showNotice(tags.isEmpty ? "Removed tags" : "Saved tags")
+            await load()
         }
     }
 

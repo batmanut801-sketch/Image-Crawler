@@ -329,31 +329,28 @@ struct HostImagesView: View {
         } message: {
             Text(archiveError ?? "")
         }
-        .alert("Tag image", isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { tagTarget != nil },
             set: { isOn in
                 if !isOn { tagTarget = nil }
             }
         )) {
-            TextField("Comma separated labels", text: $tagText)
-            Button("Save") {
+            TagEntrySheet(
+                title: "Tag image",
+                message: "Labels are stored with the image in its session. Leave empty to remove tags.",
+                text: $tagText
+            ) {
                 saveTags()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are stored with the image in its session. Leave empty to remove tags.")
         }
-        .alert(
-            selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
-            isPresented: $showingSelectionTagPrompt
-        ) {
-            TextField("Comma separated labels", text: $selectionTagText)
-            Button("Save") {
+        .sheet(isPresented: $showingSelectionTagPrompt) {
+            TagEntrySheet(
+                title: selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
+                message: "Labels are added to each chosen image in its session, keeping the tags it already has.",
+                text: $selectionTagText
+            ) {
                 applyTagsToSelection()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are added to each chosen image in its session, keeping the tags it already has.")
         }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",

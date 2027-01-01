@@ -580,14 +580,14 @@ struct SessionDetailView: View {
         } message: {
             Text("The new name is saved with this session.")
         }
-        .alert(selection.count == 1 ? "Tag image" : "Tag \(selection.count) images", isPresented: $showingSelectionTagPrompt) {
-            TextField("Comma separated labels", text: $selectionTagText)
-            Button("Save") {
+        .sheet(isPresented: $showingSelectionTagPrompt) {
+            TagEntrySheet(
+                title: selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
+                message: "Labels are stored with each chosen image in this session. Leave empty to remove tags.",
+                text: $selectionTagText
+            ) {
                 applyTagsToSelection()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are stored with each chosen image in this session. Leave empty to remove tags.")
         }
     }
 

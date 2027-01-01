@@ -240,31 +240,28 @@ struct FavouritesView: View {
             } message: {
                 Text(archiveError ?? "")
             }
-            .alert("Tag image", isPresented: Binding(
+            .sheet(isPresented: Binding(
                 get: { tagTarget != nil },
                 set: { isOn in
                     if !isOn { tagTarget = nil }
                 }
             )) {
-                TextField("Comma separated labels", text: $tagText)
-                Button("Save") {
+                TagEntrySheet(
+                    title: "Tag image",
+                    message: "Labels are stored with the image in its session. Leave empty to remove tags.",
+                    text: $tagText
+                ) {
                     saveTags()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Labels are stored with the image in its session. Leave empty to remove tags.")
             }
-            .alert(
-                selection.count == 1 ? "Tag selected image" : "Tag \(selection.count) selected images",
-                isPresented: $showingSelectionTagPrompt
-            ) {
-                TextField("Comma separated labels", text: $selectionTagText)
-                Button("Save") {
+            .sheet(isPresented: $showingSelectionTagPrompt) {
+                TagEntrySheet(
+                    title: selection.count == 1 ? "Tag selected image" : "Tag \(selection.count) selected images",
+                    message: "Labels are added to each chosen image in its own session, keeping the tags it already has.",
+                    text: $selectionTagText
+                ) {
                     applyTagsToSelection()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Labels are added to each chosen image in its own session, keeping the tags it already has.")
             }
             .confirmationDialog(
                 selection.count == 1 ? "Unfavourite 1 image?" : "Unfavourite \(selection.count) images?",

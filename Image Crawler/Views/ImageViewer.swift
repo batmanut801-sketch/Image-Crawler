@@ -83,14 +83,14 @@ struct ImageViewer: View {
         .overlay(alignment: .bottom) {
             bottomBar
         }
-        .alert("Tag image", isPresented: $showingTagPrompt) {
-            TextField("Comma separated labels", text: $tagText)
-            Button("Save") {
+        .sheet(isPresented: $showingTagPrompt) {
+            TagEntrySheet(
+                title: "Tag image",
+                message: "Labels are stored with the image in this session. Leave empty to remove tags.",
+                text: $tagText
+            ) {
                 applyTags()
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Labels are stored with the image in this session. Leave empty to remove tags.")
         }
         .onChange(of: currentID) { _, _ in
             savedNotice = false
