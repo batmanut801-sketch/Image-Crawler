@@ -22,6 +22,7 @@ struct ManagedTagRow: Identifiable, Equatable {
 
 enum TagManagerSort: String, CaseIterable, Identifiable {
     case mostUsed = "Most used"
+    case largestStorage = "Largest storage"
     case name = "Name A–Z"
 
     var id: String { rawValue }
@@ -83,6 +84,12 @@ struct TagManagerView: View {
         switch sort {
         case .mostUsed:
             return list.sorted { lhs, rhs in
+                if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        case .largestStorage:
+            return list.sorted { lhs, rhs in
+                if lhs.storageBytes != rhs.storageBytes { return lhs.storageBytes > rhs.storageBytes }
                 if lhs.imageCount != rhs.imageCount { return lhs.imageCount > rhs.imageCount }
                 return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
             }
