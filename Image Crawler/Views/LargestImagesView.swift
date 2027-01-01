@@ -19,6 +19,7 @@ struct LargestImagesView: View {
     @State private var searchText = ""
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
+    @State private var notice: String?
 
     private struct Entry: Identifiable {
         let sessionID: String
@@ -102,11 +103,28 @@ struct LargestImagesView: View {
         }
         .navigationTitle("Largest images")
         .navigationBarTitleDisplayMode(.inline)
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images")
         .toolbar {
             if !entries.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button {
+                            copySummary()
+                        } label: {
+                            Label("Copy summary", systemImage: "doc.on.doc")
+                        }
                         Button {
                             exportCSV()
                         } label: {
@@ -238,6 +256,23 @@ struct LargestImagesView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func copySummary() {
+        let shown = displayedEntries
+        guard !shown.isEmpty else { return }
+        let lines = shown.map { entry in
+            "\(entry.sessionName) · \(entry.record.width) × \(entry.record.height) · \(byteText(entry.record.byteSize))"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = "Copied \(shown.count) \(shown.count == 1 ? "image" : "images")"
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
     }
 
     private func exportCSV() {
