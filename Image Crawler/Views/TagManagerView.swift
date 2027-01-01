@@ -137,6 +137,12 @@ struct TagManagerView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            copySummary()
+                        } label: {
+                            Label("Copy summary", systemImage: "doc.on.doc")
+                        }
+                        .disabled(filteredRows.isEmpty)
+                        Button {
                             exportCSV()
                         } label: {
                             Label("Export CSV", systemImage: "tablecells")
@@ -645,6 +651,17 @@ struct TagManagerView: View {
 
     private var tagOptions: [(tag: String, count: Int)] {
         rows.map { (tag: $0.tag, count: $0.imageCount) }
+    }
+
+    private func copySummary() {
+        let listed = filteredRows
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { row in
+            let imageLabel = row.imageCount == 1 ? "1 image" : "\(row.imageCount) images"
+            return "\(row.tag) · \(imageLabel) · \(byteText(row.storageBytes))"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showNotice(listed.count == 1 ? "Copied 1 tag" : "Copied \(listed.count) tags")
     }
 
     private func exportCSV() {
