@@ -23,6 +23,7 @@ struct SiteGroupCompareView: View {
     @State private var firstID = ""
     @State private var secondID = ""
     @State private var pickerSlot: PickerSlot?
+    @State private var copiedNotice: String?
 
     private var groups: [SiteGroup] {
         store.groups
@@ -79,8 +80,31 @@ struct SiteGroupCompareView: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
         .navigationTitle("Compare groups")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    copyComparison()
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .disabled(firstGroup == nil || secondGroup == nil)
+                .accessibilityLabel("Copy summary")
+            }
+        }
         .onAppear {
             selectDefaultsIfNeeded()
         }
@@ -103,6 +127,34 @@ struct SiteGroupCompareView: View {
         }
         if secondID.isEmpty || secondID == firstID || !all.contains(where: { $0.id == secondID }) {
             secondID = all.first { $0.id != firstID }?.id ?? ""
+        }
+    }
+
+    private func comparisonText() -> String? {
+        guard let first = firstGroup, let second = secondGroup else { return nil }
+        let lines: [String] = [
+            "Image Crawler — site group comparison",
+            "",
+            "Group A: \(first.name) (\(first.sites.count) \(first.sites.count == 1 ? "address" : "addresses"))",
+            "Group B: \(second.name) (\(second.sites.count) \(second.sites.count == 1 ? "address" : "addresses"))",
+            "",
+            "Only in A: \(onlyFirst.count)",
+            "Only in B: \(onlySecond.count)",
+            "In both: \(both.count)"
+        ]
+        return lines.joined(separator: "\n").appending("\n")
+    }
+
+    private func copyComparison() {
+        guard let text = comparisonText() else { return }
+        UIPasteboard.general.string = text
+        let message = "Comparison copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
