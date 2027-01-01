@@ -843,7 +843,7 @@ actor SessionDatabase {
     func exportRecords() -> [ImageExportRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, IFNULL(source_page, ''), IFNULL(mime, ''), IFNULL(byte_size, 0), IFNULL(width, 0), IFNULL(height, 0) FROM images ORDER BY id ASC;"
+        let sql = "SELECT id, url, IFNULL(source_page, ''), IFNULL(mime, ''), IFNULL(byte_size, 0), IFNULL(width, 0), IFNULL(height, 0), IFNULL(favourite, 0) FROM images ORDER BY id ASC;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         var result: [ImageExportRecord] = []
@@ -855,7 +855,8 @@ actor SessionDatabase {
                 mime: SessionDatabase.columnText(statement, 3) ?? "",
                 byteSize: Int(sqlite3_column_int64(statement, 4)),
                 width: Int(sqlite3_column_int64(statement, 5)),
-                height: Int(sqlite3_column_int64(statement, 6))
+                height: Int(sqlite3_column_int64(statement, 6)),
+                favourite: sqlite3_column_int64(statement, 7) != 0
             ))
         }
         return result
@@ -1162,7 +1163,7 @@ actor SessionDatabase {
     func deletedExportRecords() -> [DeletedExportRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?
-        let sql = "SELECT id, url, IFNULL(source_page,''), IFNULL(mime,''), IFNULL(byte_size,0), IFNULL(width,0), IFNULL(height,0), IFNULL(deleted_at,0) FROM deleted_images ORDER BY id;"
+        let sql = "SELECT id, url, IFNULL(source_page,''), IFNULL(mime,''), IFNULL(byte_size,0), IFNULL(width,0), IFNULL(height,0), IFNULL(deleted_at,0), IFNULL(favourite, 0) FROM deleted_images ORDER BY id;"
         guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
         var result: [DeletedExportRecord] = []
@@ -1175,9 +1176,63 @@ actor SessionDatabase {
             let width = Int(sqlite3_column_int64(statement, 5))
             let height = Int(sqlite3_column_int64(statement, 6))
             let deletedAt = sqlite3_column_double(statement, 7)
-            result.append(DeletedExportRecord(id: id, url: url, sourcePage: sourcePage, mime: mime, byteSize: byteSize, width: width, height: height, deletedAt: deletedAt))
+            let favourite = sqlite3_column_int64(statement, 8) != 0
+            result.append(DeletedExportRecord(id: id, url: url, sourcePage: sourcePage, mime: mime, byteSize: byteSize, width: width, height: height, deletedAt: deletedAt, favourite: favourite))
         }
         return result
+    }
+
+    /// The tags of every deleted image, keyed by its id, for building an export archive.
+    func deletedImageTags() -> [Int64: [String]] {
+        guard let handle else { return [:] }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT id, tags FROM deleted_images;", -1, &statement, nil) == SQLITE_OK,
+              let statement else { return [:] }
+        defer { sqlite3_finalize(statement) }
+        var result: [Int64: [String]] = [:]
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let json = SessionDatabase.columnText(statement, 1) ?? "[]"
+            if let data = json.data(using: .utf8),
+               let tags = try? JSONDecoder().decode([String].self, from: data),
+               !tags.isEmpty {
+                result[id] = tags
+            }
+        }
+        return result
+    }
+
+    /// Stores an image straight into the recently deleted list, used when an
+    /// imported archive carries images that had been deleted before export.
+    func insertDeletedImage(url: String, sourcePage: String, mime: String, byteSize: Int, width: Int, height: Int, thumb: Data, hash: String?, favourite: Bool, createdAt: Double, deletedAt: Double, data: Data, tags: [String]) {
+        guard let handle else { return }
+        let tagsJSON = (try? JSONEncoder().encode(tags)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        var statement: OpaquePointer?
+        let sql = "INSERT INTO deleted_images(url, source_page, mime, byte_size, width, height, thumb, hash, favourite, created_at, deleted_at, data, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?);"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, url, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 2, sourcePage, -1, sqliteTransient)
+        sqlite3_bind_text(statement, 3, mime, -1, sqliteTransient)
+        sqlite3_bind_int64(statement, 4, Int64(byteSize))
+        sqlite3_bind_int64(statement, 5, Int64(width))
+        sqlite3_bind_int64(statement, 6, Int64(height))
+        thumb.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(statement, 7, buffer.baseAddress, Int32(thumb.count), sqliteTransient)
+        }
+        if let hash {
+            sqlite3_bind_text(statement, 8, hash, -1, sqliteTransient)
+        } else {
+            sqlite3_bind_null(statement, 8)
+        }
+        sqlite3_bind_int64(statement, 9, favourite ? 1 : 0)
+        sqlite3_bind_double(statement, 10, createdAt)
+        sqlite3_bind_double(statement, 11, deletedAt)
+        data.withUnsafeBytes { buffer in
+            _ = sqlite3_bind_blob(statement, 12, buffer.baseAddress, Int32(data.count), sqliteTransient)
+        }
+        sqlite3_bind_text(statement, 13, tagsJSON, -1, sqliteTransient)
+        sqlite3_step(statement)
     }
 
     /// The stored bytes of a deleted image, kept for exporting it.

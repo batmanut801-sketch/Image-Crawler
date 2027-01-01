@@ -5,6 +5,7 @@
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct SessionsView: View {
     enum SessionSort: String, CaseIterable, Identifiable {
@@ -92,6 +93,9 @@ struct SessionsView: View {
     @State private var pendingComparison: SessionComparison?
     @State private var comparison: SessionComparison?
     @State private var isExportingArchive = false
+    @State private var showingArchiveImporter = false
+    @State private var importRequest: ArchiveImportRequest?
+    @State private var importPickError: String?
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
     @State private var copiedNotice: String?
@@ -356,6 +360,10 @@ struct SessionsView: View {
                         showingNewCrawl = true
                     }
                     .buttonStyle(.borderedProminent)
+                    Button("Import archive") {
+                        showingArchiveImporter = true
+                    }
+                    .buttonStyle(.bordered)
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -742,18 +750,23 @@ struct SessionsView: View {
                             }
                             .accessibilityLabel("Share crawls list")
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Menu {
-                                Button {
-                                    copyCrawlList()
-                                } label: {
-                                    Label("Copy list", systemImage: "doc.on.doc")
-                                }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                showingArchiveImporter = true
                             } label: {
-                                Image(systemName: "ellipsis.circle")
+                                Label("Import archive", systemImage: "square.and.arrow.down")
                             }
-                            .accessibilityLabel("More actions")
+                            Button {
+                                copyCrawlList()
+                            } label: {
+                                Label("Copy list", systemImage: "doc.on.doc")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
                         }
+                        .accessibilityLabel("More actions")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -803,6 +816,28 @@ struct SessionsView: View {
             Task { await reload() }
         }) {
             NewCrawlView()
+        }
+        .fileImporter(isPresented: $showingArchiveImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    importRequest = ArchiveImportRequest(url: url)
+                }
+            case .failure:
+                importPickError = "The file could not be opened from Files."
+            }
+        }
+        .sheet(item: $importRequest, onDismiss: {
+            Task { await reload() }
+        }) { request in
+            ArchiveImportSheet(archiveURL: request.url)
+        }
+        .alert("Import failed", isPresented: Binding(get: { importPickError != nil }, set: { if !$0 { importPickError = nil } })) {
+            Button("OK", role: .cancel) {
+                importPickError = nil
+            }
+        } message: {
+            Text(importPickError ?? "")
         }
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             activeRun = nil

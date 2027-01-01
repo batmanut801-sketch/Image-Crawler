@@ -17,6 +17,7 @@ struct ImageExportRecord: Sendable {
     let byteSize: Int
     let width: Int
     let height: Int
+    let favourite: Bool
 }
 
 struct DeletedExportRecord: Sendable {
@@ -28,6 +29,7 @@ struct DeletedExportRecord: Sendable {
     let width: Int
     let height: Int
     let deletedAt: Double
+    let favourite: Bool
 }
 
 struct FavouriteArchiveSource: Sendable {
@@ -102,19 +104,62 @@ enum SessionArchiveExporter {
             lines.append("  Dimensions: \(record.width) × \(record.height)")
             lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
             lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+            if record.favourite {
+                lines.append("  Starred: yes")
+            }
             blocks.append(lines.joined(separator: "\n"))
         }
         guard exportedCount > 0 else {
             throw ArchiveExportError.failed("None of this session's images could be read.")
         }
 
+        // A whole-session export also carries its recently deleted images, so an
+        // import restores the session exactly as it was left.
+        var deletedCount = 0
+        if imageIDs == nil {
+            let deletedRecords = await database.deletedExportRecords()
+            let deletedTags = await database.deletedImageTags()
+            for record in deletedRecords {
+                guard let data = await database.deletedImageData(id: record.id), !data.isEmpty else { continue }
+                let fileName = "deleted-\(record.id).\(fileExtension(forMime: record.mime))"
+                let fileURL = imagesDir.appendingPathComponent(fileName)
+                do {
+                    try data.write(to: fileURL)
+                } catch {
+                    continue
+                }
+                deletedCount += 1
+
+                let imageTags = deletedTags[record.id] ?? []
+                var lines: [String] = []
+                lines.append("#\(record.id)  images/\(fileName)")
+                lines.append("  Address: \(record.url)")
+                lines.append("  Source page: \(record.sourcePage.isEmpty ? "—" : record.sourcePage)")
+                lines.append("  Dimensions: \(record.width) × \(record.height)")
+                lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
+                lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                if record.favourite {
+                    lines.append("  Starred: yes")
+                }
+                lines.append("  Deleted: \(formattedDate(Date(timeIntervalSince1970: record.deletedAt)))")
+                blocks.append(lines.joined(separator: "\n"))
+            }
+        }
+
+        let note = ((await database.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var manifest: [String] = [
             "Image Crawler session export",
             "Session: \(sessionName.isEmpty ? "Untitled" : sessionName)",
             "Exported: \(formattedDate(Date()))",
-            "Images: \(exportedCount) of \(records.count)",
-            ""
+            "Images: \(exportedCount) of \(records.count)"
         ]
+        if deletedCount > 0 {
+            manifest.append("Deleted images: \(deletedCount)")
+        }
+        if !note.isEmpty {
+            manifest.append("Note: \(escapedNote(note))")
+        }
+        manifest.append("")
         manifest.append(blocks.joined(separator: "\n\n"))
         let manifestURL = stagingDir.appendingPathComponent("manifest.txt")
         do {
@@ -535,6 +580,9 @@ enum SessionArchiveExporter {
                 lines.append("  Dimensions: \(record.width) × \(record.height)")
                 lines.append("  File size: \(ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)) (\(data.count) bytes)")
                 lines.append("  Tags: \(imageTags.isEmpty ? "—" : imageTags.joined(separator: ", "))")
+                if record.favourite {
+                    lines.append("  Starred: yes")
+                }
                 blocks.append(lines.joined(separator: "\n"))
             }
             await database.close()
@@ -625,5 +673,13 @@ enum SessionArchiveExporter {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         return formatter.string(from: date)
+    }
+
+    /// Keeps a session note on one manifest line.
+    private static func escapedNote(_ note: String) -> String {
+        note.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\r\n", with: "\\n")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\n")
     }
 }
