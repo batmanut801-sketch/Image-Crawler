@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct PresetsView: View {
@@ -106,6 +107,16 @@ struct PresetsView: View {
         .navigationTitle("Presets")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !filteredPresets.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("Copy summary")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showingImporter = true
@@ -166,6 +177,26 @@ struct PresetsView: View {
         } message: {
             Text("The preset keeps its settings and default marking.")
         }
+    }
+
+    private func copySummary() {
+        let listed = filteredPresets
+        guard !listed.isEmpty else { return }
+        var blocks: [String] = []
+        for preset in listed {
+            var lines: [String] = ["\(preset.name)"]
+            if presetStore.defaultPresetID == preset.id {
+                lines.append("Default preset")
+            }
+            lines.append(preset.settings.summary)
+            if let addresses = preset.addresses, !addresses.isEmpty {
+                lines.append("Addresses:")
+                lines.append(contentsOf: addresses)
+            }
+            blocks.append(lines.joined(separator: "\n"))
+        }
+        UIPasteboard.general.string = blocks.joined(separator: "\n\n")
+        showNotice(listed.count == 1 ? "Copied 1 preset" : "Copied \(listed.count) presets")
     }
 
     private func sharePreset(_ preset: CrawlPreset) {
