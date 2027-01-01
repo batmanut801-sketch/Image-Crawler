@@ -38,6 +38,24 @@ struct SessionsView: View {
         var id: String { rawValue }
     }
 
+    private enum ImageCountFilter: String, CaseIterable, Identifiable {
+        case any = "Any count"
+        case tenPlus = "10 or more"
+        case hundredPlus = "100 or more"
+        case fiveHundredPlus = "500 or more"
+
+        var id: String { rawValue }
+
+        var threshold: Int {
+            switch self {
+            case .any: return 0
+            case .tenPlus: return 10
+            case .hundredPlus: return 100
+            case .fiveHundredPlus: return 500
+            }
+        }
+    }
+
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
@@ -57,6 +75,7 @@ struct SessionsView: View {
     @State private var pagesOnly = false
     @State private var selectedStartHost: String?
     @State private var crawlLength: CrawlLength = .any
+    @State private var imageCountFilter: ImageCountFilter = .any
     @State private var compareBase: SessionSummary?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
@@ -123,6 +142,9 @@ struct SessionsView: View {
         case .overFiveMinutes:
             candidates = candidates.filter { ($0.durationSeconds ?? .infinity) > 300 }
         }
+        if imageCountFilter != .any {
+            candidates = candidates.filter { $0.imageCount >= imageCountFilter.threshold }
+        }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
             $0.name.lowercased().contains(query)
@@ -133,7 +155,7 @@ struct SessionsView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any
     }
 
     private func clearFilters() {
@@ -144,6 +166,7 @@ struct SessionsView: View {
         pagesOnly = false
         selectedStartHost = nil
         crawlLength = .any
+        imageCountFilter = .any
     }
 
     private var noMatchIcon: String {
@@ -153,6 +176,7 @@ struct SessionsView: View {
         if starredOnly && !notedOnly && !deletedOnly && !pagesOnly { return "star" }
         if selectedStartHost != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "globe" }
         if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "stopwatch" }
+        if imageCountFilter != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "photo.stack" }
         return "note.text"
     }
 
@@ -189,6 +213,19 @@ struct SessionsView: View {
             return "No session was crawled in under five minutes."
         case .overFiveMinutes:
             return "No session took longer than five minutes."
+        }
+    }
+
+    private var imageCountNoMatchText: String {
+        switch imageCountFilter {
+        case .any:
+            return "No session matches."
+        case .tenPlus:
+            return "No session has 10 or more images."
+        case .hundredPlus:
+            return "No session has 100 or more images."
+        case .fiveHundredPlus:
+            return "No session has 500 or more images."
         }
     }
 
@@ -311,6 +348,8 @@ struct SessionsView: View {
                         Text(deletedOnlyNoMatchText)
                     } else if crawlLength != .any {
                         Text(crawlLengthNoMatchText)
+                    } else if imageCountFilter != .any {
+                        Text(imageCountNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
                     } else if starredOnly {
@@ -325,7 +364,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any {
+                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
@@ -334,6 +373,7 @@ struct SessionsView: View {
                                 pagesOnly = false
                                 selectedStartHost = nil
                                 crawlLength = .any
+                                imageCountFilter = .any
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
@@ -344,6 +384,7 @@ struct SessionsView: View {
                                 pagesOnly = false
                                 selectedStartHost = nil
                                 crawlLength = .any
+                                imageCountFilter = .any
                             }
                             .buttonStyle(.bordered)
                         }
@@ -611,6 +652,18 @@ struct SessionsView: View {
                             Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
                         }
                         .accessibilityLabel("Filter by crawl length")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Image count", selection: $imageCountFilter) {
+                                ForEach(ImageCountFilter.allCases) { option in
+                                    Text(option.rawValue).tag(option)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: imageCountFilter == .any ? "photo.stack" : "photo.stack.fill")
+                        }
+                        .accessibilityLabel("Filter by image count")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
