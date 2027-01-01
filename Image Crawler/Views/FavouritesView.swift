@@ -206,6 +206,15 @@ struct FavouritesView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            copySummary()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .disabled(displayedGroups.isEmpty)
+                        .accessibilityLabel("Copy summary")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
                             exportCSV()
                         } label: {
                             Image(systemName: "tablecells")
@@ -1413,6 +1422,23 @@ struct FavouritesView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func copySummary() {
+        let listed = displayedGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                let size = ByteCountFormatter.string(fromByteCount: Int64(record.byteSize), countStyle: .file)
+                lines.append("\(sessionName) · \(record.width) × \(record.height) · \(size)")
+            }
+        }
+        guard !lines.isEmpty else { return }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        showNotice(lines.count == 1 ? "Copied 1 image" : "Copied \(lines.count) images")
     }
 
     private func exportCSV() {
