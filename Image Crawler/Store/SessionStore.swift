@@ -79,9 +79,12 @@ enum SessionStore {
     static func list() async -> [SessionSummary] {
         let fileManager = FileManager.default
         guard let entries = try? fileManager.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
+            StarredWidgetSnapshot.update(sessions: [])
             return []
         }
         var summaries: [SessionSummary] = []
+        var starredSessions: [(id: String, name: String, thumbnails: [Data])] = []
+        var starredThumbnailTotal = 0
         for entry in entries {
             let databaseURL = entry.appendingPathComponent(databaseFileName)
             guard fileManager.fileExists(atPath: databaseURL.path),
@@ -97,6 +100,20 @@ enum SessionStore {
             let locked = (await database.meta("locked")) == "1"
             let note = ((await database.meta("note")) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let favourites = await database.favouriteCount()
+            if favourites > 0, starredThumbnailTotal < StarredWidgetSnapshot.maxThumbnails {
+                let starredRecords = await database.favouriteImages()
+                let remaining = min(StarredWidgetSnapshot.maxPerSession, StarredWidgetSnapshot.maxThumbnails - starredThumbnailTotal)
+                var thumbs: [Data] = []
+                for record in starredRecords where thumbs.count < remaining {
+                    if !record.thumbData.isEmpty {
+                        thumbs.append(record.thumbData)
+                    }
+                }
+                if !thumbs.isEmpty {
+                    starredSessions.append((id: entry.lastPathComponent, name: name, thumbnails: thumbs))
+                    starredThumbnailTotal += thumbs.count
+                }
+            }
             let deleted = await database.deletedCount()
             let deletedBytes = await database.deletedStorageBytes()
             let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
@@ -134,6 +151,7 @@ enum SessionStore {
                 WidgetSnapshot.update(sessionName: widgetSession.name, imageCount: widgetSession.imageCount, favouriteCount: widgetSession.favouriteCount, deletedCount: widgetSession.deletedCount, deletedBytes: widgetSession.deletedBytes, pageCount: widgetSession.pageCount, thumbnails: thumbs)
             }
         }
+        StarredWidgetSnapshot.update(sessions: starredSessions)
         return sorted
     }
 
