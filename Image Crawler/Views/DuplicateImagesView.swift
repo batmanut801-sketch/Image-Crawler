@@ -46,6 +46,7 @@ struct DuplicateImagesView: View {
     @State private var allGroups: [DuplicateGroup] = []
     @State private var crossSessionGroups: [DuplicateGroup] = []
     @State private var includeSameSession = false
+    @State private var showingTrimSheet = false
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
     @State private var viewerRequest: ViewerRequest?
@@ -248,6 +249,18 @@ struct DuplicateImagesView: View {
                 }
                 if !filteredGroups.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                showingTrimSheet = true
+                            } label: {
+                                Label("Trim small images", systemImage: "scissors")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("More actions")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             shareDuplicates()
                         } label: {
@@ -256,6 +269,11 @@ struct DuplicateImagesView: View {
                         .accessibilityLabel("Share duplicates")
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showingTrimSheet) {
+            TrimSmallImagesSheet(sources: trimSources) { results in
+                trimImages(results)
             }
         }
         .sheet(item: $sharePayload) { payload in
@@ -374,6 +392,40 @@ struct DuplicateImagesView: View {
 
     private func byteText(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+
+    private var trimSources: [TrimSource] {
+        var sessionNames: [String: String] = [:]
+        var recordsBySession: [String: [Int64: ImageRecord]] = [:]
+        for group in filteredGroups {
+            for copy in group.copies {
+                sessionNames[copy.sessionID] = copy.sessionName
+                recordsBySession[copy.sessionID, default: [:]][copy.record.id] = copy.record
+            }
+        }
+        return recordsBySession.map { sessionID, records in
+            TrimSource(
+                id: sessionID,
+                name: sessionNames[sessionID] ?? "Session",
+                records: records.values.sorted { $0.id < $1.id }
+            )
+        }
+    }
+
+    private func trimImages(_ results: [(sessionID: String, ids: [Int64])]) {
+        let total = results.reduce(0) { $0 + $1.ids.count }
+        guard total > 0 else { return }
+        Task { @MainActor in
+            var moved = 0
+            for result in results {
+                let databaseURL = SessionStore.directory(for: result.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                moved += await database.deleteImages(ids: result.ids)
+                await database.close()
+            }
+            await load()
+            showNotice(moved > 0 ? "Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted" : "Nothing was trimmed")
+        }
     }
 
     private func shareDuplicates() {
