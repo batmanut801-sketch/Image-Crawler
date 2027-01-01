@@ -1,0 +1,267 @@
+//
+//  SiteGroupCompareView.swift
+//  Image Crawler
+//
+//  Two site groups compared: addresses only the first group holds, addresses
+//  only the second holds and addresses both hold, with the groups pickable at
+//  the top.
+//
+
+import SwiftUI
+
+struct SiteGroupCompareView: View {
+    private enum PickerSlot: String, Identifiable {
+        case first
+        case second
+
+        var id: String { rawValue }
+    }
+
+    @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var store = SiteGroupStore.shared
+
+    @State private var firstID = ""
+    @State private var secondID = ""
+    @State private var pickerSlot: PickerSlot?
+
+    private var groups: [SiteGroup] {
+        store.groups
+    }
+
+    private var firstGroup: SiteGroup? {
+        groups.first { $0.id == firstID }
+    }
+
+    private var secondGroup: SiteGroup? {
+        groups.first { $0.id == secondID }
+    }
+
+    private var onlyFirst: [String] {
+        guard let first = firstGroup, let second = secondGroup else { return [] }
+        let shared = Set(second.sites)
+        return first.sites.filter { !shared.contains($0) }
+    }
+
+    private var onlySecond: [String] {
+        guard let first = firstGroup, let second = secondGroup else { return [] }
+        let shared = Set(first.sites)
+        return second.sites.filter { !shared.contains($0) }
+    }
+
+    private var both: [String] {
+        guard let first = firstGroup, let second = secondGroup else { return [] }
+        let shared = Set(first.sites)
+        return second.sites.filter { shared.contains($0) }
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if let first = firstGroup, let second = secondGroup {
+                ScrollView {
+                    VStack(spacing: 16) {
+                        pickerRow(first: first, second: second)
+                        if onlyFirst.isEmpty && onlySecond.isEmpty {
+                            sameAddressesCard
+                        } else {
+                            sectionCard(title: "Only in A", addresses: onlyFirst, emptyText: "Nothing only in A")
+                            sectionCard(title: "Only in B", addresses: onlySecond, emptyText: "Nothing only in B")
+                            sectionCard(title: "In both", addresses: both, emptyText: "Nothing in both")
+                        }
+                    }
+                    .padding(16)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Nothing to compare", systemImage: "square.split.2x1")
+                } description: {
+                    Text("Create a second site group to compare two groups of addresses.")
+                }
+            }
+        }
+        .navigationTitle("Compare groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            selectDefaultsIfNeeded()
+        }
+        .sheet(item: $pickerSlot) { slot in
+            SiteGroupComparePicker(groups: groups, excludedID: slot == .first ? secondID : firstID) { picked in
+                if slot == .first {
+                    firstID = picked
+                } else {
+                    secondID = picked
+                }
+                pickerSlot = nil
+            }
+        }
+    }
+
+    private func selectDefaultsIfNeeded() {
+        let all = groups
+        if firstID.isEmpty || !all.contains(where: { $0.id == firstID }) {
+            firstID = all.first?.id ?? ""
+        }
+        if secondID.isEmpty || secondID == firstID || !all.contains(where: { $0.id == secondID }) {
+            secondID = all.first { $0.id != firstID }?.id ?? ""
+        }
+    }
+
+    // MARK: - Picker cards
+
+    private func pickerRow(first: SiteGroup, second: SiteGroup) -> some View {
+        HStack(spacing: 12) {
+            pickerCard(label: "Group A", group: first) {
+                pickerSlot = .first
+            }
+            pickerCard(label: "Group B", group: second) {
+                pickerSlot = .second
+            }
+        }
+    }
+
+    private func pickerCard(label: String, group: SiteGroup, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(label.uppercased())
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text(group.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text("\(group.sites.count) \(group.sites.count == 1 ? "address" : "addresses")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Sections
+
+    private var sameAddressesCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text("Both groups hold the same addresses")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text("\(both.count) \(both.count == 1 ? "address is" : "addresses are") shared and neither group has one the other does not.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private func sectionCard(title: String, addresses: [String], emptyText: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.headline)
+                Spacer(minLength: 8)
+                Text("\(addresses.count)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accent.opacity(0.15), in: Capsule())
+            }
+            if addresses.isEmpty {
+                Text(emptyText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(addresses.enumerated()), id: \.element) { index, address in
+                    if index > 0 {
+                        Divider()
+                    }
+                    Text(address)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.vertical, 4)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+}
+
+private struct SiteGroupComparePicker: View {
+    let groups: [SiteGroup]
+    let excludedID: String
+    let onPick: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var candidates: [SiteGroup] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let others = groups.filter { $0.id != excludedID }
+        guard !query.isEmpty else { return others }
+        return others.filter { $0.name.lowercased().contains(query) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if candidates.isEmpty {
+                    Text("No other group to compare with yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(candidates) { group in
+                        Button {
+                            onPick(group.id)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "globe")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                Text(group.name)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text("\(group.sites.count)")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search groups")
+            .navigationTitle("Compare with")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}

@@ -21,6 +21,7 @@ struct SiteGroupsView: View {
     @State private var showingImporter = false
     @State private var importMessage: String?
     @State private var copiedNotice: String?
+    @State private var showingCompare = false
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,6 +66,15 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        showingCompare = true
+                    } label: {
+                        Image(systemName: "square.split.2x1")
+                    }
+                    .disabled(store.groups.count < 2)
+                    .accessibilityLabel("Compare groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         showingImporter = true
                     } label: {
                         Image(systemName: "square.and.arrow.down")
@@ -99,6 +109,9 @@ struct SiteGroupsView: View {
             }
             .sheet(item: $sharePayload) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .navigationDestination(isPresented: $showingCompare) {
+                SiteGroupCompareView()
             }
             .fileImporter(
                 isPresented: $showingImporter,
