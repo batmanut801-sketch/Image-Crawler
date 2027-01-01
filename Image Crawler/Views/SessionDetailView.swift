@@ -192,6 +192,7 @@ struct SessionDetailView: View {
     @State private var presetNameText = ""
     @State private var showingTagSessionPrompt = false
     @State private var sessionTagText = ""
+    @State private var showingTrimSheet = false
     @State private var slideshowRequest: SlideshowRequest?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
@@ -311,6 +312,12 @@ struct SessionDetailView: View {
                             Label("Tag whole session", systemImage: "tag.circle")
                         }
                         .disabled(records.isEmpty)
+                        Button {
+                            showingTrimSheet = true
+                        } label: {
+                            Label("Trim small images", systemImage: "scissors")
+                        }
+                        .disabled(records.isEmpty || isWorking)
                         if canContinue {
                             Button {
                                 recrawlRequest = RecrawlRequest(
@@ -555,6 +562,11 @@ struct SessionDetailView: View {
                 text: $sessionTagText
             ) {
                 applyTagsToWholeSession()
+            }
+        }
+        .sheet(isPresented: $showingTrimSheet) {
+            TrimSmallImagesSheet(records: records) { ids in
+                trimImages(ids: ids)
             }
         }
         .sheet(isPresented: $showingContactSheetOptions, onDismiss: {
@@ -1897,6 +1909,21 @@ struct SessionDetailView: View {
         availableTags = await database.allTags()
         if case .tag(let tag) = tagFilter, !availableTags.contains(tag) {
             tagFilter = .all
+        }
+    }
+
+    private func trimImages(ids: [Int64]) {
+        guard let database, !ids.isEmpty, !isWorking else { return }
+        isWorking = true
+        Task { @MainActor in
+            let removed = await database.deleteImages(ids: ids)
+            isWorking = false
+            await reloadRecords()
+            if removed > 0 {
+                showLinkNotice("Moved \(removed) \(removed == 1 ? "image" : "images") to recently deleted")
+            } else {
+                showLinkNotice("Nothing was trimmed")
+            }
         }
     }
 
