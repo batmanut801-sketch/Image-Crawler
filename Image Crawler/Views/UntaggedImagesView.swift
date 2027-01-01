@@ -17,10 +17,19 @@ struct UntaggedImagesView: View {
         var id: String { summary.id }
     }
 
+    private struct TagTarget: Identifiable {
+        let sessionID: String
+        let record: ImageRecord
+
+        var id: String { "\(sessionID)-\(record.id)" }
+    }
+
     @State private var groups: [SessionUntagged] = []
     @State private var isLoading = true
     @State private var openSession: SessionSummary?
     @State private var searchText = ""
+    @State private var tagTarget: TagTarget?
+    @State private var tagText = ""
 
     private var totalCount: Int {
         groups.reduce(0) { $0 + $1.images.count }
@@ -77,6 +86,20 @@ struct UntaggedImagesView: View {
         .navigationTitle("Untagged images")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search images or sessions")
+        .sheet(isPresented: Binding(
+            get: { tagTarget != nil },
+            set: { isOn in
+                if !isOn { tagTarget = nil }
+            }
+        )) {
+            TagEntrySheet(
+                title: "Tag image",
+                message: "Labels are stored with the image in its session.",
+                text: $tagText
+            ) {
+                saveTags()
+            }
+        }
         .navigationDestination(item: $openSession) { summary in
             SessionDetailView(summary: summary)
         }
@@ -138,12 +161,25 @@ struct UntaggedImagesView: View {
                 if index > 0 {
                     Divider()
                 }
-                Button {
-                    openSession = group.summary
-                } label: {
-                    row(record)
+                HStack(spacing: 8) {
+                    Button {
+                        openSession = group.summary
+                    } label: {
+                        row(record)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        openTagPrompt(for: record, in: group)
+                    } label: {
+                        Image(systemName: "tag")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(8)
+                            .background(Color(.tertiarySystemFill), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tag image")
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(14)
@@ -200,6 +236,30 @@ struct UntaggedImagesView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func openTagPrompt(for record: ImageRecord, in group: SessionUntagged) {
+        let sessionID = group.summary.id
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            let existing = await database.tags(for: record.id)
+            await database.close()
+            tagText = existing.joined(separator: ", ")
+            tagTarget = TagTarget(sessionID: sessionID, record: record)
+        }
+    }
+
+    private func saveTags() {
+        guard let target = tagTarget else { return }
+        let tags = CrawlSettings.terms(from: tagText)
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: target.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+            await database.setTags(ids: [target.record.id], tags: tags)
+            await database.close()
+            await load()
+        }
     }
 
     @MainActor
