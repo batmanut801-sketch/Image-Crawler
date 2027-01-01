@@ -9,6 +9,12 @@ import SwiftUI
 import UIKit
 
 struct AllSessionsOverview {
+    struct BusiestDay {
+        let date: Date
+        let sessionCount: Int
+        let imageCount: Int
+    }
+
     let sessionCount: Int
     let totalImages: Int
     let totalBytes: Int
@@ -28,6 +34,7 @@ struct AllSessionsOverview {
     let weekSessionCount: Int
     let weekImageCount: Int
     let weekNewestName: String?
+    let busiestDay: BusiestDay?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let deletedCounts: [String: Int]
@@ -148,6 +155,7 @@ struct AllSessionsOverviewView: View {
                         weekCard(overview)
                         largestImageCard
                         slowestCrawlCard
+                        busiestDayCard
                     }
                     .padding(16)
                 }
@@ -934,6 +942,43 @@ struct AllSessionsOverviewView: View {
         return "\(duration) · \(images) · \(pages)"
     }
 
+    private var busiestDayCard: some View {
+        card(title: "Busiest day") {
+            if let busiest = overview?.busiestDay {
+                Button {
+                    showingActivity = true
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(busiest.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(.footnote.weight(.medium))
+                            Text(busiestDayCaption(busiest))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("No sessions started in the last fourteen days.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func busiestDayCaption(_ day: AllSessionsOverview.BusiestDay) -> String {
+        let sessions = "\(day.sessionCount) \(day.sessionCount == 1 ? "session" : "sessions") started"
+        let images = "\(day.imageCount) \(day.imageCount == 1 ? "image" : "images") added"
+        return "\(sessions) · \(images)"
+    }
+
     private func openLargest(_ entry: LargestImageEntry) {
         let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
@@ -1324,6 +1369,25 @@ struct AllSessionsOverviewView: View {
         let weekImages = weekSessions.reduce(0) { $0 + $1.imageCount }
         let weekNewest = weekSessions.max { $0.createdAt < $1.createdAt }?.name
 
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        var dayCounts: [Date: (sessions: Int, images: Int)] = [:]
+        for summary in summaries {
+            let day = calendar.startOfDay(for: summary.createdAt)
+            guard let dayDelta = calendar.dateComponents([.day], from: day, to: today).day,
+                  dayDelta >= 0, dayDelta < 14 else { continue }
+            var entry = dayCounts[day] ?? (0, 0)
+            entry.sessions += 1
+            entry.images += summary.imageCount
+            dayCounts[day] = entry
+        }
+        let busiestDay = dayCounts
+            .map { AllSessionsOverview.BusiestDay(date: $0.key, sessionCount: $0.value.sessions, imageCount: $0.value.images) }
+            .max { lhs, rhs in
+                if lhs.sessionCount != rhs.sessionCount { return lhs.sessionCount < rhs.sessionCount }
+                return lhs.date < rhs.date
+            }
+
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         let blockedHostCount = Set(CrawlSettings.terms(from: settingsStore.settings.skipHostsText)).count
         let sortedHosts = hosts
@@ -1350,6 +1414,7 @@ struct AllSessionsOverviewView: View {
             weekSessionCount: weekSessions.count,
             weekImageCount: weekImages,
             weekNewestName: weekNewest,
+            busiestDay: busiestDay,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             deletedCounts: deletedCounts,
