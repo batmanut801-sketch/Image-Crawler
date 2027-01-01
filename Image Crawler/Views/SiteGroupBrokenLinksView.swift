@@ -27,6 +27,7 @@ struct SiteGroupBrokenLinksView: View {
     @State private var isChecking = false
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
+    @State private var browserTarget: BrowserTarget?
 
     var body: some View {
         NavigationStack {
@@ -100,6 +101,9 @@ struct SiteGroupBrokenLinksView: View {
             }
             .sheet(item: $shareFile) { payload in
                 ActivityView(items: payload.urls)
+            }
+            .sheet(item: $browserTarget) { target in
+                InAppBrowserView(url: target.url)
             }
             .overlay(alignment: .bottom) {
                 if let copiedNotice {
@@ -180,7 +184,17 @@ struct SiteGroupBrokenLinksView: View {
             } label: {
                 Label("Copy address", systemImage: "doc.on.doc")
             }
+            Button {
+                openInBrowser(item.address)
+            } label: {
+                Label("Open address", systemImage: "globe")
+            }
         }
+    }
+
+    private func openInBrowser(_ address: String) {
+        guard let url = URL(string: address) else { return }
+        browserTarget = BrowserTarget(url: url)
     }
 
     private func copyAddress(_ address: String) {
