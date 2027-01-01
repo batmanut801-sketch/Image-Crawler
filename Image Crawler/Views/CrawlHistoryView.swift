@@ -15,6 +15,19 @@ struct CrawlHistoryView: View {
     @State private var isLoading = true
     @State private var confirmingClear = false
     @State private var openSession: SessionSummary?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private var filteredEntries: [CrawlHistoryEntry] {
+        guard !query.isEmpty else { return store.entries }
+        return store.entries.filter {
+            $0.sessionName.lowercased().contains(query)
+                || $0.startAddress.lowercased().contains(query)
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -23,9 +36,11 @@ struct CrawlHistoryView: View {
                 ProgressView()
             } else if store.entries.isEmpty {
                 emptyState
+            } else if filteredEntries.isEmpty {
+                ContentUnavailableView.search(text: searchText)
             } else {
                 List {
-                    ForEach(store.entries) { entry in
+                    ForEach(filteredEntries) { entry in
                         row(entry)
                             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                             .listRowBackground(Color.clear)
@@ -38,6 +53,7 @@ struct CrawlHistoryView: View {
         }
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search history")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Clear") {
