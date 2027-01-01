@@ -22,6 +22,7 @@ struct CrawlActivityView: View {
     @State private var isLoading = true
     @State private var selectedDay: ActivityDay?
     @State private var sharePayload: SharePayload?
+    @State private var copiedNotice: String?
 
     private var totalSessions: Int {
         days.reduce(0) { $0 + $1.sessionCount }
@@ -73,6 +74,18 @@ struct CrawlActivityView: View {
                     }
                     .accessibilityLabel("Share activity")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            copyBreakdown()
+                        } label: {
+                            Label("Copy breakdown", systemImage: "doc.on.doc")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("More actions")
+                }
             }
         }
         .sheet(item: $sharePayload) { payload in
@@ -81,26 +94,56 @@ struct CrawlActivityView: View {
         .navigationDestination(item: $selectedDay) { day in
             SessionsView(initialDay: day.date)
         }
+        .overlay(alignment: .bottom) {
+            if let copiedNotice {
+                Text(copiedNotice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
         .task { await load() }
     }
 
     private func shareActivity() {
         let listed = days
         guard !listed.isEmpty else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("activity.txt")
+        do {
+            try breakdownText().write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func copyBreakdown() {
+        let listed = days
+        guard !listed.isEmpty else { return }
+        UIPasteboard.general.string = breakdownText()
+        let message = "Breakdown copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func breakdownText() -> String {
         var lines: [String] = ["Image Crawler — activity", ""]
-        for day in listed {
+        for day in days {
             let date = day.date.formatted(date: .abbreviated, time: .omitted)
             let sessions = "\(day.sessionCount) \(day.sessionCount == 1 ? "session" : "sessions")"
             let images = "\(day.imageCount) \(day.imageCount == 1 ? "image" : "images")"
             lines.append("\(date)\t\(sessions)\t\(images)")
         }
-        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("activity.txt")
-        do {
-            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
-            sharePayload = SharePayload(urls: [fileURL])
-        } catch {
-            sharePayload = nil
-        }
+        return lines.joined(separator: "\n").appending("\n")
     }
 
     private var summaryLine: String {
