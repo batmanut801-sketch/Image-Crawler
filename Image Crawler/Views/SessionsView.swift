@@ -97,6 +97,7 @@ struct SessionsView: View {
     @State private var importRequest: ArchiveImportRequest?
     @State private var importPickError: String?
     @State private var recrawlRequest: RecrawlRequest?
+    @State private var showingRecentlyViewed = false
     @State private var sharePayload: SharePayload?
     @State private var archiveError: String?
     @State private var copiedNotice: String?
@@ -768,6 +769,11 @@ struct SessionsView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
+                                showingRecentlyViewed = true
+                            } label: {
+                                Label("Recently viewed", systemImage: "clock.arrow.circlepath")
+                            }
+                            Button {
                                 showingArchiveImporter = true
                             } label: {
                                 Label("Import archive", systemImage: "square.and.arrow.down")
@@ -795,6 +801,9 @@ struct SessionsView: View {
         }
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)
+        }
+        .navigationDestination(isPresented: $showingRecentlyViewed) {
+            RecentlyViewedView()
         }
         .navigationDestination(item: $pagesSession) { summary in
             SessionDetailView(summary: summary, initialMode: .pages)

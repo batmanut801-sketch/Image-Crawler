@@ -27,6 +27,7 @@ struct ImageViewer: View {
     @State private var showingInfo = false
     @State private var showingTagPrompt = false
     @State private var tagText = ""
+    @State private var sessionName: String?
     @State private var toastMessage: String?
     @State private var browserTarget: BrowserTarget?
     @State private var pendingBrowserURL: URL?
@@ -94,6 +95,13 @@ struct ImageViewer: View {
         }
         .onChange(of: currentID) { _, _ in
             savedNotice = false
+            recordViewing(currentRecord)
+        }
+        .task {
+            if sessionName == nil {
+                sessionName = await database.meta("name") ?? "Untitled crawl"
+            }
+            recordViewing(currentRecord)
         }
         .sheet(item: $browserTarget) { target in
             InAppBrowserView(url: target.url)
@@ -162,6 +170,17 @@ struct ImageViewer: View {
                 toastMessage = nil
             }
         }
+    }
+
+    private func recordViewing(_ record: ImageRecord?) {
+        guard let record else { return }
+        let sessionID = database.fileURL.deletingLastPathComponent().lastPathComponent
+        guard FileManager.default.fileExists(atPath: SessionStore.directory(for: sessionID).path) else { return }
+        ViewedImageStore.shared.record(
+            sessionID: sessionID,
+            sessionName: sessionName ?? "Untitled crawl",
+            record: record
+        )
     }
 
     private func openTagPrompt() {

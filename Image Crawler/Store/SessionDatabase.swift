@@ -220,6 +220,27 @@ actor SessionDatabase {
         return .inserted(imageID)
     }
 
+    /// One image's record by id, for screens that only know the image's id.
+    func imageRecord(id: Int64) -> ImageRecord? {
+        guard let handle else { return nil }
+        var statement: OpaquePointer?
+        let sql = "SELECT id, url, source_page, byte_size, width, height, thumb, created_at, favourite FROM images WHERE id = ? LIMIT 1;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, id)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        let recordID = sqlite3_column_int64(statement, 0)
+        let url = SessionDatabase.columnText(statement, 1) ?? ""
+        let sourcePage = SessionDatabase.columnText(statement, 2) ?? ""
+        let byteSize = Int(sqlite3_column_int64(statement, 3))
+        let width = Int(sqlite3_column_int64(statement, 4))
+        let height = Int(sqlite3_column_int64(statement, 5))
+        let thumb = SessionDatabase.columnBlob(statement, 6)
+        let createdAt = sqlite3_column_double(statement, 7)
+        let favourite = sqlite3_column_int64(statement, 8) != 0
+        return ImageRecord(id: recordID, url: url, sourcePage: sourcePage, width: width, height: height, byteSize: byteSize, thumbData: thumb, createdAt: createdAt, favourite: favourite)
+    }
+
     func records() -> [ImageRecord] {
         guard let handle else { return [] }
         var statement: OpaquePointer?

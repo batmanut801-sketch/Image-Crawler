@@ -1,0 +1,193 @@
+//
+//  RecentlyViewedView.swift
+//  Image Crawler
+//
+//  The images opened most recently across every session, so the user can
+//  return to one quickly. Tapping an entry opens the viewer with its session's
+//  records so swiping continues there.
+//
+
+import SwiftUI
+import UIKit
+
+struct RecentlyViewedView: View {
+    @Environment(\.appAccentColor) private var accent
+    @ObservedObject private var store = ViewedImageStore.shared
+
+    @State private var thumbnails: [String: Data] = [:]
+    @State private var missing: Set<String> = []
+    @State private var isLoading = true
+    @State private var confirmingClear = false
+    @State private var viewerRequest: ViewerRequest?
+
+    private var visibleEntries: [ViewedImageEntry] {
+        store.entries.filter { !missing.contains($0.id) }
+    }
+
+    var body: some View {
+        ZStack {
+            Color(.systemGroupedBackground).ignoresSafeArea()
+            if isLoading {
+                ProgressView()
+            } else if visibleEntries.isEmpty {
+                emptyState
+            } else {
+                List {
+                    ForEach(visibleEntries) { entry in
+                        row(entry)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+            }
+        }
+        .navigationTitle("Recently viewed")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Clear") {
+                    confirmingClear = true
+                }
+                .disabled(store.entries.isEmpty)
+            }
+        }
+        .confirmationDialog(
+            "Clear recently viewed?",
+            isPresented: $confirmingClear,
+            titleVisibility: .visible
+        ) {
+            Button("Clear", role: .destructive) {
+                store.clear()
+                thumbnails = [:]
+                missing = []
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The list of opened images is emptied. The images themselves stay in their sessions.")
+        }
+        .task { await loadThumbnails() }
+        .sheet(item: $viewerRequest, onDismiss: {
+            Task { await loadThumbnails() }
+        }) { request in
+            ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label("No recently viewed images", systemImage: "clock")
+        } description: {
+            Text("Images you open in the viewer show up here so you can return to them quickly.")
+        }
+    }
+
+    private func row(_ entry: ViewedImageEntry) -> some View {
+        Button {
+            open(entry)
+        } label: {
+            HStack(spacing: 12) {
+                thumbnail(entry)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.sessionName.isEmpty ? "Untitled crawl" : entry.sessionName)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text("\(entry.width) × \(entry.height) px · \(ByteCountFormatter.string(fromByteCount: Int64(entry.byteSize), countStyle: .file))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Text(openedText(entry.openedAt))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open image from \(entry.sessionName), \(entry.width) by \(entry.height) pixels")
+    }
+
+    private func thumbnail(_ entry: ViewedImageEntry) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(accent.opacity(0.12))
+            if let data = thumbnails[entry.id], let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: "photo")
+                    .font(.title3)
+                    .foregroundStyle(accent)
+            }
+        }
+        .frame(width: 56, height: 56)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func openedText(_ timestamp: Double) -> String {
+        let date = Date(timeIntervalSince1970: timestamp)
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return "Opened \(formatter.localizedString(for: date, relativeTo: Date()))"
+    }
+
+    private func open(_ entry: ViewedImageEntry) {
+        let databaseURL = SessionStore.directory(for: entry.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+        guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
+        Task { @MainActor in
+            let records = await database.records()
+            guard records.contains(where: { $0.id == entry.imageID }) else {
+                await database.close()
+                await loadThumbnails()
+                return
+            }
+            viewerRequest = ViewerRequest(records: records, initialID: entry.imageID, database: database)
+        }
+    }
+
+    @MainActor
+    private func loadThumbnails() async {
+        var found: [String: Data] = [:]
+        var gone = Set<String>()
+        var openDatabases: [String: SessionDatabase] = [:]
+        for entry in store.entries {
+            if let database = openDatabases[entry.sessionID] {
+                if let record = await database.imageRecord(id: entry.imageID) {
+                    found[entry.id] = record.thumbData
+                } else {
+                    gone.insert(entry.id)
+                }
+                continue
+            }
+            let databaseURL = SessionStore.directory(for: entry.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else {
+                gone.insert(entry.id)
+                continue
+            }
+            openDatabases[entry.sessionID] = database
+            if let record = await database.imageRecord(id: entry.imageID) {
+                found[entry.id] = record.thumbData
+            } else {
+                gone.insert(entry.id)
+            }
+        }
+        for (_, database) in openDatabases {
+            await database.close()
+        }
+        thumbnails = found
+        missing = gone
+        isLoading = false
+    }
+}
