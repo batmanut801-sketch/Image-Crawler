@@ -32,6 +32,7 @@ struct SessionOverviewView: View {
     @State private var copiedNotice: String?
     @State private var note = ""
     @State private var durationText: String?
+    @State private var crawlSpeedText: String?
     @State private var blockedOnlyHosts = false
 
     var body: some View {
@@ -402,6 +403,21 @@ struct SessionOverviewView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     Text(durationText)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                }
+            }
+            if let crawlSpeedText {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "speedometer")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text("Crawl speed")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    Text(crawlSpeedText)
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                 }
@@ -830,9 +846,17 @@ struct SessionOverviewView: View {
         let createdSeconds = Double((await database.meta("created_at")) ?? "") ?? 0
         let finishedSeconds = Double((await database.meta("finished_at")) ?? "") ?? 0
         if createdSeconds > 0, finishedSeconds > 0, finishedSeconds >= createdSeconds {
-            durationText = SessionSummary.formatDuration(finishedSeconds - createdSeconds)
+            let seconds = finishedSeconds - createdSeconds
+            durationText = SessionSummary.formatDuration(seconds)
+            if let current = stats, current.imageCount > 0, seconds > 0 {
+                let perMinute = Int((Double(current.imageCount) * 60 / seconds).rounded())
+                crawlSpeedText = perMinute == 1 ? "1 image per minute" : "\(perMinute) images per minute"
+            } else {
+                crawlSpeedText = nil
+            }
         } else {
             durationText = nil
+            crawlSpeedText = nil
         }
         isLoading = false
     }
