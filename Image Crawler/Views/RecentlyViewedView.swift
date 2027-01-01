@@ -11,6 +11,13 @@ import SwiftUI
 import UIKit
 
 struct RecentlyViewedView: View {
+    private struct ViewedDayGroup: Identifiable {
+        let day: Date
+        let entries: [ViewedImageEntry]
+
+        var id: Date { day }
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = ViewedImageStore.shared
 
@@ -26,6 +33,25 @@ struct RecentlyViewedView: View {
         store.entries.filter { !missing.contains($0.id) }
     }
 
+    private var dayGroups: [ViewedDayGroup] {
+        let calendar = Calendar.current
+        var grouped: [Date: [ViewedImageEntry]] = [:]
+        for entry in visibleEntries {
+            let day = calendar.startOfDay(for: Date(timeIntervalSince1970: entry.openedAt))
+            grouped[day, default: []].append(entry)
+        }
+        return grouped.keys.sorted(by: >).map { day in
+            ViewedDayGroup(day: day, entries: grouped[day] ?? [])
+        }
+    }
+
+    private func dayTitle(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(date: .complete, time: .omitted)
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -35,11 +61,20 @@ struct RecentlyViewedView: View {
                 emptyState
             } else {
                 List {
-                    ForEach(visibleEntries) { entry in
-                        row(entry)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                    ForEach(dayGroups) { group in
+                        Section {
+                            ForEach(group.entries) { entry in
+                                row(entry)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
+                        } header: {
+                            Text(dayTitle(group.day))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(nil)
+                        }
                     }
                 }
                 .listStyle(.insetGrouped)
