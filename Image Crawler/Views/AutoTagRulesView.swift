@@ -9,6 +9,14 @@
 import SwiftUI
 
 struct AutoTagRulesView: View {
+    private enum RuleStateFilter: String, CaseIterable, Identifiable {
+        case all = "All rules"
+        case on = "Switched on"
+        case off = "Switched off"
+
+        var id: String { rawValue }
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = AutoTagRuleStore.shared
     @ObservedObject private var tagColors = TagColorStore.shared
@@ -19,11 +27,28 @@ struct AutoTagRulesView: View {
     @State private var previewCount: Int?
     @State private var isChecking = false
     @State private var sharePayload: SharePayload?
+    @State private var stateFilter: RuleStateFilter = .all
+
+    private var filteredRules: [AutoTagRule] {
+        switch stateFilter {
+        case .all: return store.rules
+        case .on: return store.rules.filter { $0.isEnabled }
+        case .off: return store.rules.filter { !$0.isEnabled }
+        }
+    }
 
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             List {
+                if !store.rules.isEmpty && stateFilter != .all {
+                    Section {
+                        stateFilterChip
+                            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
                 Section {
                     if store.rules.isEmpty {
                         VStack(spacing: 10) {
@@ -41,8 +66,25 @@ struct AutoTagRulesView: View {
                         .padding(.vertical, 24)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
+                    } else if filteredRules.isEmpty {
+                        VStack(spacing: 10) {
+                            Text(stateFilter == .on
+                                 ? "No rules are switched on."
+                                 : "No rules are switched off.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("Show all rules") {
+                                stateFilter = .all
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     } else {
-                        ForEach(store.rules) { rule in
+                        ForEach(filteredRules) { rule in
                             ruleCard(rule)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                 .listRowBackground(Color.clear)
@@ -99,6 +141,18 @@ struct AutoTagRulesView: View {
         .toolbar {
             if !store.rules.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $stateFilter) {
+                            ForEach(RuleStateFilter.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter rules")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         shareRules()
                     } label: {
@@ -142,6 +196,30 @@ struct AutoTagRulesView: View {
         }
         .task(id: store.rules) {
             await computePreview()
+        }
+    }
+
+    private var stateFilterChip: some View {
+        HStack {
+            Button {
+                stateFilter = .all
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(stateFilter == .on ? "Switched on" : "Switched off")
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(stateFilter == .on ? "Switched on" : "Switched off") filter")
+            Spacer(minLength: 0)
         }
     }
 
