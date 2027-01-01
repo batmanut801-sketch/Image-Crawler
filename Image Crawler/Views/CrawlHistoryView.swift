@@ -26,6 +26,9 @@ struct CrawlHistoryView: View {
     @State private var shareFile: SharePayload?
     @State private var reCrawlRequest: ReCrawlRequest?
     @State private var errorsOnly = false
+    @State private var removedEntry: CrawlHistoryEntry?
+    @State private var removedIndex: Int?
+    @State private var undoNotice: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -97,6 +100,13 @@ struct CrawlHistoryView: View {
                                             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                                             .listRowBackground(Color.clear)
                                             .listRowSeparator(.hidden)
+                                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                                Button(role: .destructive) {
+                                                    removeEntry(entry)
+                                                } label: {
+                                                    Label("Remove", systemImage: "trash")
+                                                }
+                                            }
                                     }
                                 } header: {
                                     Text(dayTitle(group.day))
@@ -110,6 +120,24 @@ struct CrawlHistoryView: View {
                         .scrollContentBackground(.hidden)
                     }
                 }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let undoNotice, removedEntry != nil {
+                HStack(spacing: 12) {
+                    Text(undoNotice)
+                        .font(.footnote.weight(.medium))
+                    Button("Undo") {
+                        undoRemove()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(accent)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.bottom, 16)
+                .transition(.opacity)
             }
         }
         .navigationTitle("History")
@@ -213,6 +241,32 @@ struct CrawlHistoryView: View {
             }
             .buttonStyle(.borderedProminent)
         }
+    }
+
+    private func removeEntry(_ entry: CrawlHistoryEntry) {
+        let index = store.entries.firstIndex(where: { $0.id == entry.id }) ?? 0
+        store.remove(id: entry.id)
+        removedEntry = entry
+        removedIndex = index
+        let message = "Entry removed"
+        undoNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if undoNotice == message {
+                undoNotice = nil
+                removedEntry = nil
+                removedIndex = nil
+            }
+        }
+    }
+
+    private func undoRemove() {
+        guard let entry = removedEntry else { return }
+        let index = removedIndex ?? 0
+        undoNotice = nil
+        removedEntry = nil
+        removedIndex = nil
+        store.restore(entry, at: index)
     }
 
     private func row(_ entry: CrawlHistoryEntry) -> some View {
