@@ -39,6 +39,12 @@ struct AllSessionsOverview {
         let imageCount: Int
     }
 
+    struct ActiveStreak {
+        let days: Int
+        let startDate: Date
+        let endDate: Date
+    }
+
     let sessionCount: Int
     let totalImages: Int
     let totalBytes: Int
@@ -62,6 +68,7 @@ struct AllSessionsOverview {
     let busiestMonth: BusiestMonth?
     let busiestYear: BusiestYear?
     let mostActiveWeekday: MostActiveWeekday?
+    let activeStreak: ActiveStreak?
     let rankedSessions: [SessionSummary]
     let favouriteCounts: [String: Int]
     let deletedCounts: [String: Int]
@@ -189,6 +196,7 @@ struct AllSessionsOverviewView: View {
                         busiestMonthCard
                         busiestYearCard
                         mostActiveWeekdayCard
+                        activeStreakCard
                     }
                     .padding(16)
                 }
@@ -1134,6 +1142,34 @@ struct AllSessionsOverviewView: View {
         return "\(sessions) · \(images)"
     }
 
+    private var activeStreakCard: some View {
+        card(title: "Active streak") {
+            if let streak = overview?.activeStreak {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(streak.days == 1 ? "1 day" : "\(streak.days) days")
+                        .font(.footnote.weight(.medium))
+                    Text(activeStreakCaption(streak))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } else {
+                Text("No sessions saved yet.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func activeStreakCaption(_ streak: AllSessionsOverview.ActiveStreak) -> String {
+        let start = streak.startDate.formatted(date: .abbreviated, time: .omitted)
+        let end = streak.endDate.formatted(date: .abbreviated, time: .omitted)
+        if start == end {
+            return start
+        }
+        return "\(start) – \(end)"
+    }
+
     private func openLargest(_ entry: LargestImageEntry) {
         let databaseURL = SessionStore.directory(for: entry.summary.id).appendingPathComponent(SessionStore.databaseFileName)
         guard let database = try? SessionDatabase(fileURL: databaseURL) else { return }
@@ -1593,6 +1629,25 @@ struct AllSessionsOverviewView: View {
                 return lhs.weekday > rhs.weekday
             }
 
+        let activeDays = Set(summaries.map { calendar.startOfDay(for: $0.createdAt) }).filter { $0 <= today }.sorted()
+        var activeStreak: AllSessionsOverview.ActiveStreak?
+        var runStart: Date?
+        var runEnd: Date?
+        var runLength = 0
+        for day in activeDays {
+            if let end = runEnd, let next = calendar.date(byAdding: .day, value: 1, to: end), calendar.isDate(day, inSameDayAs: next) {
+                runEnd = day
+                runLength += 1
+            } else {
+                runStart = day
+                runEnd = day
+                runLength = 1
+            }
+            if runLength >= (activeStreak?.days ?? 0), let start = runStart, let end = runEnd {
+                activeStreak = AllSessionsOverview.ActiveStreak(days: runLength, startDate: start, endDate: end)
+            }
+        }
+
         let ranked = summaries.sorted { $0.imageCount != $1.imageCount ? $0.imageCount > $1.imageCount : $0.createdAt > $1.createdAt }
         let blockedHostCount = Set(CrawlSettings.terms(from: settingsStore.settings.skipHostsText)).count
         let sortedHosts = hosts
@@ -1623,6 +1678,7 @@ struct AllSessionsOverviewView: View {
             busiestMonth: busiestMonth,
             busiestYear: busiestYear,
             mostActiveWeekday: mostActiveWeekday,
+            activeStreak: activeStreak,
             rankedSessions: ranked,
             favouriteCounts: favourites,
             deletedCounts: deletedCounts,
