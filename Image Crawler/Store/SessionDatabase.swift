@@ -36,6 +36,13 @@ struct HashedImage {
     let record: ImageRecord
 }
 
+/// A tagged image's address, content hash and tags.
+struct TaggedImageIdentity: Sendable {
+    let url: String
+    let hash: String
+    let tags: [String]
+}
+
 actor SessionDatabase {
     private nonisolated(unsafe) var handle: OpaquePointer?
     let fileURL: URL
@@ -774,6 +781,43 @@ actor SessionDatabase {
                 result.append(tag)
             }
         }
+        return result
+    }
+
+    /// Every tagged image with its address and content hash, so its tags can be
+    /// carried over to an image that is crawled again later.
+    func taggedImageIdentities() -> [TaggedImageIdentity] {
+        guard let handle else { return [] }
+        var statement: OpaquePointer?
+        let sql = "SELECT i.id, i.url, IFNULL(i.hash, ''), t.tag FROM images i JOIN image_tags t ON t.image_id = i.id ORDER BY i.id ASC, t.tag ASC;"
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
+        defer { sqlite3_finalize(statement) }
+        var result: [TaggedImageIdentity] = []
+        var currentID: Int64?
+        var currentURL = ""
+        var currentHash = ""
+        var currentTags: [String] = []
+        func flush() {
+            guard currentID != nil, !currentTags.isEmpty else { return }
+            result.append(TaggedImageIdentity(url: currentURL, hash: currentHash, tags: currentTags))
+        }
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let id = sqlite3_column_int64(statement, 0)
+            let url = SessionDatabase.columnText(statement, 1) ?? ""
+            let hash = SessionDatabase.columnText(statement, 2) ?? ""
+            let tag = SessionDatabase.columnText(statement, 3) ?? ""
+            if currentID != id {
+                flush()
+                currentID = id
+                currentURL = url
+                currentHash = hash
+                currentTags = []
+            }
+            if !tag.isEmpty {
+                currentTags.append(tag)
+            }
+        }
+        flush()
         return result
     }
 

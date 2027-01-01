@@ -138,6 +138,7 @@ final class RecrawlController: ObservableObject {
                 continue
             }
             let meta = candidateMeta[record.id]
+            let stagedTags = await staging.tags(for: record.id)
             let hash = ImageDecoding.contentHash(of: data)
             let outcome = await target.insertImage(
                 url: record.url,
@@ -151,7 +152,10 @@ final class RecrawlController: ObservableObject {
                 data: data,
                 thumb: record.thumbData
             )
-            if case .inserted = outcome {
+            if case .inserted(let newID) = outcome {
+                if !stagedTags.isEmpty {
+                    await target.setTags(ids: [newID], tags: stagedTags)
+                }
                 added += 1
             } else {
                 skipped += 1

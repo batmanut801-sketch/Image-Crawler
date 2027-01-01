@@ -62,6 +62,8 @@ struct HostImagesView: View {
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
     @State private var confirmingDeleteSelection = false
+    @State private var isExportingContactSheet = false
+    @State private var contactSheetError: String?
 
     private struct SelectionKey: Hashable {
         let sessionID: String
@@ -200,11 +202,12 @@ struct HostImagesView: View {
                     }
                 }
             }
-            if isExportingArchive {
+            if isExportingArchive || isExportingContactSheet {
                 packingOverlay
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .animation(.easeInOut(duration: 0.2), value: isExportingContactSheet)
         .overlay(alignment: .bottom) {
             if let copiedNotice {
                 Text(copiedNotice)
@@ -279,6 +282,15 @@ struct HostImagesView: View {
                     }
                     .accessibilityLabel("Share links")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportContactSheet()
+                    } label: {
+                        Image(systemName: "doc.richtext")
+                    }
+                    .disabled(isExportingContactSheet)
+                    .accessibilityLabel("Export contact sheet")
+                }
             }
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -292,6 +304,18 @@ struct HostImagesView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert("Contact sheet", isPresented: Binding(
+            get: { contactSheetError != nil },
+            set: { isOn in
+                if !isOn { contactSheetError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                contactSheetError = nil
+            }
+        } message: {
+            Text(contactSheetError ?? "")
         }
         .alert("Export archive", isPresented: Binding(
             get: { archiveError != nil },
@@ -375,7 +399,7 @@ struct HostImagesView: View {
             VStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.large)
-                Text("Packing archive…")
+                Text(isExportingContactSheet ? "Building contact sheet…" : "Packing archive…")
                     .font(.footnote.weight(.medium))
             }
             .padding(24)
@@ -730,6 +754,31 @@ struct HostImagesView: View {
             }
         }
         return found
+    }
+
+    private func exportContactSheet() {
+        let listed = filteredGroups
+        guard !listed.isEmpty, !isExportingContactSheet else { return }
+        let sections = listed.map { group in
+            ContactSheetSection(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                sessionDate: group.summary.createdAt,
+                records: group.images
+            )
+        }
+        isExportingContactSheet = true
+        contactSheetError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: host, filePrefix: "contact-sheet")
+                isExportingContactSheet = false
+                sharePayload = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingContactSheet = false
+                contactSheetError = error.localizedDescription
+            }
+        }
     }
 
     private func exportArchive() {

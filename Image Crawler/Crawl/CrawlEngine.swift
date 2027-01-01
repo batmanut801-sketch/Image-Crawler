@@ -120,6 +120,8 @@ enum CrawlEngine {
         let session = makeSession(timeout: settings.requestTimeout)
         defer { session.finishTasksAndInvalidate() }
         await AntiBot.prepare()
+        // Tags given to images before are applied to the same image when it is crawled again.
+        let carriedTags = await TagCarryOver.load()
 
         var seenStartKeys = Set<String>()
         var starts: [(url: URL, depth: Int)] = []
@@ -231,7 +233,7 @@ enum CrawlEngine {
                             imagesFromPage += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags)
                                 return .image(result)
                             }
                         }
@@ -381,7 +383,8 @@ enum CrawlEngine {
         robots: RobotsCache,
         pacer: HostPacer,
         database: SessionDatabase,
-        deadline: Date?
+        deadline: Date?,
+        carriedTags: TagCarryOver
     ) async -> ImageResult {
         // A continued session already holds this image: leave it untouched.
         if await database.hasImage(url: url.absoluteString) {
@@ -410,7 +413,7 @@ enum CrawlEngine {
             await limiter.release()
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
-        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database)
+        var result = await downloadImageBody(url: url, sourcePage: sourcePage, settings: settings, session: session, database: database, carriedTags: carriedTags)
         result.crawlDelay = crawlDelay
         await limiter.release()
         return result
@@ -421,7 +424,8 @@ enum CrawlEngine {
         sourcePage: String,
         settings: CrawlSettings,
         session: URLSession,
-        database: SessionDatabase
+        database: SessionDatabase,
+        carriedTags: TagCarryOver
     ) async -> ImageResult {
         if Task.isCancelled {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
@@ -467,6 +471,12 @@ enum CrawlEngine {
             let outcome = await database.insertImage(url: url.absoluteString, sourcePage: sourcePage, mime: mime, byteSize: data.count, width: info.width, height: info.height, hash: hash, skipDuplicates: settings.skipDuplicateImages, data: data, thumb: thumb)
             switch outcome {
             case .inserted(let imageID):
+                if !carriedTags.isEmpty {
+                    let tags = carriedTags.tags(url: url.absoluteString, hash: hash)
+                    if !tags.isEmpty {
+                        await database.setTags(ids: [imageID], tags: tags)
+                    }
+                }
                 let record = ImageRecord(id: imageID, url: url.absoluteString, sourcePage: sourcePage, width: info.width, height: info.height, byteSize: data.count, thumbData: thumb, createdAt: Date().timeIntervalSince1970)
                 return ImageResult(url: url.absoluteString, record: record, errorDescription: nil)
             case .duplicateHash:

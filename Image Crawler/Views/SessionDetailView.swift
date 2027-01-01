@@ -181,6 +181,8 @@ struct SessionDetailView: View {
     @State private var sharePayload: SharePayload?
     @State private var isExportingArchive = false
     @State private var archiveError: String?
+    @State private var isExportingContactSheet = false
+    @State private var contactSheetError: String?
     @State private var isSavingAlbum = false
     @State private var albumMessage = ""
     @State private var showingAlbumAlert = false
@@ -224,11 +226,12 @@ struct SessionDetailView: View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             content
-            if isExportingArchive {
+            if isExportingArchive || isExportingContactSheet {
                 packingOverlay
             }
         }
         .animation(.easeInOut(duration: 0.2), value: isExportingArchive)
+        .animation(.easeInOut(duration: 0.2), value: isExportingContactSheet)
         .overlay(alignment: .bottom) {
             linkNoticeBanner
         }
@@ -338,6 +341,12 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Export archive", systemImage: "doc.zipper")
                         }
+                        Button {
+                            exportContactSheet()
+                        } label: {
+                            Label("Export contact sheet", systemImage: "doc.richtext")
+                        }
+                        .disabled(isExportingContactSheet || records.isEmpty)
                         Button {
                             saveSessionToAlbum()
                         } label: {
@@ -618,6 +627,13 @@ struct SessionDetailView: View {
             }
         } message: {
             Text(archiveError ?? "")
+        }
+        .alert("Contact sheet", isPresented: contactSheetErrorBinding) {
+            Button("OK", role: .cancel) {
+                contactSheetError = nil
+            }
+        } message: {
+            Text(contactSheetError ?? "")
         }
         .alert("Save to album", isPresented: $showingAlbumAlert) {
             Button("OK", role: .cancel) {}
@@ -1668,6 +1684,10 @@ struct SessionDetailView: View {
         Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })
     }
 
+    private var contactSheetErrorBinding: Binding<Bool> {
+        Binding(get: { contactSheetError != nil }, set: { if !$0 { contactSheetError = nil } })
+    }
+
     private func startCompare() {
         let chosen = records.filter { selection.contains($0.id) }
         guard chosen.count == 2 else { return }
@@ -2169,7 +2189,7 @@ struct SessionDetailView: View {
             VStack(spacing: 12) {
                 ProgressView()
                     .controlSize(.large)
-                Text("Packing archive…")
+                Text(isExportingContactSheet ? "Building contact sheet…" : "Packing archive…")
                     .font(.subheadline.weight(.medium))
             }
             .padding(24)
@@ -2190,6 +2210,29 @@ struct SessionDetailView: View {
             } catch {
                 isExportingArchive = false
                 archiveError = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportContactSheet() {
+        guard !records.isEmpty, !isExportingContactSheet else { return }
+        let name = currentName.isEmpty ? summary.name : currentName
+        let section = ContactSheetSection(
+            sessionID: summary.id,
+            sessionName: name,
+            sessionDate: summary.createdAt,
+            records: records
+        )
+        isExportingContactSheet = true
+        contactSheetError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await ContactSheetExporter.export(sections: [section], documentTitle: name, filePrefix: "contact-sheet")
+                isExportingContactSheet = false
+                sharePayload = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingContactSheet = false
+                contactSheetError = error.localizedDescription
             }
         }
     }

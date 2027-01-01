@@ -39,6 +39,8 @@ struct TagImagesView: View {
     @State private var selectionTagText = ""
     @State private var confirmingDeleteSelection = false
     @State private var sharePayload: SharePayload?
+    @State private var isExportingContactSheet = false
+    @State private var contactSheetError: String?
 
     private struct SelectionKey: Hashable {
         let sessionID: String
@@ -114,6 +116,11 @@ struct TagImagesView: View {
                 }
             }
         }
+        .overlay {
+            if isExportingContactSheet {
+                packingOverlay
+            }
+        }
         .overlay(alignment: .bottom) {
             if let copiedNotice {
                 Text(copiedNotice)
@@ -159,6 +166,15 @@ struct TagImagesView: View {
                     }
                     .accessibilityLabel("Copy links")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        exportContactSheet()
+                    } label: {
+                        Image(systemName: "doc.richtext")
+                    }
+                    .disabled(isExportingContactSheet)
+                    .accessibilityLabel("Export contact sheet")
+                }
             }
             if !groups.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -172,6 +188,18 @@ struct TagImagesView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert("Contact sheet", isPresented: Binding(
+            get: { contactSheetError != nil },
+            set: { isOn in
+                if !isOn { contactSheetError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                contactSheetError = nil
+            }
+        } message: {
+            Text(contactSheetError ?? "")
         }
         .alert(
             selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
@@ -765,6 +793,45 @@ struct TagImagesView: View {
             }
         }
         return found
+    }
+
+    private var packingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Building contact sheet…")
+                    .font(.footnote.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func exportContactSheet() {
+        let listed = filteredGroups
+        guard !listed.isEmpty, !isExportingContactSheet else { return }
+        let sections = listed.map { group in
+            ContactSheetSection(
+                sessionID: group.summary.id,
+                sessionName: group.summary.name,
+                sessionDate: group.summary.createdAt,
+                records: group.images
+            )
+        }
+        isExportingContactSheet = true
+        contactSheetError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await ContactSheetExporter.export(sections: sections, documentTitle: tag, filePrefix: "contact-sheet")
+                isExportingContactSheet = false
+                sharePayload = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingContactSheet = false
+                contactSheetError = error.localizedDescription
+            }
+        }
     }
 
     private func copyLinks() {
