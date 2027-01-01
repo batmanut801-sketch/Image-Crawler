@@ -89,6 +89,11 @@ struct PresetsView: View {
                                         } label: {
                                             Label("Save for later", systemImage: "clock")
                                         }
+                                        Button {
+                                            copyAddresses(of: preset)
+                                        } label: {
+                                            Label("Copy addresses", systemImage: "doc.on.doc")
+                                        }
                                         if presetStore.defaultPresetID == preset.id {
                                             Button {
                                                 presetStore.setDefault(nil)
@@ -227,10 +232,14 @@ struct PresetsView: View {
         }
     }
 
-    private func saveForLater(of preset: CrawlPreset) {
-        let addresses = (preset.addresses ?? []).filter {
+    private func presetAddresses(_ preset: CrawlPreset) -> [String] {
+        (preset.addresses ?? []).filter {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+    }
+
+    private func saveForLater(of preset: CrawlPreset) {
+        let addresses = presetAddresses(preset)
         guard !addresses.isEmpty else {
             showNotice("This preset carries no addresses")
             return
@@ -240,6 +249,16 @@ struct PresetsView: View {
             added += 1
         }
         showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
+    }
+
+    private func copyAddresses(of preset: CrawlPreset) {
+        let addresses = presetAddresses(preset)
+        guard !addresses.isEmpty else {
+            showNotice("This preset carries no addresses")
+            return
+        }
+        UIPasteboard.general.string = addresses.joined(separator: "\n")
+        showNotice("Copied \(addresses.count) \(addresses.count == 1 ? "address" : "addresses")")
     }
 
     private func duplicatePreset(_ preset: CrawlPreset) {
