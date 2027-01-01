@@ -29,6 +29,15 @@ struct SessionsView: View {
         var id: String { host }
     }
 
+    private enum CrawlLength: String, CaseIterable, Identifiable {
+        case any = "Any length"
+        case underMinute = "Under 1 minute"
+        case underFiveMinutes = "Under 5 minutes"
+        case overFiveMinutes = "Over 5 minutes"
+
+        var id: String { rawValue }
+    }
+
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.appAccentColor) private var accent
 
@@ -47,6 +56,7 @@ struct SessionsView: View {
     @State private var deletedOnly = false
     @State private var pagesOnly = false
     @State private var selectedStartHost: String?
+    @State private var crawlLength: CrawlLength = .any
     @State private var compareBase: SessionSummary?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
@@ -103,6 +113,16 @@ struct SessionsView: View {
         if let selectedStartHost {
             candidates = candidates.filter { startHost(of: $0) == selectedStartHost }
         }
+        switch crawlLength {
+        case .any:
+            break
+        case .underMinute:
+            candidates = candidates.filter { ($0.durationSeconds ?? .infinity) < 60 }
+        case .underFiveMinutes:
+            candidates = candidates.filter { ($0.durationSeconds ?? .infinity) < 300 }
+        case .overFiveMinutes:
+            candidates = candidates.filter { ($0.durationSeconds ?? .infinity) > 300 }
+        }
         guard !query.isEmpty else { return candidates }
         return candidates.filter {
             $0.name.lowercased().contains(query)
@@ -113,7 +133,7 @@ struct SessionsView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any
     }
 
     private func clearFilters() {
@@ -123,6 +143,7 @@ struct SessionsView: View {
         deletedOnly = false
         pagesOnly = false
         selectedStartHost = nil
+        crawlLength = .any
     }
 
     private var noMatchIcon: String {
@@ -131,6 +152,7 @@ struct SessionsView: View {
         if deletedOnly && !notedOnly && !starredOnly && !pagesOnly { return "trash" }
         if starredOnly && !notedOnly && !deletedOnly && !pagesOnly { return "star" }
         if selectedStartHost != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "globe" }
+        if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "stopwatch" }
         return "note.text"
     }
 
@@ -155,6 +177,19 @@ struct SessionsView: View {
         if starredOnly { extras.append("starred") }
         if extras.isEmpty { return "No session has deleted images." }
         return "No \(extras.joined(separator: " and ")) session has deleted images."
+    }
+
+    private var crawlLengthNoMatchText: String {
+        switch crawlLength {
+        case .any:
+            return "No session matches."
+        case .underMinute:
+            return "No session was crawled in under a minute."
+        case .underFiveMinutes:
+            return "No session was crawled in under five minutes."
+        case .overFiveMinutes:
+            return "No session took longer than five minutes."
+        }
     }
 
     private var allSelected: Bool {
@@ -274,6 +309,8 @@ struct SessionsView: View {
                         Text(pagesOnlyNoMatchText)
                     } else if deletedOnly {
                         Text(deletedOnlyNoMatchText)
+                    } else if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly {
+                        Text(crawlLengthNoMatchText)
                     } else if notedOnly && starredOnly {
                         Text("No session is both noted and starred.")
                     } else if starredOnly {
@@ -288,7 +325,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil {
+                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
@@ -296,6 +333,7 @@ struct SessionsView: View {
                                 deletedOnly = false
                                 pagesOnly = false
                                 selectedStartHost = nil
+                                crawlLength = .any
                             }
                             .buttonStyle(.borderedProminent)
                         } else {
@@ -305,6 +343,7 @@ struct SessionsView: View {
                                 deletedOnly = false
                                 pagesOnly = false
                                 selectedStartHost = nil
+                                crawlLength = .any
                             }
                             .buttonStyle(.bordered)
                         }
@@ -560,6 +599,18 @@ struct SessionsView: View {
                             Image(systemName: pagesOnly ? "doc.circle.fill" : "doc.circle")
                         }
                         .accessibilityLabel(pagesOnly ? "Show all sessions" : "Show only sessions with pages")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker("Crawl length", selection: $crawlLength) {
+                                ForEach(CrawlLength.allCases) { option in
+                                    Text(option.rawValue).tag(option)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
+                        }
+                        .accessibilityLabel("Filter by crawl length")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
