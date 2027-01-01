@@ -117,6 +117,15 @@ struct SessionHostsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(filteredHosts.isEmpty)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareHosts()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -149,6 +158,24 @@ struct SessionHostsView: View {
             )
         }
         .task { await load() }
+    }
+
+    private func copySummary() {
+        let listed = filteredHosts
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { item -> String in
+            let imageLabel = item.count == 1 ? "1 image" : "\(item.count) images"
+            return "\(item.host) · \(imageLabel) · \(byteText(item.bytes))"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = listed.count == 1 ? "Copied 1 host" : "Copied \(listed.count) hosts"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func shareHosts() {
