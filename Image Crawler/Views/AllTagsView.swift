@@ -459,35 +459,56 @@ struct AllTagsView: View {
 
     private func tagCard(_ group: GlobalTagGroup) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationLink {
-                TagImagesView(tag: group.tag)
-            } label: {
-                HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center, spacing: 10) {
+                Menu {
+                    ForEach(TagColor.allCases) { option in
+                        Button {
+                            setColor(option, for: group)
+                        } label: {
+                            Label(option.label, systemImage: tagColors.color(for: group.tag) == option ? "checkmark.circle.fill" : "circle.fill")
+                        }
+                    }
+                    Divider()
+                    Button {
+                        setColor(nil, for: group)
+                    } label: {
+                        Label("Default colour", systemImage: "arrow.uturn.backward")
+                    }
+                } label: {
                     Circle()
                         .fill(tagColors.color(for: group.tag)?.color ?? accent)
-                        .frame(width: 10, height: 10)
-                    Text(group.tag)
-                        .font(.headline)
-                        .lineLimit(1)
-                    if starredTags.isStarred(group.tag) {
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundStyle(.yellow)
-                            .accessibilityLabel("Starred")
-                    }
-                    Spacer(minLength: 8)
-                    Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(byteText(group.totalStorageBytes)) · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .frame(width: 12, height: 12)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .accessibilityLabel("Colour for \(group.tag)")
+                NavigationLink {
+                    TagImagesView(tag: group.tag)
+                } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(group.tag)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if starredTags.isStarred(group.tag) {
+                            Image(systemName: "star.fill")
+                                .font(.caption)
+                                .foregroundStyle(.yellow)
+                                .accessibilityLabel("Starred")
+                        }
+                        Spacer(minLength: 8)
+                        Text("\(group.totalImages) \(group.totalImages == 1 ? "image" : "images") · \(byteText(group.totalStorageBytes)) · \(group.sessions.count) \(group.sessions.count == 1 ? "session" : "sessions")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View images tagged \(group.tag)")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("View images tagged \(group.tag)")
             ForEach(group.sessions) { entry in
                 if entry.id != group.sessions.first?.id {
                     Divider()
@@ -518,6 +539,29 @@ struct AllTagsView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func setColor(_ color: TagColor?, for group: GlobalTagGroup) {
+        let ids = group.sessions.map { $0.summary.id }
+        guard !ids.isEmpty else { return }
+        Task { @MainActor in
+            await tagColors.setColor(color, for: group.tag, sessionIDs: ids)
+            if let color {
+                showNotice("Coloured “\(group.tag)” \(color.label.lowercased())")
+            } else {
+                showNotice("Default colour for “\(group.tag)”")
+            }
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func byteText(_ bytes: Int) -> String {
