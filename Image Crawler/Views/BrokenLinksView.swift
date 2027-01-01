@@ -14,6 +14,8 @@ struct BrokenLinksView: View {
     let summary: SessionSummary
     let database: SessionDatabase
 
+    @Environment(\.appAccentColor) private var accent
+
     private struct BrokenLink: Identifiable {
         let record: ImageRecord
         let reason: String
@@ -31,6 +33,7 @@ struct BrokenLinksView: View {
     @State private var isRemoving = false
     @State private var notice: String?
     @State private var shareFile: SharePayload?
+    @State private var browserTarget: BrowserTarget?
 
     var body: some View {
         ZStack {
@@ -125,6 +128,9 @@ struct BrokenLinksView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $browserTarget) { target in
+            InAppBrowserView(url: target.url)
         }
         .task { await checkLinks() }
     }
@@ -233,35 +239,53 @@ struct BrokenLinksView: View {
     }
 
     private func row(_ link: BrokenLink) -> some View {
-        Button {
-            viewerRecord = link.record
-        } label: {
-            HStack(spacing: 12) {
-                thumbnail(for: link.record)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(link.record.width) × \(link.record.height)")
-                        .font(.subheadline.weight(.medium))
-                        .monospacedDigit()
-                    Text(link.reason)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    Text(link.record.url)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+        HStack(spacing: 8) {
+            Button {
+                viewerRecord = link.record
+            } label: {
+                HStack(spacing: 12) {
+                    thumbnail(for: link.record)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(link.record.width) × \(link.record.height)")
+                            .font(.subheadline.weight(.medium))
+                            .monospacedDigit()
+                        Text(link.reason)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Text(link.record.url)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .contentShape(Rectangle())
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
-            )
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open image, \(link.reason)")
+            Button {
+                openInBrowser(link.record)
+            } label: {
+                Image(systemName: "globe")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .background(accent.opacity(0.12), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open address")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open image, \(link.reason)")
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemGroupedBackground))
+        )
+    }
+
+    private func openInBrowser(_ record: ImageRecord) {
+        guard let url = URL(string: record.url) else { return }
+        browserTarget = BrowserTarget(url: url)
     }
 
     private func thumbnail(for record: ImageRecord) -> some View {
