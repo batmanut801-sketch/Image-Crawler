@@ -30,6 +30,8 @@ struct SessionOverviewView: View {
     @State private var isLoading = true
     @State private var shareFile: SharePayload?
     @State private var copiedNotice: String?
+    @State private var isExportingReport = false
+    @State private var reportError: String?
     @State private var note = ""
     @State private var durationText: String?
     @State private var crawlSpeedText: String?
@@ -89,6 +91,12 @@ struct SessionOverviewView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            exportReport()
+                        } label: {
+                            Label("Export PDF report", systemImage: "doc.richtext")
+                        }
+                        .disabled(isExportingReport)
+                        Button {
                             copySummary()
                         } label: {
                             Label("Copy summary", systemImage: "doc.on.doc")
@@ -109,6 +117,18 @@ struct SessionOverviewView: View {
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
+        }
+        .alert("Session report", isPresented: Binding(
+            get: { reportError != nil },
+            set: { isOn in
+                if !isOn { reportError = nil }
+            }
+        )) {
+            Button("OK", role: .cancel) {
+                reportError = nil
+            }
+        } message: {
+            Text(reportError ?? "")
         }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
@@ -212,6 +232,28 @@ struct SessionOverviewView: View {
             shareFile = SharePayload(urls: [fileURL])
         } catch {
             shareFile = nil
+        }
+    }
+
+    private func exportReport() {
+        guard let stats, !isExportingReport else { return }
+        let report = SessionReportData(
+            name: summary.name,
+            note: note,
+            date: summary.createdAt,
+            stats: stats
+        )
+        isExportingReport = true
+        reportError = nil
+        Task { @MainActor in
+            do {
+                let pdfURL = try await SessionReportExporter.export(report: report)
+                isExportingReport = false
+                shareFile = SharePayload(urls: [pdfURL])
+            } catch {
+                isExportingReport = false
+                reportError = error.localizedDescription
+            }
         }
     }
 
