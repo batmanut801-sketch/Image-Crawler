@@ -137,6 +137,12 @@ struct TagManagerView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            shareSummary()
+                        } label: {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                        }
+                        .disabled(filteredRows.isEmpty)
+                        Button {
                             copySummary()
                         } label: {
                             Label("Copy summary", systemImage: "doc.on.doc")
@@ -662,6 +668,24 @@ struct TagManagerView: View {
         }
         UIPasteboard.general.string = lines.joined(separator: "\n")
         showNotice(listed.count == 1 ? "Copied 1 tag" : "Copied \(listed.count) tags")
+    }
+
+    private func shareSummary() {
+        let listed = filteredRows
+        guard !listed.isEmpty else { return }
+        let lines = listed.map { row -> String in
+            let imageLabel = row.imageCount == 1 ? "1 image" : "\(row.imageCount) images"
+            let sessionLabel = row.sessionCount == 1 ? "1 session" : "\(row.sessionCount) sessions"
+            return "\(row.tag) · \(imageLabel) · \(sessionLabel) · \(byteText(row.storageBytes))"
+        }
+        let text = lines.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tags.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            shareFile = SharePayload(urls: [fileURL])
+        } catch {
+            showNotice("Could not write the file.")
+        }
     }
 
     private func exportCSV() {
