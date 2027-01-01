@@ -206,6 +206,15 @@ struct FavouritesView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            exportCSV()
+                        } label: {
+                            Image(systemName: "tablecells")
+                        }
+                        .disabled(displayedGroups.isEmpty)
+                        .accessibilityLabel("Export CSV")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
                             exportFavouritesArchive()
                         } label: {
                             Image(systemName: "doc.zipper")
@@ -1404,6 +1413,40 @@ struct FavouritesView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = displayedGroups
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                rows.append([
+                    sessionName,
+                    "\(record.width)",
+                    "\(record.height)",
+                    "\(record.byteSize)",
+                    record.url
+                ])
+            }
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("favourites.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     // MARK: - Export as a zip archive
