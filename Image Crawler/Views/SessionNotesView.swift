@@ -126,6 +126,15 @@ struct SessionNotesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .disabled(filteredEntries.isEmpty)
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         copySummary()
                     } label: {
                         Image(systemName: "doc.on.doc")
@@ -176,6 +185,37 @@ struct SessionNotesView: View {
         }
         UIPasteboard.general.string = blocks.joined(separator: "\n\n")
         showNotice(listed.count == 1 ? "Copied 1 note" : "Copied \(listed.count) notes")
+    }
+
+    private func exportCSV() {
+        let listed = filteredEntries
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Session", "Date", "Pinned", "Note"]]
+        let formatter = ISO8601DateFormatter()
+        for entry in listed {
+            let name = entry.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append([
+                name.isEmpty ? "Untitled crawl" : name,
+                formatter.string(from: entry.summary.createdAt),
+                entry.pinned ? "Yes" : "No",
+                entry.note
+            ])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("session-notes.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func shareNotes() {
