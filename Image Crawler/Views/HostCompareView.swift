@@ -165,6 +165,14 @@ struct HostCompareView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareComparison()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -403,6 +411,38 @@ struct HostCompareView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        var lines: [[String]] = [["Section", "Host", "Width", "Height", "File size bytes", "URL"]]
+        for record in onlyFirst {
+            lines.append(csvRow(section: "Only in A", host: firstHost, record: record))
+        }
+        for record in onlySecond {
+            lines.append(csvRow(section: "Only in B", host: secondHost, record: record))
+        }
+        for record in both {
+            lines.append(csvRow(section: "In both", host: firstHost, record: record))
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-comparison.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvRow(section: String, host: String, record: ImageRecord) -> [String] {
+        [section, host, "\(record.width)", "\(record.height)", "\(record.byteSize)", record.url]
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func startSlideshow() {
