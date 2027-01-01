@@ -83,6 +83,23 @@ final class SiteGroupStore: ObservableObject {
                 "https://www.bostonglobe.com"
             ],
             isBuiltIn: true
+        ),
+        SiteGroup(
+            id: "builtin.software",
+            name: "Software sites",
+            sites: [
+                "https://github.com",
+                "https://sourceforge.net",
+                "https://www.filehippo.com",
+                "https://www.softonic.com",
+                "https://download.cnet.com",
+                "https://www.majorgeeks.com",
+                "https://alternativeto.net",
+                "https://www.producthunt.com",
+                "https://www.g2.com",
+                "https://www.techspot.com"
+            ],
+            isBuiltIn: true
         )
     ]
 
