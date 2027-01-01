@@ -257,6 +257,22 @@ struct SiteGroupsBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+        .contextMenu {
+            Button {
+                saveGroupForLater(group)
+            } label: {
+                Label("Save for later", systemImage: "clock")
+            }
+        }
+    }
+
+    private func saveGroupForLater(_ group: GroupFailures) {
+        guard !group.failures.isEmpty else { return }
+        var added = 0
+        for item in group.failures where CrawlLaterStore.shared.add(item.address) {
+            added += 1
+        }
+        showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
     }
 
     private func saveAllForLater() {
