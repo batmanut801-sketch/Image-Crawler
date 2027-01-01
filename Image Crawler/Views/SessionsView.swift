@@ -88,6 +88,9 @@ struct SessionsView: View {
     @State private var yearFilter: Int?
     @State private var didApplyInitialYear = false
     @State private var compareBase: SessionSummary?
+    @State private var imageCompareBase: SessionSummary?
+    @State private var pendingImageComparison: ImageComparisonRequest?
+    @State private var imageComparison: ImageComparisonRequest?
     @State private var pagesSession: SessionSummary?
     @State private var overviewSession: SessionSummary?
     @State private var pendingComparison: SessionComparison?
@@ -565,6 +568,11 @@ struct SessionsView: View {
                                 } label: {
                                     Label("Compare with…", systemImage: "rectangle.split.2x1")
                                 }
+                                Button {
+                                    imageCompareBase = session
+                                } label: {
+                                    Label("Compare images with…", systemImage: "square.split.2x1")
+                                }
                             }
                         }
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -816,6 +824,20 @@ struct SessionsView: View {
         }
         .navigationDestination(item: $comparison) { pair in
             SessionCompareView(first: pair.first, second: pair.second)
+        }
+        .navigationDestination(item: $imageComparison) { pair in
+            ImageSetCompareView(first: pair.first, second: pair.second)
+        }
+        .sheet(item: $imageCompareBase, onDismiss: {
+            if let pending = pendingImageComparison {
+                pendingImageComparison = nil
+                imageComparison = pending
+            }
+        }) { base in
+            CompareSessionPicker(base: base, sessions: sessions, title: "Compare images with") { other in
+                pendingImageComparison = ImageComparisonRequest(first: base, second: other)
+                imageCompareBase = nil
+            }
         }
         .sheet(item: $compareBase, onDismiss: {
             if let pending = pendingComparison {

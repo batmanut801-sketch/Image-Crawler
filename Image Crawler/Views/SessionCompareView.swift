@@ -19,6 +19,7 @@ struct SessionComparison: Identifiable, Hashable {
 struct CompareSessionPicker: View {
     let base: SessionSummary
     let sessions: [SessionSummary]
+    var title: String = "Compare with"
     let onPick: (SessionSummary) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -45,7 +46,7 @@ struct CompareSessionPicker: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Compare with")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
