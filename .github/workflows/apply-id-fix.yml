@@ -1,0 +1,42 @@
+name: Apply identifier fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Replace placeholder identifiers
+        run: |
+          set -euo pipefail
+          files=(
+            "Image Crawler.xcodeproj/project.pbxproj"
+            "Image Crawler/Image Crawler.entitlements"
+            "CrawlWidget/CrawlWidget.entitlements"
+            "CrawlWidget/CrawlWidget.swift"
+            "Image Crawler/Utils/WidgetSnapshot.swift"
+          )
+          for f in "${files[@]}"; do
+            sed -i 's/com\.organizationName\.Image-Crawler/com.batmanut801.ImageCrawler/g' "$f"
+          done
+          if grep -n "organizationName" "${files[@]}"; then
+            echo "Placeholders remain"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to change"
+          else
+            git commit -m "Replace placeholder bundle and app group identifiers with com.batmanut801.ImageCrawler"
+            git push origin HEAD:main
+          fi
