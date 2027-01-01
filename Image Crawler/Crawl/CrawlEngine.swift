@@ -65,6 +65,30 @@ actor AsyncLimiter {
     }
 }
 
+/// Holds every request while the crawl is paused, then lets them go on where they stopped.
+actor CrawlGate {
+    private var paused = false
+
+    func pause() {
+        paused = true
+    }
+
+    func resume() {
+        paused = false
+    }
+
+    var isPaused: Bool {
+        paused
+    }
+
+    func waitIfPaused() async {
+        while paused {
+            if Task.isCancelled { return }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+}
+
 enum CrawlEngine {
     private struct PageResult: Sendable {
         let url: URL
@@ -112,6 +136,7 @@ enum CrawlEngine {
         startDepths: [String: Int] = [:],
         settings: CrawlSettings,
         database: SessionDatabase,
+        gate: CrawlGate? = nil,
         onEvent: @escaping @Sendable (CrawlEvent) async -> Void
     ) async {
         let limiter = AsyncLimiter(limit: max(1, min(settings.concurrency, 32)))
@@ -177,7 +202,7 @@ enum CrawlEngine {
         await withTaskGroup(of: WorkResult.self) { group in
             for start in starts {
                 group.addTask {
-                    let result = await fetchPage(url: start.url, depth: start.depth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline)
+                    let result = await fetchPage(url: start.url, depth: start.depth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline, gate: gate)
                     return .page(result)
                 }
             }
@@ -219,7 +244,7 @@ enum CrawlEngine {
                                 pagesQueuedByHost[host, default: 0] += 1
                                 let nextDepth = page.depth + 1
                                 group.addTask {
-                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline)
+                                    let result = await fetchPage(url: link, depth: nextDepth, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, allowedHosts: allowedHosts, pathScopes: pathScopes, deadline: deadline, gate: gate)
                                     return .page(result)
                                 }
                             }
@@ -235,7 +260,7 @@ enum CrawlEngine {
                             imagesFromPage += 1
                             let sourcePage = page.url.absoluteString
                             group.addTask {
-                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags, autoTagRules: autoTagRules)
+                                let result = await downloadImage(url: imageURL, sourcePage: sourcePage, settings: settings, session: session, limiter: limiter, robots: robots, pacer: pacer, database: database, deadline: deadline, carriedTags: carriedTags, autoTagRules: autoTagRules, gate: gate)
                                 return .image(result)
                             }
                         }
@@ -281,12 +306,19 @@ enum CrawlEngine {
         pacer: HostPacer,
         allowedHosts: Set<String>,
         pathScopes: [String],
-        deadline: Date?
+        deadline: Date?,
+        gate: CrawlGate?
     ) async -> PageResult {
+        await gate?.waitIfPaused()
         if let deadline, Date() >= deadline {
             return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
         }
         await limiter.acquire()
+        await gate?.waitIfPaused()
+        if Task.isCancelled {
+            await limiter.release()
+            return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
+        }
         let host = url.host ?? ""
         var crawlDelay: TimeInterval?
         var effectiveDelay = settings.hostDelay
@@ -302,6 +334,7 @@ enum CrawlEngine {
             }
         }
         await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        await gate?.waitIfPaused()
         if let deadline, Date() >= deadline {
             await limiter.release()
             return PageResult(url: url, depth: depth, status: 0, links: [], images: [], errorDescription: nil)
@@ -387,9 +420,11 @@ enum CrawlEngine {
         database: SessionDatabase,
         deadline: Date?,
         carriedTags: TagCarryOver,
-        autoTagRules: [AutoTagRule]
+        autoTagRules: [AutoTagRule],
+        gate: CrawlGate?
     ) async -> ImageResult {
         // A continued session already holds this image: leave it untouched.
+        await gate?.waitIfPaused()
         if await database.hasImage(url: url.absoluteString) {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
@@ -397,6 +432,11 @@ enum CrawlEngine {
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
         }
         await limiter.acquire()
+        await gate?.waitIfPaused()
+        if Task.isCancelled {
+            await limiter.release()
+            return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)
+        }
         let host = url.host ?? ""
         var crawlDelay: TimeInterval?
         var effectiveDelay = settings.hostDelay
@@ -412,6 +452,7 @@ enum CrawlEngine {
             }
         }
         await pacer.waitTurn(host: host, minimumInterval: effectiveDelay)
+        await gate?.waitIfPaused()
         if let deadline, Date() >= deadline {
             await limiter.release()
             return ImageResult(url: url.absoluteString, record: nil, errorDescription: nil)

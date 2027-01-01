@@ -46,8 +46,10 @@ final class CrawlRun: ObservableObject {
     @Published var lastError: String?
     @Published var selectedImage: ImageRecord?
     @Published private(set) var startedAt: Date?
+    @Published private(set) var isPaused = false
 
     private var task: Task<Void, Never>?
+    private let gate = CrawlGate()
 
     init(startURLs: [URL], startDepths: [String: Int] = [:], sessionName: String, settings: CrawlSettings, database: SessionDatabase) {
         self.startURLs = startURLs
@@ -74,11 +76,23 @@ final class CrawlRun: ObservableObject {
         startedAt = Date()
         task = Task { [weak self] in
             guard let self else { return }
-            await CrawlEngine.run(startURLs: self.startURLs, startDepths: self.startDepths, settings: self.settings, database: self.database) { [weak self] event in
+            await CrawlEngine.run(startURLs: self.startURLs, startDepths: self.startDepths, settings: self.settings, database: self.database, gate: self.gate) { [weak self] event in
                 guard let self else { return }
                 await self.handle(event)
             }
         }
+    }
+
+    func pause() {
+        guard isRunning, !isPaused else { return }
+        isPaused = true
+        Task { await gate.pause() }
+    }
+
+    func resume() {
+        guard isRunning, isPaused else { return }
+        isPaused = false
+        Task { await gate.resume() }
     }
 
     func stop() {
@@ -117,6 +131,7 @@ final class CrawlRun: ObservableObject {
             } else {
                 phase = .finished
             }
+            isPaused = false
             task = nil
         }
     }

@@ -36,15 +36,19 @@ struct LiveCrawlView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                if run.isRunning {
+                if run.isRunning && !run.isPaused {
                     ProgressView()
+                } else if run.isRunning {
+                    Image(systemName: "pause.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.orange)
                 } else {
                     Image(systemName: phaseIcon.name)
                         .font(.title3)
                         .foregroundStyle(phaseIcon.color)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(run.phase.title)
+                    Text(run.isPaused ? "Paused" : run.phase.title)
                         .font(.headline)
                     Text(run.startLabel)
                         .font(.caption)
@@ -53,6 +57,14 @@ struct LiveCrawlView: View {
                         .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
+                if run.isPaused {
+                    Label("Paused", systemImage: "pause.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.orange.opacity(0.15), in: Capsule())
+                }
             }
 
             HStack(spacing: 8) {
@@ -200,7 +212,17 @@ struct LiveCrawlView: View {
     private var emptyState: some View {
         VStack(spacing: 14) {
             Spacer()
-            if run.isRunning {
+            if run.isRunning && run.isPaused {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Crawl paused")
+                    .font(.headline)
+                Text("Tap Resume to carry on from where it stopped. Images already saved are kept.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else if run.isRunning {
                 ProgressView()
                     .controlSize(.large)
                 Text("Looking for images…")
@@ -258,6 +280,25 @@ struct LiveCrawlView: View {
     private var bottomBar: some View {
         HStack(spacing: 12) {
             if run.isRunning {
+                if run.isPaused {
+                    Button {
+                        run.resume()
+                    } label: {
+                        Label("Resume", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 30)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button {
+                        run.pause()
+                    } label: {
+                        Label("Pause", systemImage: "pause.fill")
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 30)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Button(role: .destructive) {
                     run.stop()
                 } label: {
