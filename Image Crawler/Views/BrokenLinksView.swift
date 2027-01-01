@@ -25,6 +25,7 @@ struct BrokenLinksView: View {
     @State private var failed: [BrokenLink] = []
     @State private var checkedCount = 0
     @State private var isLoading = true
+    @State private var isChecking = false
     @State private var viewerRecord: ImageRecord?
     @State private var confirmingRemove = false
     @State private var isRemoving = false
@@ -67,6 +68,15 @@ struct BrokenLinksView: View {
         .navigationTitle("Broken links")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await checkLinks() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(isLoading || isRemoving)
+                .accessibilityLabel("Check again")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     shareBrokenLinks()
@@ -274,6 +284,10 @@ struct BrokenLinksView: View {
 
     @MainActor
     private func checkLinks() async {
+        guard !isChecking else { return }
+        isChecking = true
+        isLoading = true
+        failed = []
         let all = await database.records()
         records = all
         let checkable = ImageLinkChecker.checkableRecords(all)
@@ -281,6 +295,7 @@ struct BrokenLinksView: View {
         guard !checkable.isEmpty else {
             failed = []
             isLoading = false
+            isChecking = false
             return
         }
         let session = ImageLinkChecker.makeSession()
@@ -307,5 +322,6 @@ struct BrokenLinksView: View {
         session.finishTasksAndInvalidate()
         failed = failures.sorted { $0.record.id < $1.record.id }
         isLoading = false
+        isChecking = false
     }
 }
