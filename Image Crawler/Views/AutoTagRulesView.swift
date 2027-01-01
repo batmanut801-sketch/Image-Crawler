@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct AutoTagRulesView: View {
     private enum RuleStateFilter: String, CaseIterable, Identifiable {
@@ -154,6 +155,14 @@ struct AutoTagRulesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareRules()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -298,6 +307,19 @@ struct AutoTagRulesView: View {
         } catch {
             showToast("Could not write the file.")
         }
+    }
+
+    private func copySummary() {
+        let listed = store.rules
+        guard !listed.isEmpty else { return }
+        let blocks = listed.map { rule -> String in
+            var lines: [String] = [AutoTagMatcher.summary(for: rule)]
+            lines.append(rule.isEnabled ? "On" : "Off")
+            lines.append("Labels: " + rule.tags.joined(separator: ", "))
+            return lines.joined(separator: "\n")
+        }
+        UIPasteboard.general.string = blocks.joined(separator: "\n\n")
+        showToast(listed.count == 1 ? "Copied 1 rule" : "Copied \(listed.count) rules")
     }
 
     private func duplicateRule(_ rule: AutoTagRule) {
