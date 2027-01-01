@@ -44,6 +44,7 @@ struct SiteGroupsView: View {
     @State private var sortByName = false
     @State private var kindFilter: SiteGroupKindFilter = .all
     @State private var brokenLinksGroup: SiteGroup?
+    @State private var showingAllBrokenLinks = false
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,6 +180,15 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        showingAllBrokenLinks = true
+                    } label: {
+                        Image(systemName: "link")
+                    }
+                    .disabled(matchingGroups.isEmpty)
+                    .accessibilityLabel("Check all groups")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         savePreset()
                     } label: {
                         Image(systemName: "bookmark")
@@ -208,6 +218,11 @@ struct SiteGroupsView: View {
             }
             .sheet(item: $brokenLinksGroup) { group in
                 SiteGroupBrokenLinksView(groupName: group.name, addresses: group.sites)
+            }
+            .sheet(isPresented: $showingAllBrokenLinks) {
+                SiteGroupsBrokenLinksView(groups: matchingGroups.map {
+                    SiteGroupAddressSet(id: $0.id, name: $0.name, addresses: $0.sites)
+                })
             }
             .navigationDestination(isPresented: $showingCompare) {
                 SiteGroupCompareView()
