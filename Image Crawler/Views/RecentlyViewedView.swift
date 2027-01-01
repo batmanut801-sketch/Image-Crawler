@@ -287,6 +287,14 @@ struct RecentlyViewedView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                copyLink(entry)
+            } label: {
+                Label("Copy link", systemImage: "link")
+            }
+            .disabled((imageURLs[entry.id] ?? "").isEmpty)
+        }
         .accessibilityLabel("Open image from \(entry.sessionName), \(entry.width) by \(entry.height) pixels")
     }
 
@@ -313,6 +321,19 @@ struct RecentlyViewedView: View {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
         return "Opened \(formatter.localizedString(for: date, relativeTo: Date()))"
+    }
+
+    private func copyLink(_ entry: ViewedImageEntry) {
+        guard let address = imageURLs[entry.id], !address.isEmpty else { return }
+        UIPasteboard.general.string = address
+        let message = "Link copied"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func copySummary() {
