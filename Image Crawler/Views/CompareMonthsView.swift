@@ -185,11 +185,18 @@ struct CompareMonthsView: View {
     }
 
     private func monthHeader(_ month: MonthComparisonStats) -> some View {
-        Text(month.name)
-            .font(.headline)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .frame(maxWidth: .infinity)
+        NavigationLink {
+            SessionsView(initialMonth: month.month)
+        } label: {
+            Text(month.name)
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var averageCard: some View {
