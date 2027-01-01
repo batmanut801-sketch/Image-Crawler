@@ -109,6 +109,15 @@ struct SiteGroupsBrokenLinksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        saveAllForLater()
+                    } label: {
+                        Image(systemName: "clock")
+                    }
+                    .disabled(filteredGroups.isEmpty || isLoading)
+                    .accessibilityLabel("Save all addresses for later")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         copySummary()
                     } label: {
                         Image(systemName: "doc.on.doc")
@@ -232,6 +241,28 @@ struct SiteGroupsBrokenLinksView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+    }
+
+    private func saveAllForLater() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var added = 0
+        for group in listed {
+            for item in group.failures where CrawlLaterStore.shared.add(item.address) {
+                added += 1
+            }
+        }
+        showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func summaryText() -> String {
