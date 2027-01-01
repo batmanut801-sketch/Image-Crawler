@@ -178,6 +178,15 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        savePreset()
+                    } label: {
+                        Image(systemName: "bookmark")
+                    }
+                    .disabled(matchingGroups.isEmpty)
+                    .accessibilityLabel("Save all groups as a preset")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         editor = GroupEditorRequest(id: "new", group: nil)
                     } label: {
                         Image(systemName: "plus")
@@ -364,6 +373,24 @@ struct SiteGroupsView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func savePreset() {
+        let listed = matchingGroups
+        guard !listed.isEmpty else { return }
+        let addresses = SiteGroupStore.normalizedSites(listed.flatMap { $0.sites })
+        guard !addresses.isEmpty else {
+            showNotice("No addresses to save")
+            return
+        }
+        let name: String
+        if listed.count == 1 {
+            name = listed[0].name
+        } else {
+            name = "Site groups (\(listed.count) groups)"
+        }
+        PresetStore.shared.add(name: name, settings: CrawlSettings(), addresses: addresses)
+        showNotice("Preset “\(name)” saved")
     }
 
     private func shareGroups() {
