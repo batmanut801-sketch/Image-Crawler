@@ -100,6 +100,23 @@ final class SiteGroupStore: ObservableObject {
                 "https://www.techspot.com"
             ],
             isBuiltIn: true
+        ),
+        SiteGroup(
+            id: "builtin.ios",
+            name: "iOS software sites",
+            sites: [
+                "https://apps.apple.com",
+                "https://www.apple.com/app-store/",
+                "https://9to5mac.com",
+                "https://www.macrumors.com",
+                "https://www.imore.com",
+                "https://www.cultofmac.com",
+                "https://www.idownloadblog.com",
+                "https://appadvice.com",
+                "https://toucharcade.com",
+                "https://www.macstories.net"
+            ],
+            isBuiltIn: true
         )
     ]
 
