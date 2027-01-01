@@ -65,6 +65,7 @@ struct HostImagesView: View {
     @State private var isExportingContactSheet = false
     @State private var contactSheetError: String?
     @State private var showingContactSheetOptions = false
+    @State private var showingTrimSheet = false
     @State private var slideshowRequest: SlideshowRequest?
 
     private struct SelectionKey: Hashable {
@@ -300,6 +301,11 @@ struct HostImagesView: View {
                         } label: {
                             Label("Play slideshow", systemImage: "play.rectangle")
                         }
+                        Button {
+                            showingTrimSheet = true
+                        } label: {
+                            Label("Trim small images", systemImage: "scissors")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -394,6 +400,13 @@ struct HostImagesView: View {
         .sheet(isPresented: $showingContactSheetOptions) {
             ContactSheetOptionsSheet { layout in
                 exportContactSheet(layout: layout)
+            }
+        }
+        .sheet(isPresented: $showingTrimSheet) {
+            TrimSmallImagesSheet(sources: groups.map { group in
+                TrimSource(id: group.summary.id, name: group.summary.name, records: group.images)
+            }) { results in
+                trimImages(results)
             }
         }
         .sheet(item: $viewerRequest, onDismiss: {
@@ -784,6 +797,21 @@ struct HostImagesView: View {
         }
         guard !items.isEmpty else { return }
         slideshowRequest = SlideshowRequest(title: host, items: items)
+    }
+
+    private func trimImages(_ results: [(sessionID: String, ids: [Int64])]) {
+        let total = results.reduce(0) { $0 + $1.ids.count }
+        guard total > 0 else { return }
+        Task { @MainActor in
+            var moved = 0
+            for result in results {
+                guard let database = openDatabase(for: result.sessionID) else { continue }
+                moved += await database.deleteImages(ids: result.ids)
+                await database.close()
+            }
+            showNotice(moved > 0 ? "Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted" : "Nothing was trimmed")
+            await load()
+        }
     }
 
     private func exportContactSheet(layout: ContactSheetLayout) {
