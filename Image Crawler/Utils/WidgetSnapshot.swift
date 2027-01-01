@@ -15,19 +15,22 @@ struct WidgetSnapshotData: Codable {
     let imageCount: Int
     let favouriteCount: Int
     let deletedCount: Int
+    let deletedBytes: Int
 
     enum CodingKeys: String, CodingKey {
         case sessionName
         case imageCount
         case favouriteCount
         case deletedCount
+        case deletedBytes
     }
 
-    init(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int) {
+    init(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int) {
         self.sessionName = sessionName
         self.imageCount = imageCount
         self.favouriteCount = favouriteCount
         self.deletedCount = deletedCount
+        self.deletedBytes = deletedBytes
     }
 
     init(from decoder: Decoder) throws {
@@ -36,6 +39,7 @@ struct WidgetSnapshotData: Codable {
         imageCount = try container.decode(Int.self, forKey: .imageCount)
         favouriteCount = try container.decodeIfPresent(Int.self, forKey: .favouriteCount) ?? 0
         deletedCount = try container.decodeIfPresent(Int.self, forKey: .deletedCount) ?? 0
+        deletedBytes = try container.decodeIfPresent(Int.self, forKey: .deletedBytes) ?? 0
     }
 }
 
@@ -48,11 +52,11 @@ enum WidgetSnapshot {
         "widget-thumb-\(index).jpg"
     }
 
-    static func update(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, thumbnails: [Data]) {
+    static func update(sessionName: String, imageCount: Int, favouriteCount: Int, deletedCount: Int, deletedBytes: Int, thumbnails: [Data]) {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
             return
         }
-        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount, favouriteCount: favouriteCount, deletedCount: deletedCount)) {
+        if let data = try? JSONEncoder().encode(WidgetSnapshotData(sessionName: sessionName, imageCount: imageCount, favouriteCount: favouriteCount, deletedCount: deletedCount, deletedBytes: deletedBytes)) {
             try? data.write(to: container.appendingPathComponent(snapshotFileName), options: .atomic)
         }
         for index in 0..<thumbnailCount {
