@@ -153,6 +153,7 @@ struct SessionDetailView: View {
     @State private var selectionTagText = ""
     @State private var pendingTagRemoval: String?
     @State private var confirmingClearTags = false
+    @State private var confirmingClearSessionTags = false
     @State private var isAdjustingPages = false
     @State private var pageResultFilter: PageResultFilter = .all
     @State private var maxPageDepth = 0
@@ -363,6 +364,12 @@ struct SessionDetailView: View {
                         } label: {
                             Label("Tags", systemImage: "tag")
                         }
+                        Button {
+                            confirmingClearSessionTags = true
+                        } label: {
+                            Label("Clear tags", systemImage: "tag.slash")
+                        }
+                        .disabled(taggedImageCount == 0)
                         Button {
                             applyAutoTagRules()
                         } label: {
@@ -641,6 +648,19 @@ struct SessionDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(selection.count == 1 ? "1 image will lose all its tags." : "\(selection.count) images will lose all their tags.")
+        }
+        .confirmationDialog(
+            "Clear all tags?",
+            isPresented: $confirmingClearSessionTags,
+            titleVisibility: .visible
+        ) {
+            Button("Clear tags", role: .destructive) {
+                clearAllSessionTags()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            let count = taggedImageCount
+            Text(count == 1 ? "1 image in this session carries tags. They will be removed from it." : "\(count) images in this session carry tags. They will all be removed.")
         }
         .confirmationDialog(
             selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
@@ -2409,6 +2429,30 @@ struct SessionDetailView: View {
             isWorking = false
             pendingTagRemoval = nil
             notice = "Removed “\(tag)” from \(removed) \(removed == 1 ? "image" : "images")"
+        }
+    }
+
+    private var taggedImageCount: Int {
+        tagsByImage.values.filter { !$0.isEmpty }.count
+    }
+
+    private func clearAllSessionTags() {
+        guard let database, !isWorking else { return }
+        isWorking = true
+        notice = nil
+        Task { @MainActor in
+            let allTags = await database.allImageTags()
+            let ids = allTags.filter { !$0.value.isEmpty }.map { $0.key }
+            var cleared = 0
+            if !ids.isEmpty {
+                await database.setTags(ids: ids, tags: [])
+                cleared = ids.count
+            }
+            await reloadTags()
+            isWorking = false
+            notice = cleared > 0
+                ? "Cleared tags from \(cleared) \(cleared == 1 ? "image" : "images")"
+                : "No images carried tags"
         }
     }
 
