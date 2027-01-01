@@ -14,6 +14,7 @@ struct AllSessionsOverview {
     let totalBytes: Int
     let duplicatesSkipped: Int
     let totalFavourites: Int
+    let totalPages: Int
     let crossSessionDuplicateGroups: Int
     let crossSessionExtraCopies: Int
     let crossSessionDuplicatedBytes: Int
@@ -340,6 +341,18 @@ struct AllSessionsOverviewView: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 Text("\(overview.totalFavourites)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 8) {
+                Image(systemName: "doc.text")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Pages")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text("\(overview.totalPages)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
             }
@@ -1074,6 +1087,7 @@ struct AllSessionsOverviewView: View {
         var favourites: [String: Int] = [:]
         var deletedCounts: [String: Int] = [:]
         var deletedBytesCounts: [String: Int] = [:]
+        let totalPages = summaries.reduce(0) { $0 + $1.pageCount }
         var totalFavourites = 0
         var hashSessions: [String: Set<String>] = [:]
         var hashCopies: [String: Int] = [:]
@@ -1158,6 +1172,7 @@ struct AllSessionsOverviewView: View {
             totalBytes: totalBytes,
             duplicatesSkipped: duplicates,
             totalFavourites: totalFavourites,
+            totalPages: totalPages,
             crossSessionDuplicateGroups: repeatedHashes.count,
             crossSessionExtraCopies: extraCopies,
             crossSessionDuplicatedBytes: duplicatedBytes,
