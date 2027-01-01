@@ -30,6 +30,13 @@ struct SessionsView: View {
         var id: String { host }
     }
 
+    private struct TagSessionCount: Identifiable {
+        let tag: String
+        let count: Int
+
+        var id: String { tag }
+    }
+
     private enum CrawlLength: String, CaseIterable, Identifiable {
         case any = "Any length"
         case underMinute = "Under 1 minute"
@@ -79,6 +86,9 @@ struct SessionsView: View {
     @State private var deletedOnly = false
     @State private var pagesOnly = false
     @State private var selectedStartHost: String?
+    @State private var selectedTag: String?
+    @State private var tagSessionCounts: [TagSessionCount] = []
+    @State private var sessionIDsByTag: [String: Set<String>] = [:]
     @State private var crawlLength: CrawlLength = .any
     @State private var imageCountFilter: ImageCountFilter = .any
     @State private var dayFilter: Date?
@@ -171,6 +181,10 @@ struct SessionsView: View {
         if pagesOnly {
             candidates = candidates.filter { $0.pageCount > 0 }
         }
+        if let selectedTag {
+            let ids = sessionIDsByTag[selectedTag] ?? []
+            candidates = candidates.filter { ids.contains($0.id) }
+        }
         if let selectedStartHost {
             candidates = candidates.filter { startHost(of: $0) == selectedStartHost }
         }
@@ -206,7 +220,7 @@ struct SessionsView: View {
     }
 
     private var hasActiveFilters: Bool {
-        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
+        !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || selectedTag != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
     }
 
     private func clearFilters() {
@@ -216,6 +230,7 @@ struct SessionsView: View {
         deletedOnly = false
         pagesOnly = false
         selectedStartHost = nil
+        selectedTag = nil
         crawlLength = .any
         imageCountFilter = .any
         dayFilter = nil
@@ -229,6 +244,7 @@ struct SessionsView: View {
         if deletedOnly && !notedOnly && !starredOnly && !pagesOnly { return "trash" }
         if starredOnly && !notedOnly && !deletedOnly && !pagesOnly { return "star" }
         if selectedStartHost != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "globe" }
+        if selectedTag != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "tag" }
         if crawlLength != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "stopwatch" }
         if imageCountFilter != .any && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "photo.stack" }
         if dayFilter != nil && !notedOnly && !starredOnly && !deletedOnly && !pagesOnly { return "calendar" }
@@ -371,6 +387,18 @@ struct SessionsView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
+            if !sessions.isEmpty && !tagSessionCounts.isEmpty {
+                tagFilterBar
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            if let selectedTag {
+                activeTagChip(selectedTag)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if isLoading && sessions.isEmpty {
                 HStack {
                     Spacer()
@@ -420,6 +448,13 @@ struct SessionsView: View {
                         } else {
                             Text("No \(extras.joined(separator: " and ")) session started from \(selectedStartHost).")
                         }
+                    } else if let selectedTag {
+                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil, deletedOnly ? "deleted" : nil, pagesOnly ? "paged" : nil].compactMap { $0 }
+                        if extras.isEmpty {
+                            Text("No session holds an image tagged “\(selectedTag)”.")
+                        } else {
+                            Text("No \(extras.joined(separator: " and ")) session holds an image tagged “\(selectedTag)”.")
+                        }
                     } else if pagesOnly {
                         Text(pagesOnlyNoMatchText)
                     } else if deletedOnly {
@@ -448,7 +483,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil {
+                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || selectedTag != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil {
                         if query.isEmpty {
                             Button("Show all sessions") {
                                 notedOnly = false
@@ -456,6 +491,7 @@ struct SessionsView: View {
                                 deletedOnly = false
                                 pagesOnly = false
                                 selectedStartHost = nil
+                                selectedTag = nil
                                 crawlLength = .any
                                 imageCountFilter = .any
                                 dayFilter = nil
@@ -470,6 +506,7 @@ struct SessionsView: View {
                                 deletedOnly = false
                                 pagesOnly = false
                                 selectedStartHost = nil
+                                selectedTag = nil
                                 crawlLength = .any
                                 imageCountFilter = .any
                                 dayFilter = nil
@@ -1124,6 +1161,53 @@ struct SessionsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+        }
+    }
+
+    private var tagFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedTag = nil
+                } label: {
+                    hostChip("All tags", isSelected: selectedTag == nil)
+                }
+                .buttonStyle(.plain)
+                ForEach(tagSessionCounts) { item in
+                    Button {
+                        selectedTag = item.tag
+                    } label: {
+                        hostChip("\(item.tag) (\(item.count))", isSelected: selectedTag == item.tag)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func activeTagChip(_ tag: String) -> some View {
+        HStack {
+            Button {
+                selectedTag = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "tag")
+                        .font(.caption2)
+                    Text(tag)
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(tag) filter")
+            Spacer(minLength: 0)
         }
     }
 
@@ -1919,8 +2003,30 @@ struct SessionsView: View {
     @MainActor
     private func reload() async {
         sessions = await SessionStore.list()
+        await loadTagIndex()
         pruneStartHostFilterIfNeeded()
         isLoading = false
+    }
+
+    @MainActor
+    private func loadTagIndex() async {
+        var idsByTag: [String: Set<String>] = [:]
+        for summary in sessions {
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+            let tags = await database.allTags()
+            await database.close()
+            for tag in tags {
+                idsByTag[tag, default: []].insert(summary.id)
+            }
+        }
+        sessionIDsByTag = idsByTag
+        tagSessionCounts = idsByTag
+            .map { TagSessionCount(tag: $0.key, count: $0.value.count) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+        if let selectedTag, idsByTag[selectedTag] == nil {
+            self.selectedTag = nil
+        }
     }
 
     private func pruneStartHostFilterIfNeeded() {
