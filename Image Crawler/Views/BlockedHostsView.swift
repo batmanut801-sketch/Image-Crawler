@@ -186,6 +186,15 @@ struct BlockedHostsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        copySummary()
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .disabled(filteredHosts.isEmpty)
+                    .accessibilityLabel("Copy summary")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareHosts()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -300,6 +309,28 @@ struct BlockedHostsView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func copySummary() {
+        let hosts = filteredHosts
+        guard !hosts.isEmpty else { return }
+        let lines = hosts.map { host -> String in
+            let info = usage[host]
+            let images = info?.images ?? 0
+            let sessions = info?.sessions ?? 0
+            let imageLabel = images == 1 ? "1 image" : "\(images) images"
+            let sessionLabel = sessions == 1 ? "1 session" : "\(sessions) sessions"
+            return "\(host) · \(imageLabel) · \(sessionLabel)"
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
+        let message = hosts.count == 1 ? "Copied 1 blocked host" : "Copied \(hosts.count) blocked hosts"
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
