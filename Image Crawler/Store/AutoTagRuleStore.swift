@@ -78,6 +78,18 @@ final class AutoTagRuleStore: ObservableObject {
         save()
     }
 
+    /// Turns every rule on or off and says how many rules changed.
+    @discardableResult
+    func setAllEnabled(_ enabled: Bool) -> Int {
+        let changed = rules.filter { $0.isEnabled != enabled }.count
+        guard changed > 0 else { return 0 }
+        for index in rules.indices where rules[index].isEnabled != enabled {
+            rules[index].isEnabled = enabled
+        }
+        save()
+        return changed
+    }
+
     /// The switched-on rules, read straight from storage so a crawl can use
     /// them off the main actor.
     nonisolated static func enabledRulesSnapshot() -> [AutoTagRule] {

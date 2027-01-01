@@ -276,6 +276,25 @@ struct AutoTagRulesView: View {
                         .accessibilityLabel("Remove switched-off rules")
                     }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            switchAllRules(on: true)
+                        } label: {
+                            Label("Switch all on", systemImage: "checkmark.circle")
+                        }
+                        .disabled(!store.rules.contains { !$0.isEnabled })
+                        Button {
+                            switchAllRules(on: false)
+                        } label: {
+                            Label("Switch all off", systemImage: "pause.circle")
+                        }
+                        .disabled(!store.rules.contains { $0.isEnabled })
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Rule actions")
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -605,6 +624,16 @@ struct AutoTagRulesView: View {
 
     private var switchedOffRules: [AutoTagRule] {
         store.rules.filter { !$0.isEnabled }
+    }
+
+    private func switchAllRules(on enabled: Bool) {
+        let changed = store.setAllEnabled(enabled)
+        guard changed > 0 else { return }
+        if enabled {
+            showToast(changed == 1 ? "Switched on 1 rule" : "Switched on \(changed) rules")
+        } else {
+            showToast(changed == 1 ? "Switched off 1 rule" : "Switched off \(changed) rules")
+        }
     }
 
     private func removeSwitchedOffRules() {
