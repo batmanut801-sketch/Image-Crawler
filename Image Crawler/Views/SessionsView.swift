@@ -53,6 +53,8 @@ struct SessionsView: View {
     @State private var copiedNotice: String?
     @State private var firstPageRequest: FirstPageRequest?
     @State private var pendingRun: CrawlRun?
+    @State private var restoreTarget: SessionSummary?
+    @State private var isRestoringDeleted = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -266,6 +268,13 @@ struct SessionsView: View {
                                 Task { await continueSession(session) }
                             } label: {
                                 Label("Continue", systemImage: "arrow.clockwise")
+                            }
+                            if session.deletedCount > 0 {
+                                Button {
+                                    restoreTarget = session
+                                } label: {
+                                    Label("Restore deleted", systemImage: "arrow.uturn.backward")
+                                }
                             }
                             Button {
                                 copyName(session.name)
@@ -519,6 +528,22 @@ struct SessionsView: View {
         } message: {
             Text("Their folders and databases will be removed permanently.")
         }
+        .confirmationDialog(
+            restoreDeletedTitle,
+            isPresented: restoreDialogBinding,
+            titleVisibility: .visible,
+            presenting: restoreTarget
+        ) { session in
+            Button("Restore deleted") {
+                restoreDeleted(for: session)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { session in
+            let count = session.deletedCount
+            Text(count == 1
+                 ? "Restores 1 image back into “\(session.name)”."
+                 : "Restores \(count) images back into “\(session.name)”.")
+        }
         .onAppear {
             Task { await reload() }
         }
@@ -654,6 +679,49 @@ struct SessionsView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if copiedNotice == message {
                 copiedNotice = nil
+            }
+        }
+    }
+
+    private var restoreDeletedTitle: String {
+        let count = restoreTarget?.deletedCount ?? 0
+        return count == 1 ? "Restore 1 deleted image?" : "Restore \(count) deleted images?"
+    }
+
+    private var restoreDialogBinding: Binding<Bool> {
+        Binding(
+            get: { restoreTarget != nil },
+            set: { isOn in
+                if !isOn { restoreTarget = nil }
+            }
+        )
+    }
+
+    private func restoreDeleted(for summary: SessionSummary) {
+        guard !isRestoringDeleted else { return }
+        isRestoringDeleted = true
+        Task { @MainActor in
+            let databaseURL = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+            var restored = 0
+            if let database = try? SessionDatabase(fileURL: databaseURL) {
+                let records = await database.deletedImages()
+                for record in records {
+                    if await database.restoreDeletedImage(id: record.id) {
+                        restored += 1
+                    }
+                }
+                await database.close()
+            }
+            isRestoringDeleted = false
+            await reload()
+            guard restored > 0 else { return }
+            let message = "Restored \(restored) \(restored == 1 ? "image" : "images")"
+            copiedNotice = message
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_600_000_000)
+                if copiedNotice == message {
+                    copiedNotice = nil
+                }
             }
         }
     }
