@@ -13,6 +13,11 @@ struct StorageBreakdownView: View {
 
     @State private var sessions: [SessionSummary] = []
     @State private var isLoading = true
+    @State private var trimSources: [TrimSource] = []
+    @State private var showingTrimSheet = false
+    @State private var isPreparingTrim = false
+    @State private var isTrimming = false
+    @State private var notice: String?
 
     private struct Row: Identifiable {
         let summary: SessionSummary
@@ -64,10 +69,118 @@ struct StorageBreakdownView: View {
                     .padding(16)
                 }
             }
+            if isPreparingTrim || isTrimming {
+                workingOverlay
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice {
+                Text(notice)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
         }
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !rows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            prepareTrim()
+                        } label: {
+                            Label("Trim small images", systemImage: "scissors")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Storage actions")
+                    .disabled(isPreparingTrim || isTrimming)
+                }
+            }
+        }
+        .sheet(isPresented: $showingTrimSheet) {
+            TrimSmallImagesSheet(sources: trimSources) { results in
+                trimSessions(results)
+            }
+        }
         .task { await load() }
+    }
+
+    private var workingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.2).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(isTrimming ? "Trimming images…" : "Reading images…")
+                    .font(.subheadline.weight(.medium))
+            }
+            .padding(24)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func prepareTrim() {
+        guard !isPreparingTrim, !isTrimming else { return }
+        isPreparingTrim = true
+        Task { @MainActor in
+            var built: [TrimSource] = []
+            for summary in sessions {
+                let url = SessionStore.directory(for: summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: url) else { continue }
+                let records = await database.records()
+                await database.close()
+                if !records.isEmpty {
+                    built.append(TrimSource(id: summary.id, name: summary.name, records: records))
+                }
+            }
+            trimSources = built
+            isPreparingTrim = false
+            if built.isEmpty {
+                showNotice("There are no images to trim")
+            } else {
+                showingTrimSheet = true
+            }
+        }
+    }
+
+    private func trimSessions(_ results: [(sessionID: String, ids: [Int64])]) {
+        let total = results.reduce(0) { $0 + $1.ids.count }
+        guard total > 0, !isTrimming else { return }
+        isTrimming = true
+        Task { @MainActor in
+            var moved = 0
+            for result in results {
+                let url = SessionStore.directory(for: result.sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: url) else { continue }
+                let removed = await database.deleteImages(ids: result.ids)
+                await database.close()
+                moved += removed
+            }
+            isTrimming = false
+            await load()
+            if moved == 0 {
+                showNotice("Nothing was trimmed")
+            } else {
+                showNotice("Moved \(moved) \(moved == 1 ? "image" : "images") to recently deleted")
+            }
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            if notice == message {
+                notice = nil
+            }
+        }
     }
 
     private var headerCard: some View {

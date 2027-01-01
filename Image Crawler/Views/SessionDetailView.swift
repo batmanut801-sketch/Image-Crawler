@@ -571,7 +571,10 @@ struct SessionDetailView: View {
             }
         }
         .sheet(isPresented: $showingTrimSheet) {
-            TrimSmallImagesSheet(records: records) { ids in
+            TrimSmallImagesSheet(sources: [
+                TrimSource(id: summary.id, name: currentName.isEmpty ? summary.name : currentName, records: records)
+            ]) { results in
+                let ids = results.first?.ids ?? []
                 trimImages(ids: ids)
             }
         }

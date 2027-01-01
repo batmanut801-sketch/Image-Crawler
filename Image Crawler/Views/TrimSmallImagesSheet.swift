@@ -2,15 +2,22 @@
 //  TrimSmallImagesSheet.swift
 //  Image Crawler
 //
-//  Chooses minimum width, height and file size for a session's images, says
-//  how many fall below them and moves those images to recently deleted.
+//  Chooses minimum width, height and file size for the images of one session
+//  or every session, says how many fall below them and moves those images to
+//  recently deleted.
 //
 
 import SwiftUI
 
-struct TrimSmallImagesSheet: View {
+struct TrimSource: Identifiable {
+    let id: String
+    let name: String
     let records: [ImageRecord]
-    let onTrim: ([Int64]) -> Void
+}
+
+struct TrimSmallImagesSheet: View {
+    let sources: [TrimSource]
+    let onTrim: ([(sessionID: String, ids: [Int64])]) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAccentColor) private var accent
@@ -20,13 +27,28 @@ struct TrimSmallImagesSheet: View {
     @State private var minSizeKB = 50
     @State private var confirming = false
 
-    private var matchingIDs: [Int64] {
-        records.filter { record in
-            if minWidth > 0 && record.width < minWidth { return true }
-            if minHeight > 0 && record.height < minHeight { return true }
-            if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return true }
-            return false
-        }.map { $0.id }
+    private var totalRecordCount: Int {
+        sources.reduce(0) { $0 + $1.records.count }
+    }
+
+    private var matching: [(sessionID: String, ids: [Int64])] {
+        sources.compactMap { source in
+            let ids = source.records.filter { record in
+                if minWidth > 0 && record.width < minWidth { return true }
+                if minHeight > 0 && record.height < minHeight { return true }
+                if minSizeKB > 0 && record.byteSize < minSizeKB * 1024 { return true }
+                return false
+            }.map { $0.id }
+            return ids.isEmpty ? nil : (sessionID: source.id, ids: ids)
+        }
+    }
+
+    private var matchingCount: Int {
+        matching.reduce(0) { $0 + $1.ids.count }
+    }
+
+    private var isSingleSession: Bool {
+        sources.count <= 1
     }
 
     var body: some View {
@@ -45,13 +67,15 @@ struct TrimSmallImagesSheet: View {
                 } header: {
                     Text("Minimums")
                 } footer: {
-                    Text("Images below any of these minimums are moved to the session's recently deleted list, where they can be restored.")
+                    Text(isSingleSession
+                         ? "Images below any of these minimums are moved to the session's recently deleted list, where they can be restored."
+                         : "Images below any of these minimums are moved to each session's recently deleted list, where they can be restored.")
                 }
 
                 Section {
                     Text(countText)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(matchingIDs.isEmpty ? Color.secondary : accent)
+                        .foregroundStyle(matchingCount == 0 ? Color.secondary : accent)
                 }
             }
             .navigationTitle("Trim small images")
@@ -63,11 +87,11 @@ struct TrimSmallImagesSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(matchingIDs.count == 0 ? "Trim" : "Trim \(matchingIDs.count)") {
+                    Button(matchingCount == 0 ? "Trim" : "Trim \(matchingCount)") {
                         confirming = true
                     }
                     .fontWeight(.semibold)
-                    .disabled(matchingIDs.isEmpty)
+                    .disabled(matchingCount == 0)
                 }
             }
             .confirmationDialog(
@@ -76,33 +100,38 @@ struct TrimSmallImagesSheet: View {
                 titleVisibility: .visible
             ) {
                 Button("Move to recently deleted", role: .destructive) {
-                    let ids = matchingIDs
+                    let results = matching
                     dismiss()
-                    onTrim(ids)
+                    onTrim(results)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("They are kept in the session's recently deleted list and can be restored from there.")
+                Text(isSingleSession
+                     ? "They are kept in the session's recently deleted list and can be restored from there."
+                     : "They are kept in each session's recently deleted list and can be restored from there.")
             }
         }
         .presentationDetents([.medium, .large])
     }
 
     private var countText: String {
-        if records.isEmpty {
-            return "This session has no images."
+        if totalRecordCount == 0 {
+            return isSingleSession ? "This session has no images." : "There are no images to trim."
         }
-        let count = matchingIDs.count
+        let count = matchingCount
         if count == 0 {
             return "No images fall below these minimums."
         }
-        return count == 1
-            ? "1 of \(records.count) image falls below these minimums."
-            : "\(count) of \(records.count) images fall below these minimums."
+        let noun = count == 1 ? "image falls" : "images fall"
+        if isSingleSession {
+            return "\(count) of \(totalRecordCount) \(noun) below these minimums."
+        }
+        let sessionCount = matching.count
+        return "\(count) of \(totalRecordCount) \(noun) below these minimums across \(sessionCount) \(sessionCount == 1 ? "session" : "sessions")."
     }
 
     private var trimTitle: String {
-        let count = matchingIDs.count
+        let count = matchingCount
         return count == 1 ? "Move 1 image to recently deleted?" : "Move \(count) images to recently deleted?"
     }
 
