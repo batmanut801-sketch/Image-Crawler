@@ -21,6 +21,7 @@ struct YearsView: View {
     @State private var years: [ActivityYear] = []
     @State private var isLoading = true
     @State private var selectedYear: ActivityYear?
+    @State private var sharePayload: SharePayload?
 
     private var totalSessions: Int {
         years.reduce(0) { $0 + $1.sessionCount }
@@ -62,10 +63,47 @@ struct YearsView: View {
         }
         .navigationTitle("Years")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isLoading && !years.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareYears()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share years")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .navigationDestination(item: $selectedYear) { year in
             SessionsView(initialYear: year.year)
         }
         .task { await load() }
+    }
+
+    private func shareYears() {
+        let listed = years
+        guard !listed.isEmpty else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("years.txt")
+        do {
+            try breakdownText().write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func breakdownText() -> String {
+        var lines: [String] = ["Image Crawler — years", ""]
+        for year in years {
+            let sessions = "\(year.sessionCount) \(year.sessionCount == 1 ? "session" : "sessions")"
+            let images = "\(year.imageCount) \(year.imageCount == 1 ? "image" : "images")"
+            lines.append("\(String(year.year))\t\(sessions)\t\(images)")
+        }
+        return lines.joined(separator: "\n").appending("\n")
     }
 
     private var summaryLine: String {
