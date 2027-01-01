@@ -33,6 +33,7 @@ struct GlobalTagGroup: Identifiable {
 
 enum AllTagsSort: String, CaseIterable, Identifiable {
     case mostImages = "Most images"
+    case largestStorage = "Largest storage"
     case name = "Name A–Z"
 
     var id: String { rawValue }
@@ -94,6 +95,12 @@ struct AllTagsView: View {
         switch sort {
         case .mostImages:
             return matched.sorted { lhs, rhs in
+                if lhs.totalImages != rhs.totalImages { return lhs.totalImages > rhs.totalImages }
+                return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
+            }
+        case .largestStorage:
+            return matched.sorted { lhs, rhs in
+                if lhs.totalStorageBytes != rhs.totalStorageBytes { return lhs.totalStorageBytes > rhs.totalStorageBytes }
                 if lhs.totalImages != rhs.totalImages { return lhs.totalImages > rhs.totalImages }
                 return lhs.tag.localizedCaseInsensitiveCompare(rhs.tag) == .orderedAscending
             }
