@@ -513,6 +513,16 @@ struct SessionsView: View {
                         }
                         .accessibilityLabel("Sort crawls")
                     }
+                    if !filteredSessions.isEmpty {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                shareCrawlList()
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .accessibilityLabel("Share crawls list")
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showingNewCrawl = true
@@ -771,6 +781,26 @@ struct SessionsView: View {
             }
             .padding(24)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func shareCrawlList() {
+        let listed = filteredSessions
+        guard !listed.isEmpty else { return }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        var lines: [String] = ["Image Crawler — crawls list", ""]
+        for summary in listed {
+            let size = ByteCountFormatter.string(fromByteCount: Int64(summary.storageBytes), countStyle: .file)
+            lines.append("\(summary.name)\t\(summary.host)\t\(summary.imageCount) images\t\(summary.pageCount) pages\t\(size)\t\(formatter.string(from: summary.createdAt))")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("crawls-list.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
         }
     }
 
