@@ -46,6 +46,7 @@ struct TagManagerView: View {
     @State private var isWorking = false
     @State private var searchText = ""
     @State private var sort: TagManagerSort = .mostUsed
+    @State private var starredOnly = false
     @State private var notice: String?
 
     @State private var renameTarget: ManagedTagRow?
@@ -63,12 +64,17 @@ struct TagManagerView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var starredRows: [ManagedTagRow] {
+        rows.filter { starredTags.isStarred($0.tag) }
+    }
+
     private var filteredRows: [ManagedTagRow] {
+        let base = starredOnly ? starredRows : rows
         let matched: [ManagedTagRow]
         if query.isEmpty {
-            matched = rows
+            matched = base
         } else {
-            matched = rows.filter { $0.tag.lowercased().contains(query) }
+            matched = base.filter { $0.tag.lowercased().contains(query) }
         }
         return ordered(matched)
     }
@@ -132,6 +138,17 @@ struct TagManagerView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("More actions")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Filter", selection: $starredOnly) {
+                            Text("All tags").tag(false)
+                            Text("Starred tags").tag(true)
+                        }
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter tags")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -240,17 +257,41 @@ struct TagManagerView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }
+            if starredOnly {
+                Section {
+                    starredFilterChip
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+            }
             Section {
                 if filteredRows.isEmpty {
                     VStack(spacing: 10) {
-                        Text("No tag matches “\(searchText.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                        Text(emptyResultText)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
-                        Button("Clear search") {
-                            searchText = ""
+                        if !query.isEmpty {
+                            if starredOnly {
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.bordered)
+                            } else {
+                                Button("Clear search") {
+                                    searchText = ""
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
+                        if starredOnly {
+                            Button("Show all tags") {
+                                starredOnly = false
+                                searchText = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 20)
@@ -337,6 +378,41 @@ struct TagManagerView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tags")
+    }
+
+    private var starredFilterChip: some View {
+        HStack {
+            Button {
+                starredOnly = false
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "star.fill")
+                        .font(.caption2)
+                    Text("Starred tags")
+                        .font(.footnote.weight(.medium))
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove Starred tags filter")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var emptyResultText: String {
+        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if starredOnly {
+            if trimmed.isEmpty {
+                return "No starred tags yet. Star a tag from its menu to keep it here."
+            }
+            return "No starred tag matches “\(trimmed)”."
+        }
+        return "No tag matches “\(trimmed)”."
     }
 
     private var headerCard: some View {
