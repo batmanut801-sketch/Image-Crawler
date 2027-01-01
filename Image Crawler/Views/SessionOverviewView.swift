@@ -305,6 +305,16 @@ struct SessionOverviewView: View {
         }
         lines.append("")
 
+        lines.append("Image formats")
+        if stats.formatCounts.isEmpty {
+            lines.append("(no images downloaded)")
+        } else {
+            for entry in stats.formatCounts {
+                lines.append("\(entry.format): \(entry.imageCount) · \(summaryByteText(entry.bytes))")
+            }
+        }
+        lines.append("")
+
         lines.append("Page results")
         lines.append("2xx success: \(stats.status2xx)")
         lines.append("3xx redirect: \(stats.status3xx)")
