@@ -21,6 +21,7 @@ struct MonthsView: View {
     @State private var months: [ActivityMonth] = []
     @State private var isLoading = true
     @State private var selectedMonth: ActivityMonth?
+    @State private var sharePayload: SharePayload?
 
     private var totalSessions: Int {
         months.reduce(0) { $0 + $1.sessionCount }
@@ -62,10 +63,44 @@ struct MonthsView: View {
         }
         .navigationTitle("Months")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isLoading && !months.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareMonths()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share months")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .navigationDestination(item: $selectedMonth) { month in
             SessionsView(initialMonth: month.month)
         }
         .task { await load() }
+    }
+
+    private func shareMonths() {
+        let listed = months
+        guard !listed.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — months", ""]
+        for month in listed {
+            let name = month.month.formatted(.dateTime.month(.wide).year())
+            let sessions = "\(month.sessionCount) \(month.sessionCount == 1 ? "session" : "sessions")"
+            let images = "\(month.imageCount) \(month.imageCount == 1 ? "image" : "images")"
+            lines.append("\(name)\t\(sessions)\t\(images)")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("months.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var summaryLine: String {
