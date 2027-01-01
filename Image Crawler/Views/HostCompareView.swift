@@ -98,6 +98,7 @@ struct HostCompareView: View {
     @State private var isLoading = true
     @State private var pickerSlot: PickerSlot?
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var sharePayload: SharePayload?
 
     private struct HostImageEntry {
         let record: ImageRecord
@@ -153,7 +154,18 @@ struct HostCompareView: View {
                     .disabled(both.isEmpty)
                     .accessibilityLabel("Play slideshow")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareComparison()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share comparison")
+                }
             }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .fullScreenCover(item: $slideshowRequest) { request in
             SlideshowView(title: request.title, items: request.items)
@@ -331,6 +343,29 @@ struct HostCompareView: View {
         imagesByHost = grouped
         isLoading = false
         compute()
+    }
+
+    private func shareComparison() {
+        let firstCount = imagesByHost[firstHost]?.count ?? 0
+        let secondCount = imagesByHost[secondHost]?.count ?? 0
+        let lines: [String] = [
+            "Image Crawler — host comparison",
+            "",
+            "Host A: \(firstHost) (\(firstCount) \(firstCount == 1 ? "image" : "images"))",
+            "Host B: \(secondHost) (\(secondCount) \(secondCount == 1 ? "image" : "images"))",
+            "",
+            "Only in A: \(onlyFirst.count)",
+            "Only in B: \(onlySecond.count)",
+            "In both: \(both.count)"
+        ]
+        let text = lines.joined(separator: "\n").appending("\n")
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("host-comparison.txt")
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func startSlideshow() {
