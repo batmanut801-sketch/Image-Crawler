@@ -121,6 +121,7 @@ struct AllSessionsOverviewView: View {
     @State private var confirmingClearDeleted = false
     @State private var isClearingDeleted = false
     @State private var recentlyDeletedTarget: SessionSummary?
+    @State private var overviewTarget: SessionSummary?
     @State private var restoreTarget: SessionSummary?
     @State private var clearTarget: SessionSummary?
 
@@ -232,6 +233,9 @@ struct AllSessionsOverviewView: View {
             SessionRecentlyDeletedScreen(summary: summary) {
                 Task { await load() }
             }
+        }
+        .navigationDestination(item: $overviewTarget) { summary in
+            SessionDetailView(summary: summary, initialOverview: true)
         }
         .sheet(item: $shareFile) { payload in
             ActivityView(items: payload.urls)
@@ -644,6 +648,11 @@ struct AllSessionsOverviewView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            Button {
+                                overviewTarget = summary
+                            } label: {
+                                Label("Overview", systemImage: "chart.bar")
+                            }
                             Button {
                                 recentlyDeletedTarget = summary
                             } label: {
