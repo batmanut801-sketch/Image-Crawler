@@ -92,6 +92,7 @@ struct FavouritesView: View {
     @State private var selection: Set<SelectionKey> = []
     @State private var confirmingUnfavourite = false
     @State private var confirmingClearSelectionTags = false
+    @State private var confirmingDeleteSelection = false
     @State private var searchText = ""
     @State private var selectedTag: String?
     @State private var untaggedOnly = false
@@ -276,6 +277,18 @@ struct FavouritesView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Their star will be removed in their own sessions.")
+            }
+            .confirmationDialog(
+                selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
+                isPresented: $confirmingDeleteSelection,
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    performDeleteSelection()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("They are removed from their sessions and kept in each session's recently deleted list.")
             }
             .confirmationDialog(
                 selection.count == 1 ? "Clear tags from 1 image?" : "Clear tags from \(selection.count) images?",
@@ -1000,6 +1013,16 @@ struct FavouritesView: View {
                 .buttonStyle(.bordered)
                 .disabled(selection.isEmpty || isExportingArchive)
                 .accessibilityLabel("Export archive")
+
+                Button(role: .destructive) {
+                    confirmingDeleteSelection = true
+                } label: {
+                    Image(systemName: "trash")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+                .accessibilityLabel("Delete selected images")
             }
         }
         .controlSize(.small)
@@ -1097,6 +1120,27 @@ struct FavouritesView: View {
                 await database.close()
             }
             showNotice(chosen.count == 1 ? "Removed 1 from favourites" : "Removed \(chosen.count) from favourites")
+            await load()
+            if groups.isEmpty {
+                isSelecting = false
+            }
+        }
+    }
+
+    private func performDeleteSelection() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        selection.removeAll()
+        Task { @MainActor in
+            var removed = 0
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                removed += await database.deleteImages(ids: keys.map { $0.imageID })
+                await database.close()
+            }
+            showNotice(removed == 1 ? "Deleted 1 image" : "Deleted \(removed) images")
             await load()
             if groups.isEmpty {
                 isSelecting = false

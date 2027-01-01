@@ -21,6 +21,7 @@ struct TagSessionImages: Identifiable {
 struct TagImagesView: View {
     let tag: String
 
+    @Environment(\.appAccentColor) private var accent
     @State private var groups: [TagSessionImages] = []
     @State private var isLoading = true
     @State private var searchText = ""
@@ -31,6 +32,18 @@ struct TagImagesView: View {
     @State private var showingAlbumAlert = false
     @State private var galleryFilter = GalleryFilter()
     @State private var showingFilterSheet = false
+    @State private var isSelecting = false
+    @State private var selection = Set<SelectionKey>()
+    @State private var isWorking = false
+    @State private var showingSelectionTagPrompt = false
+    @State private var selectionTagText = ""
+    @State private var confirmingDeleteSelection = false
+    @State private var sharePayload: SharePayload?
+
+    private struct SelectionKey: Hashable {
+        let sessionID: String
+        let imageID: Int64
+    }
 
     private let thumbColumns = [GridItem(.adaptive(minimum: 84), spacing: 4, alignment: .top)]
 
@@ -113,10 +126,15 @@ struct TagImagesView: View {
                     .transition(.opacity)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if isSelecting && !groups.isEmpty {
+                selectionBar
+            }
+        }
         .navigationTitle(tag)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !groups.isEmpty {
+            if !groups.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingFilterSheet = true
@@ -126,7 +144,7 @@ struct TagImagesView: View {
                     .accessibilityLabel("Filter images")
                 }
             }
-            if !filteredGroups.isEmpty {
+            if !filteredGroups.isEmpty && !isSelecting {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Save to album") {
                         saveToAlbum()
@@ -142,11 +160,42 @@ struct TagImagesView: View {
                     .accessibilityLabel("Copy links")
                 }
             }
+            if !groups.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isSelecting ? "Done" : "Select") {
+                        toggleSelecting()
+                    }
+                }
+            }
         }
         .alert("Save to album", isPresented: $showingAlbumAlert) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(albumMessage)
+        }
+        .alert(
+            selection.count == 1 ? "Tag image" : "Tag \(selection.count) images",
+            isPresented: $showingSelectionTagPrompt
+        ) {
+            TextField("Comma separated labels", text: $selectionTagText)
+            Button("Save") {
+                applyTagsToSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Labels are added to each chosen image in its session, keeping the tags it already has.")
+        }
+        .confirmationDialog(
+            selection.count == 1 ? "Delete 1 image?" : "Delete \(selection.count) images?",
+            isPresented: $confirmingDeleteSelection,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                deleteSelection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("They are removed from their sessions and kept in each session's recently deleted list.")
         }
         .task { await load() }
         .onAppear {
@@ -160,6 +209,9 @@ struct TagImagesView: View {
         }
         .sheet(isPresented: $showingFilterSheet) {
             GalleryFilterSheet(filter: $galleryFilter)
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .sheet(item: $viewerRequest, onDismiss: {
             Task { await load() }
@@ -277,9 +329,18 @@ struct TagImagesView: View {
             LazyVGrid(columns: thumbColumns, spacing: 4) {
                 ForEach(group.images) { record in
                     Button {
-                        open(record, in: group)
+                        if isSelecting {
+                            toggleSelection(record, in: group)
+                        } else {
+                            open(record, in: group)
+                        }
                     } label: {
                         GalleryThumb(record: record)
+                            .overlay(alignment: .topTrailing) {
+                                if isSelecting {
+                                    selectionBadge(isOn: selection.contains(SelectionKey(sessionID: group.summary.id, imageID: record.id)))
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                 }
@@ -288,6 +349,302 @@ struct TagImagesView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
+    private var selectionBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Button("Select All") {
+                    selection = Set(filteredGroups.flatMap { group in
+                        group.images.map { SelectionKey(sessionID: group.summary.id, imageID: $0.id) }
+                    })
+                }
+                .buttonStyle(.bordered)
+                .disabled(filteredGroups.isEmpty)
+
+                Button("Clear") {
+                    selection.removeAll()
+                }
+                .buttonStyle(.bordered)
+                .disabled(selection.isEmpty)
+
+                Spacer(minLength: 4)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(selection.count) selected")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    if !selection.isEmpty {
+                        Text(selectionTotalsText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+            }
+
+            if isWorking {
+                ProgressView()
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        starSelection()
+                    } label: {
+                        Image(systemName: allSelectedStarred ? "star.fill" : "star")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel(allSelectedStarred ? "Remove star from selected images" : "Star selected images")
+
+                    Button {
+                        selectionTagText = ""
+                        showingSelectionTagPrompt = true
+                    } label: {
+                        Image(systemName: "tag")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Tag selected images")
+
+                    Button {
+                        saveSelectionToAlbum()
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty || isSavingToAlbum)
+                    .accessibilityLabel("Save selected images to Photos")
+
+                    Button {
+                        shareSelectedLinks()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Share links")
+
+                    Button(role: .destructive) {
+                        confirmingDeleteSelection = true
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(selection.isEmpty)
+                    .accessibilityLabel("Delete selected images")
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func selectionBadge(isOn: Bool) -> some View {
+        ZStack {
+            if isOn {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 24, height: 24)
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+            } else {
+                Circle()
+                    .strokeBorder(Color.white, lineWidth: 2)
+                    .background(Circle().fill(Color.black.opacity(0.2)))
+                    .frame(width: 22, height: 22)
+            }
+        }
+        .padding(6)
+    }
+
+    private var allSelectedStarred: Bool {
+        let chosen = selectedPairs()
+        return !chosen.isEmpty && chosen.allSatisfy { $0.record.favourite }
+    }
+
+    private var selectionTotalsText: String {
+        let chosen = selectedPairs().map { $0.record }
+        let bytes = chosen.reduce(0) { $0 + $1.byteSize }
+        let imageText = "\(chosen.count) \(chosen.count == 1 ? "image" : "images")"
+        let sizeText = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        return "\(imageText) · \(sizeText)"
+    }
+
+    private func selectedPairs() -> [(sessionID: String, record: ImageRecord)] {
+        var result: [(sessionID: String, record: ImageRecord)] = []
+        for group in groups {
+            for record in group.images where selection.contains(SelectionKey(sessionID: group.summary.id, imageID: record.id)) {
+                result.append((sessionID: group.summary.id, record: record))
+            }
+        }
+        return result
+    }
+
+    private func toggleSelecting() {
+        isSelecting.toggle()
+        if !isSelecting {
+            selection.removeAll()
+        }
+    }
+
+    private func toggleSelection(_ record: ImageRecord, in group: TagSessionImages) {
+        let key = SelectionKey(sessionID: group.summary.id, imageID: record.id)
+        if selection.contains(key) {
+            selection.remove(key)
+        } else {
+            selection.insert(key)
+        }
+    }
+
+    private func openDatabase(for sessionID: String) -> SessionDatabase? {
+        let databaseURL = SessionStore.directory(for: sessionID).appendingPathComponent(SessionStore.databaseFileName)
+        return try? SessionDatabase(fileURL: databaseURL)
+    }
+
+    private func starSelection() {
+        let chosen = selection
+        guard !chosen.isEmpty, !isWorking else { return }
+        let newValue = !allSelectedStarred
+        isWorking = true
+        Task { @MainActor in
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                guard let database = openDatabase(for: sessionID) else { continue }
+                await database.setFavourite(ids: keys.map { $0.imageID }, value: newValue)
+                await database.close()
+            }
+            isWorking = false
+            showNotice(newValue
+                       ? "Starred \(chosen.count) \(chosen.count == 1 ? "image" : "images")"
+                       : "Removed star from \(chosen.count) \(chosen.count == 1 ? "image" : "images")")
+            await load()
+        }
+    }
+
+    private func applyTagsToSelection() {
+        let chosen = selection
+        let tags = CrawlSettings.terms(from: selectionTagText)
+        guard !chosen.isEmpty, !tags.isEmpty else { return }
+        isWorking = true
+        Task { @MainActor in
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                guard let database = openDatabase(for: sessionID) else { continue }
+                let existing = await database.allImageTags()
+                var idsByExisting: [[String]: [Int64]] = [:]
+                for key in keys {
+                    idsByExisting[existing[key.imageID] ?? [], default: []].append(key.imageID)
+                }
+                for (current, ids) in idsByExisting {
+                    await database.setTags(ids: ids, tags: current + tags)
+                }
+                await database.close()
+            }
+            isWorking = false
+            showNotice(chosen.count == 1 ? "Tagged 1 image" : "Tagged \(chosen.count) images")
+            await load()
+        }
+    }
+
+    private func saveSelectionToAlbum() {
+        let chosen = selection
+        guard !chosen.isEmpty, !isSavingToAlbum else { return }
+        isSavingToAlbum = true
+        Task { @MainActor in
+            let status = await requestPhotoAccess()
+            guard status == .authorized || status == .limited else {
+                isSavingToAlbum = false
+                albumMessage = "Photos access is off. Allow it in Settings to save images to an album."
+                showingAlbumAlert = true
+                return
+            }
+            var payloads: [Data] = []
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                guard let database = openDatabase(for: sessionID) else { continue }
+                for key in keys {
+                    if let data = await database.imageData(id: key.imageID) {
+                        payloads.append(data)
+                    }
+                }
+                await database.close()
+            }
+            guard !payloads.isEmpty else {
+                isSavingToAlbum = false
+                albumMessage = "Could not load the selected images."
+                showingAlbumAlert = true
+                return
+            }
+            do {
+                let saved = try await saveToAlbum(payloads: payloads)
+                albumMessage = "Saved \(saved) \(saved == 1 ? "image" : "images") to the album \(albumName)."
+            } catch {
+                albumMessage = "Could not save to the album: \(error.localizedDescription)"
+            }
+            isSavingToAlbum = false
+            showingAlbumAlert = true
+        }
+    }
+
+    private func shareSelectedLinks() {
+        let chosen = selection
+        guard !chosen.isEmpty else { return }
+        var blocks: [String] = []
+        for group in groups {
+            let urls = group.images
+                .filter { chosen.contains(SelectionKey(sessionID: group.summary.id, imageID: $0.id)) }
+                .map { $0.url }
+            guard !urls.isEmpty else { continue }
+            blocks.append(([group.summary.name] + urls).joined(separator: "\n"))
+        }
+        guard !blocks.isEmpty else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tagged-links.txt")
+        do {
+            try blocks.joined(separator: "\n\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func deleteSelection() {
+        let chosen = selection
+        guard !chosen.isEmpty, !isWorking else { return }
+        isWorking = true
+        Task { @MainActor in
+            var removed = 0
+            let bySession = Dictionary(grouping: chosen, by: { $0.sessionID })
+            for (sessionID, keys) in bySession {
+                guard let database = openDatabase(for: sessionID) else { continue }
+                removed += await database.deleteImages(ids: keys.map { $0.imageID })
+                await database.close()
+            }
+            selection.removeAll()
+            isWorking = false
+            showNotice(removed > 0 ? "Deleted \(removed) \(removed == 1 ? "image" : "images")" : "Nothing was deleted.")
+            await load()
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
     }
 
     private func saveToAlbum() {
@@ -447,6 +804,14 @@ struct TagImagesView: View {
             }
         }
         groups = found
+        let validKeys = Set(found.flatMap { group in
+            group.images.map { SelectionKey(sessionID: group.summary.id, imageID: $0.id) }
+        })
+        selection = selection.intersection(validKeys)
+        if found.isEmpty {
+            isSelecting = false
+            selection.removeAll()
+        }
         isLoading = false
     }
 }
