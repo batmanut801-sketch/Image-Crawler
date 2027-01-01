@@ -21,6 +21,7 @@ struct CrawlActivityView: View {
     @State private var days: [ActivityDay] = []
     @State private var isLoading = true
     @State private var selectedDay: ActivityDay?
+    @State private var sharePayload: SharePayload?
 
     private var totalSessions: Int {
         days.reduce(0) { $0 + $1.sessionCount }
@@ -62,10 +63,44 @@ struct CrawlActivityView: View {
         }
         .navigationTitle("Activity")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !isLoading && !days.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareActivity()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share activity")
+                }
+            }
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
+        }
         .navigationDestination(item: $selectedDay) { day in
             SessionsView(initialDay: day.date)
         }
         .task { await load() }
+    }
+
+    private func shareActivity() {
+        let listed = days
+        guard !listed.isEmpty else { return }
+        var lines: [String] = ["Image Crawler — activity", ""]
+        for day in listed {
+            let date = day.date.formatted(date: .abbreviated, time: .omitted)
+            let sessions = "\(day.sessionCount) \(day.sessionCount == 1 ? "session" : "sessions")"
+            let images = "\(day.imageCount) \(day.imageCount == 1 ? "image" : "images")"
+            lines.append("\(date)\t\(sessions)\t\(images)")
+        }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("activity.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private var summaryLine: String {
