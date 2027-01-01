@@ -163,6 +163,14 @@ struct AutoTagRulesView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        exportCSV()
+                    } label: {
+                        Image(systemName: "tablecells")
+                    }
+                    .accessibilityLabel("Export CSV")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
                         shareRules()
                     } label: {
                         Image(systemName: "square.and.arrow.up")
@@ -288,6 +296,35 @@ struct AutoTagRulesView: View {
 
     private var deleteBinding: Binding<Bool> {
         Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } })
+    }
+
+    private func exportCSV() {
+        let listed = store.rules
+        guard !listed.isEmpty else { return }
+        var rows: [[String]] = [["Condition", "Value", "Labels", "Enabled"]]
+        for rule in listed {
+            rows.append([
+                rule.condition.title,
+                rule.value,
+                rule.tags.joined(separator: ";"),
+                rule.isEnabled ? "Yes" : "No"
+            ])
+        }
+        let csv = rows.map { row in row.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("tag-rules.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            showToast("Could not write the file.")
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func shareRules() {
