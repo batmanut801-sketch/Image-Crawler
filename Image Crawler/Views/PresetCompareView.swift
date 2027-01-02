@@ -103,8 +103,8 @@ struct PresetCompareView: View {
                         } else if onlyFirst.isEmpty && onlySecond.isEmpty {
                             sameAddressesCard
                         } else {
-                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsSaveForLater: true)
-                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsSaveForLater: true)
+                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsSaveForLater: true, sourcePreset: first)
+                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsSaveForLater: true, sourcePreset: second)
                             sectionCard(title: "In both", addresses: shownBoth, emptyText: sectionEmptyText("Nothing in both"))
                         }
                     }
@@ -411,6 +411,16 @@ struct PresetCompareView: View {
         showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
     }
 
+    private func saveSectionAsPreset(_ addresses: [String], sectionTitle: String, preset: CrawlPreset) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        let name = "\(preset.name) — \(sectionTitle)"
+        presetStore.add(name: name, settings: preset.settings, addresses: addresses)
+        showNotice("Preset “\(name)” saved")
+    }
+
     private func shareSection(_ addresses: [String], sectionTitle: String) {
         guard !addresses.isEmpty else {
             showNotice("\(sectionTitle) holds no addresses")
@@ -466,7 +476,7 @@ struct PresetCompareView: View {
     }
 
     @ViewBuilder
-    private func sectionActionButtons(addresses: [String], title: String) -> some View {
+    private func sectionActionButtons(addresses: [String], title: String, preset: CrawlPreset?) -> some View {
         Button {
             saveForLater(addresses, sectionTitle: title)
         } label: {
@@ -491,9 +501,19 @@ struct PresetCompareView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
+        if let preset {
+            Button {
+                saveSectionAsPreset(addresses, sectionTitle: title, preset: preset)
+            } label: {
+                Label("Save as preset", systemImage: "bookmark")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
     }
 
-    private func sectionCard(title: String, addresses: [String], emptyText: String, showsSaveForLater: Bool = false) -> some View {
+    private func sectionCard(title: String, addresses: [String], emptyText: String, showsSaveForLater: Bool = false, sourcePreset: CrawlPreset? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title)
@@ -522,10 +542,10 @@ struct PresetCompareView: View {
             if showsSaveForLater {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        sectionActionButtons(addresses: addresses, title: title)
+                        sectionActionButtons(addresses: addresses, title: title, preset: sourcePreset)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        sectionActionButtons(addresses: addresses, title: title)
+                        sectionActionButtons(addresses: addresses, title: title, preset: sourcePreset)
                     }
                 }
             }
