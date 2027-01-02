@@ -411,6 +411,22 @@ struct PresetCompareView: View {
         showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
     }
 
+    private func shareSection(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        let text = addresses.joined(separator: "\n") + "\n"
+        let fileName = sectionTitle.lowercased().replacingOccurrences(of: " ", with: "-") + ".txt"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
     private func showNotice(_ message: String) {
         copiedNotice = message
         Task { @MainActor in
@@ -449,6 +465,34 @@ struct PresetCompareView: View {
         browserTarget = BrowserTarget(url: url)
     }
 
+    @ViewBuilder
+    private func sectionActionButtons(addresses: [String], title: String) -> some View {
+        Button {
+            saveForLater(addresses, sectionTitle: title)
+        } label: {
+            Label("Save for later", systemImage: "clock")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button {
+            copyAddresses(addresses, sectionTitle: title)
+        } label: {
+            Label("Copy addresses", systemImage: "doc.on.doc")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button {
+            shareSection(addresses, sectionTitle: title)
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
     private func sectionCard(title: String, addresses: [String], emptyText: String, showsSaveForLater: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -476,23 +520,13 @@ struct PresetCompareView: View {
                 }
             }
             if showsSaveForLater {
-                HStack(spacing: 8) {
-                    Button {
-                        saveForLater(addresses, sectionTitle: title)
-                    } label: {
-                        Label("Save for later", systemImage: "clock")
-                            .font(.footnote.weight(.medium))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        sectionActionButtons(addresses: addresses, title: title)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    Button {
-                        copyAddresses(addresses, sectionTitle: title)
-                    } label: {
-                        Label("Copy addresses", systemImage: "doc.on.doc")
-                            .font(.footnote.weight(.medium))
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionActionButtons(addresses: addresses, title: title)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
             }
         }
