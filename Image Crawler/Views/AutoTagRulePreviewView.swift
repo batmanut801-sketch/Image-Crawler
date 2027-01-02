@@ -27,6 +27,7 @@ struct AutoTagRulePreviewView: View {
     @State private var viewerRequest: ViewerRequest?
     @State private var searchText = ""
     @State private var copiedNotice: String?
+    @State private var sharePayload: SharePayload?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -100,6 +101,15 @@ struct AutoTagRulePreviewView: View {
                 .disabled(filteredGroups.isEmpty)
                 .accessibilityLabel("Copy summary")
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareSummary()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Share list")
+            }
         }
         .overlay(alignment: .bottom) {
             if let copiedNotice {
@@ -115,6 +125,9 @@ struct AutoTagRulePreviewView: View {
         }
         .sheet(item: $viewerRequest) { request in
             ImageViewer(records: request.records, initialID: request.initialID, database: request.database)
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityView(items: payload.urls)
         }
         .task {
             await tagColors.loadIfNeeded()
@@ -292,6 +305,27 @@ struct AutoTagRulePreviewView: View {
         }
         .frame(width: 48, height: 48)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func shareSummary() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [String] = []
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                lines.append("\(sessionName) — \(record.width)×\(record.height) px — \(record.url)")
+            }
+        }
+        guard !lines.isEmpty else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("rule-preview.txt")
+        do {
+            try lines.joined(separator: "\n").appending("\n").write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
     }
 
     private func copySummary() {
