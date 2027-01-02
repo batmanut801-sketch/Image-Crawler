@@ -9,6 +9,13 @@
 
 import SwiftUI
 
+enum SiteGroupCompareSort: String, CaseIterable, Identifiable {
+    case comparisonOrder = "Comparison order"
+    case addressAZ = "Address A to Z"
+
+    var id: String { rawValue }
+}
+
 struct SiteGroupCompareView: View {
     private enum PickerSlot: String, Identifiable {
         case first
@@ -33,6 +40,7 @@ struct SiteGroupCompareView: View {
     @State private var browserTarget: BrowserTarget?
     @State private var crawlLaunch: CrawlLaunch?
     @State private var searchText = ""
+    @State private var sort: SiteGroupCompareSort = .comparisonOrder
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -86,8 +94,18 @@ struct SiteGroupCompareView: View {
     }
 
     private func filtered(_ addresses: [String]) -> [String] {
-        guard !query.isEmpty else { return addresses }
-        return addresses.filter { $0.lowercased().contains(query) }
+        let matched: [String]
+        if query.isEmpty {
+            matched = addresses
+        } else {
+            matched = addresses.filter { $0.lowercased().contains(query) }
+        }
+        switch sort {
+        case .comparisonOrder:
+            return matched
+        case .addressAZ:
+            return matched.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
     }
 
     private func sectionEmptyText(_ plain: String) -> String {
@@ -137,6 +155,19 @@ struct SiteGroupCompareView: View {
         .navigationTitle("Compare groups")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(SiteGroupCompareSort.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .disabled(firstGroup == nil || secondGroup == nil)
+                .accessibilityLabel("Sort addresses")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     shareComparison()
