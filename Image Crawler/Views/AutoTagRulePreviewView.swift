@@ -29,14 +29,40 @@ struct AutoTagRulePreviewView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var selectedSessionID: String?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    private var sessionChoices: [(id: String, name: String)] {
+        groups.map { group in
+            let trimmed = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (id: group.summary.id, name: trimmed.isEmpty ? "Untitled crawl" : trimmed)
+        }
+    }
+
+    private var activeSessionID: String? {
+        guard let selectedSessionID, groups.contains(where: { $0.summary.id == selectedSessionID }) else {
+            return nil
+        }
+        return selectedSessionID
+    }
+
+    private var selectedSessionName: String? {
+        guard let activeSessionID else { return nil }
+        return sessionChoices.first { $0.id == activeSessionID }?.name
+    }
+
+    private var sessionScopedGroups: [SessionMatch] {
+        guard let activeSessionID else { return groups }
+        return groups.filter { $0.summary.id == activeSessionID }
+    }
+
     private var filteredGroups: [SessionMatch] {
-        guard !query.isEmpty else { return groups }
-        return groups.compactMap { group -> SessionMatch? in
+        let base = sessionScopedGroups
+        guard !query.isEmpty else { return base }
+        return base.compactMap { group -> SessionMatch? in
             if group.summary.name.lowercased().contains(query) {
                 return group
             }
@@ -68,6 +94,11 @@ struct AutoTagRulePreviewView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
+                    if let selectedSessionName {
+                        filterChip(selectedSessionName)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
                     headerCard
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -93,6 +124,22 @@ struct AutoTagRulePreviewView: View {
         .navigationTitle(AutoTagMatcher.summary(for: rule))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("All sessions") {
+                        selectedSessionID = nil
+                    }
+                    ForEach(sessionChoices, id: \.id) { choice in
+                        Button(choice.name) {
+                            selectedSessionID = choice.id
+                        }
+                    }
+                } label: {
+                    Image(systemName: activeSessionID == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+                .disabled(groups.isEmpty)
+                .accessibilityLabel("Filter by session")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     startSlideshow()
@@ -154,6 +201,31 @@ struct AutoTagRulePreviewView: View {
         .task {
             await tagColors.loadIfNeeded()
             await load()
+        }
+    }
+
+    private func filterChip(_ name: String) -> some View {
+        HStack {
+            Button {
+                selectedSessionID = nil
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                        .font(.caption2)
+                    Text(name)
+                        .font(.footnote.weight(.medium))
+                        .lineLimit(1)
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.bold))
+                }
+                .foregroundStyle(accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove session filter")
+            Spacer(minLength: 0)
         }
     }
 
