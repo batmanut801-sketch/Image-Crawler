@@ -224,8 +224,11 @@ struct SessionsView: View {
         !query.isEmpty || notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || selectedTag != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
     }
 
-    private func clearFilters() {
-        searchText = ""
+    private var hasNonSearchFilters: Bool {
+        notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || selectedTag != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil
+    }
+
+    private func clearNonSearchFilters() {
         notedOnly = false
         starredOnly = false
         deletedOnly = false
@@ -237,6 +240,321 @@ struct SessionsView: View {
         dayFilter = nil
         monthFilter = nil
         yearFilter = nil
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        clearNonSearchFilters()
+    }
+
+    private var noMatchMessage: String {
+        if !query.isEmpty {
+            if pagesOnly { return "No crawl with pages matches “\(query)”." }
+            if deletedOnly { return "No crawl with deleted images matches “\(query)”." }
+            if notedOnly && starredOnly { return "No noted crawl with a starred image matches “\(query)”." }
+            if notedOnly { return "No noted crawl name matches “\(query)”." }
+            if starredOnly { return "No starred crawl name matches “\(query)”." }
+            return "No crawl name matches “\(query)”."
+        }
+        if let selectedStartHost {
+            var extras: [String] = []
+            if notedOnly { extras.append("noted") }
+            if starredOnly { extras.append("starred") }
+            if deletedOnly { extras.append("deleted") }
+            if pagesOnly { extras.append("paged") }
+            if extras.isEmpty {
+                return "No session started from \(selectedStartHost)."
+            }
+            return "No \(extras.joined(separator: " and ")) session started from \(selectedStartHost)."
+        }
+        if let selectedTag {
+            var extras: [String] = []
+            if notedOnly { extras.append("noted") }
+            if starredOnly { extras.append("starred") }
+            if deletedOnly { extras.append("deleted") }
+            if pagesOnly { extras.append("paged") }
+            if extras.isEmpty {
+                return "No session holds an image tagged “\(selectedTag)”."
+            }
+            return "No \(extras.joined(separator: " and ")) session holds an image tagged “\(selectedTag)”."
+        }
+        if pagesOnly { return pagesOnlyNoMatchText }
+        if deletedOnly { return deletedOnlyNoMatchText }
+        if crawlLength != .any { return crawlLengthNoMatchText }
+        if imageCountFilter != .any { return imageCountNoMatchText }
+        if dayFilter != nil { return dayNoMatchText }
+        if monthFilter != nil { return monthNoMatchText }
+        if yearFilter != nil { return yearNoMatchText }
+        if notedOnly && starredOnly { return "No session is both noted and starred." }
+        if starredOnly { return "No session has a starred image." }
+        return "No session carries a note."
+    }
+
+    private var noMatchesView: some View {
+        ContentUnavailableView {
+            Label("No matches", systemImage: noMatchIcon)
+        } description: {
+            Text(noMatchMessage)
+        } actions: {
+            if !query.isEmpty {
+                Button("Clear search") {
+                    searchText = ""
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if hasNonSearchFilters {
+                showAllSessionsButton
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder
+    private var showAllSessionsButton: some View {
+        if query.isEmpty {
+            Button("Show all sessions") {
+                clearNonSearchFilters()
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            Button("Show all sessions") {
+                clearNonSearchFilters()
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var leadingToolbar: some ToolbarContent {
+        if initialDay == nil && initialMonth == nil && initialYear == nil {
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalSearchView()
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .accessibilityLabel("Search")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    FavouritesView()
+                } label: {
+                    Image(systemName: "star")
+                }
+                .accessibilityLabel("Favourites")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllSessionsOverviewView()
+                } label: {
+                    Image(systemName: "chart.bar.xaxis")
+                }
+                .accessibilityLabel("All sessions overview")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    GlobalRecentlyDeletedView()
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Recently deleted")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    DuplicateImagesView()
+                } label: {
+                    Image(systemName: "square.on.square")
+                }
+                .accessibilityLabel("Duplicate images")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    AllTagsView()
+                } label: {
+                    Image(systemName: "tag")
+                }
+                .accessibilityLabel("All tags")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    SessionNotesView()
+                } label: {
+                    Image(systemName: "note.text")
+                }
+                .accessibilityLabel("Session notes")
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink {
+                    CrawlLaterView()
+                } label: {
+                    Image(systemName: "bookmark")
+                }
+                .accessibilityLabel("Crawl later")
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var trailingToolbar: some ToolbarContent {
+        if !sessions.isEmpty {
+            if isEditingList {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        exitEditing()
+                    }
+                }
+            } else {
+                filterToolbar
+                sortToolbar
+                if !filteredSessions.isEmpty {
+                    shareToolbarItems
+                }
+                newCrawlToolbarItem
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var filterToolbar: some ToolbarContent {
+        if hasActiveFilters {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    clearFilters()
+                } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .accessibilityLabel("Clear filters")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Edit") {
+                isEditingList = true
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                notedOnly.toggle()
+            } label: {
+                Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            }
+            .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                starredOnly.toggle()
+            } label: {
+                Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
+            }
+            .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                deletedOnly.toggle()
+            } label: {
+                Image(systemName: deletedOnly ? "trash.circle.fill" : "trash.circle")
+            }
+            .accessibilityLabel(deletedOnly ? "Show all sessions" : "Show only sessions with deleted images")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                pagesOnly.toggle()
+            } label: {
+                Image(systemName: pagesOnly ? "doc.circle.fill" : "doc.circle")
+            }
+            .accessibilityLabel(pagesOnly ? "Show all sessions" : "Show only sessions with pages")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Crawl length", selection: $crawlLength) {
+                    ForEach(CrawlLength.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
+            }
+            .accessibilityLabel("Filter by crawl length")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Image count", selection: $imageCountFilter) {
+                    ForEach(ImageCountFilter.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: imageCountFilter == .any ? "photo.stack" : "photo.stack.fill")
+            }
+            .accessibilityLabel("Filter by image count")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var sortToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Sort", selection: $sort) {
+                    ForEach(SessionSort.allCases) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .accessibilityLabel("Sort crawls")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var shareToolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                shareCrawlList()
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+            }
+            .accessibilityLabel("Share crawls list")
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button {
+                    showingRecentlyViewed = true
+                } label: {
+                    Label("Recently viewed", systemImage: "clock.arrow.circlepath")
+                }
+                Button {
+                    showingHistory = true
+                } label: {
+                    Label("History", systemImage: "clock")
+                }
+                Button {
+                    showingArchiveImporter = true
+                } label: {
+                    Label("Import archive", systemImage: "square.and.arrow.down")
+                }
+                Button {
+                    copyCrawlList()
+                } label: {
+                    Label("Copy list", systemImage: "doc.on.doc")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("More actions")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var newCrawlToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                showingNewCrawl = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("New crawl")
+        }
     }
 
     private var noMatchIcon: String {
@@ -425,101 +743,7 @@ struct SessionsView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             } else if filteredSessions.isEmpty {
-                ContentUnavailableView {
-                    Label("No matches", systemImage: noMatchIcon)
-                } description: {
-                    if !query.isEmpty {
-                        if pagesOnly {
-                            Text("No crawl with pages matches “\(query)”.")
-                        } else if deletedOnly {
-                            Text("No crawl with deleted images matches “\(query)”.")
-                        } else if notedOnly && starredOnly {
-                            Text("No noted crawl with a starred image matches “\(query)”.")
-                        } else if notedOnly {
-                            Text("No noted crawl name matches “\(query)”.")
-                        } else if starredOnly {
-                            Text("No starred crawl name matches “\(query)”.")
-                        } else {
-                            Text("No crawl name matches “\(query)”.")
-                        }
-                    } else if let selectedStartHost {
-                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil, deletedOnly ? "deleted" : nil, pagesOnly ? "paged" : nil].compactMap { $0 }
-                        if extras.isEmpty {
-                            Text("No session started from \(selectedStartHost).")
-                        } else {
-                            Text("No \(extras.joined(separator: " and ")) session started from \(selectedStartHost).")
-                        }
-                    } else if let selectedTag {
-                        let extras = [notedOnly ? "noted" : nil, starredOnly ? "starred" : nil, deletedOnly ? "deleted" : nil, pagesOnly ? "paged" : nil].compactMap { $0 }
-                        if extras.isEmpty {
-                            Text("No session holds an image tagged “\(selectedTag)”.")
-                        } else {
-                            Text("No \(extras.joined(separator: " and ")) session holds an image tagged “\(selectedTag)”.")
-                        }
-                    } else if pagesOnly {
-                        Text(pagesOnlyNoMatchText)
-                    } else if deletedOnly {
-                        Text(deletedOnlyNoMatchText)
-                    } else if crawlLength != .any {
-                        Text(crawlLengthNoMatchText)
-                    } else if imageCountFilter != .any {
-                        Text(imageCountNoMatchText)
-                    } else if dayFilter != nil {
-                        Text(dayNoMatchText)
-                    } else if monthFilter != nil {
-                        Text(monthNoMatchText)
-                    } else if yearFilter != nil {
-                        Text(yearNoMatchText)
-                    } else if notedOnly && starredOnly {
-                        Text("No session is both noted and starred.")
-                    } else if starredOnly {
-                        Text("No session has a starred image.")
-                    } else {
-                        Text("No session carries a note.")
-                    }
-                } actions: {
-                    if !query.isEmpty {
-                        Button("Clear search") {
-                            searchText = ""
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    if notedOnly || starredOnly || deletedOnly || pagesOnly || selectedStartHost != nil || selectedTag != nil || crawlLength != .any || imageCountFilter != .any || dayFilter != nil || monthFilter != nil || yearFilter != nil {
-                        if query.isEmpty {
-                            Button("Show all sessions") {
-                                notedOnly = false
-                                starredOnly = false
-                                deletedOnly = false
-                                pagesOnly = false
-                                selectedStartHost = nil
-                                selectedTag = nil
-                                crawlLength = .any
-                                imageCountFilter = .any
-                                dayFilter = nil
-                                monthFilter = nil
-                                yearFilter = nil
-                            }
-                            .buttonStyle(.borderedProminent)
-                        } else {
-                            Button("Show all sessions") {
-                                notedOnly = false
-                                starredOnly = false
-                                deletedOnly = false
-                                pagesOnly = false
-                                selectedStartHost = nil
-                                selectedTag = nil
-                                crawlLength = .any
-                                imageCountFilter = .any
-                                dayFilter = nil
-                                monthFilter = nil
-                                yearFilter = nil
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                noMatchesView
             } else {
                 ForEach(filteredSessions) { session in
                     if isEditingList {
@@ -672,210 +896,8 @@ struct SessionsView: View {
         .navigationTitle("Crawls")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search crawls")
         .toolbar {
-            if initialDay == nil && initialMonth == nil && initialYear == nil {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        GlobalSearchView()
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel("Search")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        FavouritesView()
-                    } label: {
-                        Image(systemName: "star")
-                    }
-                    .accessibilityLabel("Favourites")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        AllSessionsOverviewView()
-                    } label: {
-                        Image(systemName: "chart.bar.xaxis")
-                    }
-                    .accessibilityLabel("All sessions overview")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        GlobalRecentlyDeletedView()
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    .accessibilityLabel("Recently deleted")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        DuplicateImagesView()
-                    } label: {
-                        Image(systemName: "square.on.square")
-                    }
-                    .accessibilityLabel("Duplicate images")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        AllTagsView()
-                    } label: {
-                        Image(systemName: "tag")
-                    }
-                    .accessibilityLabel("All tags")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        SessionNotesView()
-                    } label: {
-                        Image(systemName: "note.text")
-                    }
-                    .accessibilityLabel("Session notes")
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        CrawlLaterView()
-                    } label: {
-                        Image(systemName: "bookmark")
-                    }
-                    .accessibilityLabel("Crawl later")
-                }
-            }
-            if !sessions.isEmpty {
-                if isEditingList {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") {
-                            exitEditing()
-                        }
-                    }
-                } else {
-                    if hasActiveFilters {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                clearFilters()
-                            } label: {
-                                Image(systemName: "xmark.circle")
-                            }
-                            .accessibilityLabel("Clear filters")
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Edit") {
-                            isEditingList = true
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            notedOnly.toggle()
-                        } label: {
-                            Image(systemName: notedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        }
-                        .accessibilityLabel(notedOnly ? "Show all sessions" : "Show only noted sessions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            starredOnly.toggle()
-                        } label: {
-                            Image(systemName: starredOnly ? "star.circle.fill" : "star.circle")
-                        }
-                        .accessibilityLabel(starredOnly ? "Show all sessions" : "Show only starred sessions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            deletedOnly.toggle()
-                        } label: {
-                            Image(systemName: deletedOnly ? "trash.circle.fill" : "trash.circle")
-                        }
-                        .accessibilityLabel(deletedOnly ? "Show all sessions" : "Show only sessions with deleted images")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            pagesOnly.toggle()
-                        } label: {
-                            Image(systemName: pagesOnly ? "doc.circle.fill" : "doc.circle")
-                        }
-                        .accessibilityLabel(pagesOnly ? "Show all sessions" : "Show only sessions with pages")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Crawl length", selection: $crawlLength) {
-                                ForEach(CrawlLength.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: crawlLength == .any ? "stopwatch" : "stopwatch.fill")
-                        }
-                        .accessibilityLabel("Filter by crawl length")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Image count", selection: $imageCountFilter) {
-                                ForEach(ImageCountFilter.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: imageCountFilter == .any ? "photo.stack" : "photo.stack.fill")
-                        }
-                        .accessibilityLabel("Filter by image count")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Picker("Sort", selection: $sort) {
-                                ForEach(SessionSort.allCases) { option in
-                                    Text(option.rawValue).tag(option)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "arrow.up.arrow.down")
-                        }
-                        .accessibilityLabel("Sort crawls")
-                    }
-                    if !filteredSessions.isEmpty {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                shareCrawlList()
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                            .accessibilityLabel("Share crawls list")
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button {
-                                showingRecentlyViewed = true
-                            } label: {
-                                Label("Recently viewed", systemImage: "clock.arrow.circlepath")
-                            }
-                            Button {
-                                showingHistory = true
-                            } label: {
-                                Label("History", systemImage: "clock")
-                            }
-                            Button {
-                                showingArchiveImporter = true
-                            } label: {
-                                Label("Import archive", systemImage: "square.and.arrow.down")
-                            }
-                            Button {
-                                copyCrawlList()
-                            } label: {
-                                Label("Copy list", systemImage: "doc.on.doc")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel("More actions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            showingNewCrawl = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("New crawl")
-                    }
-                }
-            }
+            leadingToolbar
+            trailingToolbar
         }
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)

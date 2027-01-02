@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.organizationName.Image-Crawler.shared</string>
+		<string>group.com.batmanut801.ImageCrawler.shared</string>
 	</array>
 </dict>
 </plist>

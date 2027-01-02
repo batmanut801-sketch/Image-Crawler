@@ -21,7 +21,7 @@ struct StarredWidgetData: Codable {
 }
 
 enum StarredWidgetSnapshot {
-    static let groupIdentifier = "group.com.organizationName.Image-Crawler.shared"
+    static let groupIdentifier = "group.com.batmanut801.ImageCrawler.shared"
     static let snapshotFileName = "starred-widget.json"
     static let thumbnailPrefix = "starred-widget-thumb-"
     static let maxThumbnails = 40

@@ -48,7 +48,7 @@ struct WidgetSnapshotData: Codable {
 }
 
 enum WidgetSnapshot {
-    static let groupIdentifier = "group.com.organizationName.Image-Crawler.shared"
+    static let groupIdentifier = "group.com.batmanut801.ImageCrawler.shared"
     static let snapshotFileName = "widget-snapshot.json"
     static let thumbnailCount = 4
 
