@@ -875,7 +875,7 @@ struct SessionsView: View {
         }
     }
 
-    var body: some View {
+    private var crawlsListView: some View {
         List {
             if !sessions.isEmpty && !startHostCounts.isEmpty {
                 startHostFilterBar
@@ -942,6 +942,10 @@ struct SessionsView: View {
             leadingToolbar
             trailingToolbar
         }
+    }
+
+    private var crawlsListViewWithDestinations: some View {
+        crawlsListView
         .navigationDestination(for: SessionSummary.self) { summary in
             SessionDetailView(summary: summary)
         }
@@ -966,6 +970,10 @@ struct SessionsView: View {
         .navigationDestination(item: $imageComparison) { pair in
             ImageSetCompareView(first: pair.first, second: pair.second)
         }
+    }
+
+    private var crawlsViewWithPickerSheets: some View {
+        crawlsListViewWithDestinations
         .sheet(item: $imageCompareBase, onDismiss: {
             if let pending = pendingImageComparison {
                 pendingImageComparison = nil
@@ -1030,6 +1038,10 @@ struct SessionsView: View {
         } message: {
             Text(importPickError ?? "")
         }
+    }
+
+    private var crawlsViewWithRunSheet: some View {
+        crawlsViewWithPickerSheets
         .sheet(isPresented: $isPresentingRun, onDismiss: {
             activeRun = nil
             Task { await reload() }
@@ -1194,6 +1206,10 @@ struct SessionsView: View {
                  ? "Strips the suffix from the end of the selected session's name when it ends with it."
                  : "Strips the suffix from the end of the names of the \(count) selected sessions that end with it.")
         }
+    }
+
+    var body: some View {
+        crawlsViewWithRunSheet
         .onAppear {
             if !didApplyInitialDay, let initialDay {
                 didApplyInitialDay = true

@@ -68,8 +68,8 @@ struct PresetCompareView: View {
                         if onlyFirst.isEmpty && onlySecond.isEmpty {
                             sameAddressesCard
                         } else {
-                            sectionCard(title: "Only in A", addresses: onlyFirst, emptyText: "Nothing only in A")
-                            sectionCard(title: "Only in B", addresses: onlySecond, emptyText: "Nothing only in B")
+                            sectionCard(title: "Only in A", addresses: onlyFirst, emptyText: "Nothing only in A", showsSaveForLater: true)
+                            sectionCard(title: "Only in B", addresses: onlySecond, emptyText: "Nothing only in B", showsSaveForLater: true)
                             sectionCard(title: "In both", addresses: both, emptyText: "Nothing in both")
                         }
                     }
@@ -302,7 +302,29 @@ struct PresetCompareView: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
-    private func sectionCard(title: String, addresses: [String], emptyText: String) -> some View {
+    private func saveForLater(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        var added = 0
+        for address in addresses where CrawlLaterStore.shared.add(address) {
+            added += 1
+        }
+        showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func sectionCard(title: String, addresses: [String], emptyText: String, showsSaveForLater: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title)
@@ -333,6 +355,16 @@ struct PresetCompareView: View {
                         .padding(.vertical, 4)
                         .textSelection(.enabled)
                 }
+            }
+            if showsSaveForLater {
+                Button {
+                    saveForLater(addresses, sectionTitle: title)
+                } label: {
+                    Label("Save for later", systemImage: "clock")
+                        .font(.footnote.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .padding(14)
