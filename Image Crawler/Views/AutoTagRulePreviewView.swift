@@ -9,6 +9,14 @@
 import SwiftUI
 import UIKit
 
+enum AutoTagRulePreviewSort: String, CaseIterable, Identifiable {
+    case newest = "Newest"
+    case largestFile = "Largest file"
+    case largestDimensions = "Largest dimensions"
+
+    var id: String { rawValue }
+}
+
 struct AutoTagRulePreviewView: View {
     let rule: AutoTagRule
 
@@ -30,6 +38,7 @@ struct AutoTagRulePreviewView: View {
     @State private var sharePayload: SharePayload?
     @State private var slideshowRequest: SlideshowRequest?
     @State private var selectedSessionID: String?
+    @State private var sort: AutoTagRulePreviewSort = .newest
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -61,14 +70,34 @@ struct AutoTagRulePreviewView: View {
 
     private var filteredGroups: [SessionMatch] {
         let base = sessionScopedGroups
-        guard !query.isEmpty else { return base }
-        return base.compactMap { group -> SessionMatch? in
-            if group.summary.name.lowercased().contains(query) {
-                return group
+        let matched: [SessionMatch]
+        if query.isEmpty {
+            matched = base
+        } else {
+            matched = base.compactMap { group -> SessionMatch? in
+                if group.summary.name.lowercased().contains(query) {
+                    return group
+                }
+                let hits = group.images.filter { $0.url.lowercased().contains(query) }
+                guard !hits.isEmpty else { return nil }
+                return SessionMatch(summary: group.summary, images: hits)
             }
-            let hits = group.images.filter { $0.url.lowercased().contains(query) }
-            guard !hits.isEmpty else { return nil }
-            return SessionMatch(summary: group.summary, images: hits)
+        }
+        return matched.map { SessionMatch(summary: $0.summary, images: sortedImages($0.images)) }
+    }
+
+    private func sortedImages(_ images: [ImageRecord]) -> [ImageRecord] {
+        switch sort {
+        case .newest:
+            return images
+        case .largestFile:
+            return images.sorted { $0.byteSize != $1.byteSize ? $0.byteSize > $1.byteSize : $0.id > $1.id }
+        case .largestDimensions:
+            return images.sorted { lhs, rhs in
+                let leftArea = lhs.width * lhs.height
+                let rightArea = rhs.width * rhs.height
+                return leftArea != rightArea ? leftArea > rightArea : lhs.id > rhs.id
+            }
         }
     }
 
@@ -139,6 +168,19 @@ struct AutoTagRulePreviewView: View {
                 }
                 .disabled(groups.isEmpty)
                 .accessibilityLabel("Filter by session")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(AutoTagRulePreviewSort.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .disabled(groups.isEmpty)
+                .accessibilityLabel("Sort images")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
