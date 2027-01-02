@@ -430,6 +430,18 @@ struct SiteGroupCompareView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open \(address) in browser")
+        .contextMenu {
+            Button {
+                copyAddress(address)
+            } label: {
+                Label("Copy address", systemImage: "doc.on.doc")
+            }
+        }
+    }
+
+    private func copyAddress(_ address: String) {
+        UIPasteboard.general.string = address
+        showNotice("Copied 1 address")
     }
 
     private func openInBrowser(_ address: String) {
