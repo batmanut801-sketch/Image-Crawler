@@ -698,6 +698,46 @@ struct SessionsView: View {
         return ordered.filter { $0.pinned } + ordered.filter { !$0.pinned }
     }
 
+    private var emptyCrawlsView: some View {
+        ContentUnavailableView {
+            Label("No crawls yet", systemImage: "photo.on.rectangle.angled")
+        } description: {
+            Text("Start a crawl with the plus button. Every session is stored in its own database, so you can come back to its images anytime.")
+        } actions: {
+            newCrawlEmptyStateButtons
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    @ViewBuilder
+    private var newCrawlEmptyStateButtons: some View {
+        Button("New Crawl") {
+            showingNewCrawl = true
+        }
+        .buttonStyle(.borderedProminent)
+        Button("Import archive") {
+            showingArchiveImporter = true
+        }
+        .buttonStyle(.bordered)
+    }
+
+    private func selectionRow(_ session: SessionSummary) -> some View {
+        Button {
+            toggleSelection(session.id)
+        } label: {
+            HStack(spacing: 12) {
+                SessionRow(summary: session)
+                Spacer(minLength: 0)
+                Image(systemName: selection.contains(session.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selection.contains(session.id) ? accent : Color.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private func sessionLinkRow(_ session: SessionSummary) -> some View {
         NavigationLink(value: session) {
@@ -863,40 +903,13 @@ struct SessionsView: View {
                 }
                 .listRowBackground(Color.clear)
             } else if sessions.isEmpty {
-                ContentUnavailableView {
-                    Label("No crawls yet", systemImage: "photo.on.rectangle.angled")
-                } description: {
-                    Text("Start a crawl with the plus button. Every session is stored in its own database, so you can come back to its images anytime.")
-                } actions: {
-                    Button("New Crawl") {
-                        showingNewCrawl = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("Import archive") {
-                        showingArchiveImporter = true
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                emptyCrawlsView
             } else if filteredSessions.isEmpty {
                 noMatchesView
             } else {
                 ForEach(filteredSessions) { session in
                     if isEditingList {
-                        Button {
-                            toggleSelection(session.id)
-                        } label: {
-                            HStack(spacing: 12) {
-                                SessionRow(summary: session)
-                                Spacer(minLength: 0)
-                                Image(systemName: selection.contains(session.id) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3)
-                                    .foregroundStyle(selection.contains(session.id) ? accent : Color.secondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        selectionRow(session)
                     } else {
                         sessionLinkRow(session)
                     }

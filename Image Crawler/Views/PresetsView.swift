@@ -30,6 +30,7 @@ struct PresetsView: View {
     @State private var notice: String?
     @State private var searchText = ""
     @State private var sort: PresetSort = .customOrder
+    @State private var showingCompare = false
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -172,12 +173,24 @@ struct PresetsView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    showingCompare = true
+                } label: {
+                    Image(systemName: "square.split.2x1")
+                }
+                .disabled(presetStore.presets.count < 2)
+                .accessibilityLabel("Compare presets")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     showingImporter = true
                 } label: {
                     Image(systemName: "square.and.arrow.down")
                 }
                 .accessibilityLabel("Import preset")
             }
+        }
+        .navigationDestination(isPresented: $showingCompare) {
+            PresetCompareView()
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
