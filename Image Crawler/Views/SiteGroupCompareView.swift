@@ -508,6 +508,26 @@ struct SiteGroupCompareView: View {
         }
     }
 
+    private func exportSectionCSV(_ addresses: [String], sectionTitle: String, group: SiteGroup) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        var lines: [[String]] = [["Section", "Group", "Address"]]
+        for address in addresses {
+            lines.append([sectionTitle, group.name, address])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileName = "site-group-comparison-" + sectionTitle.lowercased().replacingOccurrences(of: " ", with: "-") + ".csv"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
     private func showNotice(_ message: String) {
         copiedNotice = message
         Task { @MainActor in
@@ -570,6 +590,14 @@ struct SiteGroupCompareView: View {
                 saveSectionAsGroup(addresses, sectionTitle: title, group: sourceGroup)
             } label: {
                 Label("Save as group", systemImage: "folder.badge.plus")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Button {
+                exportSectionCSV(addresses, sectionTitle: title, group: sourceGroup)
+            } label: {
+                Label("Export CSV", systemImage: "tablecells")
                     .font(.footnote.weight(.medium))
             }
             .buttonStyle(.bordered)
