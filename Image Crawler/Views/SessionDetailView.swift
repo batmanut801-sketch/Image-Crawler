@@ -259,7 +259,7 @@ struct SessionDetailView: View {
     }
 
     private var searchLayer: some View {
-        baseLayer
+        AnyView(baseLayer)
         .navigationTitle(currentName.isEmpty ? summary.name : currentName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search image and page URLs")
@@ -511,7 +511,7 @@ struct SessionDetailView: View {
     }
 
     private var lifecycleLayer: some View {
-        searchLayer
+        AnyView(searchLayer)
         .safeAreaInset(edge: .bottom) {
             if isSelecting && mode == .images {
                 selectionBar
@@ -550,7 +550,7 @@ struct SessionDetailView: View {
     }
 
     private var destinationsLayerA: some View {
-        lifecycleLayer
+        AnyView(lifecycleLayer)
         .navigationDestination(item: $selectedPage) { page in
             if let database {
                 PageDetailView(page: page, database: database)
@@ -571,7 +571,7 @@ struct SessionDetailView: View {
     }
 
     private var destinationsLayerB: some View {
-        destinationsLayerA
+        AnyView(destinationsLayerA)
         .navigationDestination(isPresented: $showingOverview) {
             if let database {
                 SessionOverviewView(summary: summary, database: database, onOpenTag: { tag in
@@ -606,7 +606,7 @@ struct SessionDetailView: View {
     }
 
     private var sheetsLayer: some View {
-        destinationsLayerB
+        AnyView(destinationsLayerB)
         .sheet(item: $selected, onDismiss: {
             Task { await reloadRecords() }
         }) { record in
@@ -682,7 +682,7 @@ struct SessionDetailView: View {
     }
 
     private var dialogsLayerA: some View {
-        sheetsLayer
+        AnyView(sheetsLayer)
         .confirmationDialog(
             "Clear tags?",
             isPresented: $confirmingClearTags,
@@ -723,7 +723,7 @@ struct SessionDetailView: View {
     }
 
     private var dialogsLayerB: some View {
-        dialogsLayerA
+        AnyView(dialogsLayerA)
         .confirmationDialog(
             "Remove this page?",
             isPresented: $confirmingPageDelete,
@@ -756,7 +756,7 @@ struct SessionDetailView: View {
     }
 
     private var alertsLayerA: some View {
-        dialogsLayerB
+        AnyView(dialogsLayerB)
         .alert("Rename session", isPresented: $showingRename) {
             TextField("Session name", text: $renameText)
             Button("Save") {
@@ -778,7 +778,7 @@ struct SessionDetailView: View {
     }
 
     private var alertsLayerB: some View {
-        alertsLayerA
+        AnyView(alertsLayerA)
         .alert(
             removeTagAlertTitle,
             isPresented: pendingTagRemovalBinding,
@@ -806,7 +806,7 @@ struct SessionDetailView: View {
     }
 
     private var alertsLayerC: some View {
-        alertsLayerB
+        AnyView(alertsLayerB)
         .alert("Export failed", isPresented: archiveErrorBinding) {
             Button("OK", role: .cancel) {
                 archiveError = nil
@@ -842,7 +842,7 @@ struct SessionDetailView: View {
     }
 
     private var runSheetLayer: some View {
-        alertsLayerC
+        AnyView(alertsLayerC)
         .sheet(item: $firstPageRequest, onDismiss: {
             startPendingRun()
         }) { request in
