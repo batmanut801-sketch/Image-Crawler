@@ -142,6 +142,15 @@ struct AutoTagRulePreviewView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    tagShownImages()
+                } label: {
+                    Image(systemName: "wand.and.stars")
+                }
+                .disabled(filteredGroups.isEmpty || rule.tags.isEmpty)
+                .accessibilityLabel("Tag shown images")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     startSlideshow()
                 } label: {
                     Image(systemName: "play.rectangle")
@@ -419,6 +428,40 @@ struct AutoTagRulePreviewView: View {
             sharePayload = SharePayload(urls: [fileURL])
         } catch {
             sharePayload = nil
+        }
+    }
+
+    private func tagShownImages() {
+        let targets = filteredGroups
+        let labels = rule.tags
+        guard !targets.isEmpty, !labels.isEmpty else { return }
+        Task {
+            var tagged = 0
+            for group in targets {
+                let url = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: url) else { continue }
+                let existing = await database.allImageTags()
+                for record in group.images {
+                    let current = existing[record.id] ?? []
+                    let missing = labels.filter { !current.contains($0) }
+                    guard !missing.isEmpty else { continue }
+                    await database.setTags(ids: [record.id], tags: current + missing)
+                    tagged += 1
+                }
+                await database.close()
+            }
+            showNotice(tagged == 1 ? "Tagged 1 image" : "Tagged \(tagged) images")
+            await load()
+        }
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
         }
     }
 
