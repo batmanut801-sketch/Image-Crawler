@@ -31,6 +31,7 @@ struct CrawlLaterView: View {
     @State private var target: CrawlTarget?
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
+    @State private var browserTarget: BrowserTarget?
     @State private var showClearConfirmation = false
     @State private var searchText = ""
 
@@ -155,6 +156,11 @@ struct CrawlLaterView: View {
                                             copyAddress(address)
                                         } label: {
                                             Label("Copy address", systemImage: "doc.on.doc")
+                                        }
+                                        Button {
+                                            openInBrowser(address)
+                                        } label: {
+                                            Label("Open address", systemImage: "globe")
                                         }
                                         Button {
                                             store.setPinned(address, pinned: !store.isPinned(address))
@@ -285,6 +291,9 @@ struct CrawlLaterView: View {
         }
         .sheet(item: $target) { item in
             NewCrawlView(initialAddress: item.address)
+        }
+        .sheet(item: $browserTarget) { browser in
+            InAppBrowserView(url: browser.url)
         }
         .confirmationDialog(
             clearConfirmationTitle,
@@ -606,6 +615,12 @@ struct CrawlLaterView: View {
         guard !address.isEmpty else { return }
         UIPasteboard.general.string = address
         showNotice("Address copied")
+    }
+
+    private func openInBrowser(_ address: String) {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme != nil else { return }
+        browserTarget = BrowserTarget(url: url)
     }
 
     private func blockHost(_ host: String) {
