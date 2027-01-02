@@ -318,6 +318,15 @@ struct PresetCompareView: View {
         showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
     }
 
+    private func copyAddresses(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        UIPasteboard.general.string = addresses.joined(separator: "\n")
+        showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
+    }
+
     private func showNotice(_ message: String) {
         copiedNotice = message
         Task { @MainActor in
@@ -383,14 +392,24 @@ struct PresetCompareView: View {
                 }
             }
             if showsSaveForLater {
-                Button {
-                    saveForLater(addresses, sectionTitle: title)
-                } label: {
-                    Label("Save for later", systemImage: "clock")
-                        .font(.footnote.weight(.medium))
+                HStack(spacing: 8) {
+                    Button {
+                        saveForLater(addresses, sectionTitle: title)
+                    } label: {
+                        Label("Save for later", systemImage: "clock")
+                            .font(.footnote.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button {
+                        copyAddresses(addresses, sectionTitle: title)
+                    } label: {
+                        Label("Copy addresses", systemImage: "doc.on.doc")
+                            .font(.footnote.weight(.medium))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
         .padding(14)
