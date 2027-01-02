@@ -9,6 +9,13 @@
 
 import SwiftUI
 
+enum PresetCompareSort: String, CaseIterable, Identifiable {
+    case comparisonOrder = "Comparison order"
+    case addressAZ = "Address A to Z"
+
+    var id: String { rawValue }
+}
+
 struct PresetCompareView: View {
     private enum PickerSlot: String, Identifiable {
         case first
@@ -33,6 +40,7 @@ struct PresetCompareView: View {
     @State private var sharePayload: SharePayload?
     @State private var browserTarget: BrowserTarget?
     @State private var searchText = ""
+    @State private var sort: PresetCompareSort = .comparisonOrder
     @State private var crawlLaunch: CrawlLaunch?
 
     private var query: String {
@@ -89,8 +97,18 @@ struct PresetCompareView: View {
     }
 
     private func filtered(_ addresses: [String]) -> [String] {
-        guard !query.isEmpty else { return addresses }
-        return addresses.filter { $0.lowercased().contains(query) }
+        let matched: [String]
+        if query.isEmpty {
+            matched = addresses
+        } else {
+            matched = addresses.filter { $0.lowercased().contains(query) }
+        }
+        switch sort {
+        case .comparisonOrder:
+            return matched
+        case .addressAZ:
+            return matched.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        }
     }
 
     private func sectionEmptyText(_ plain: String) -> String {
@@ -140,6 +158,19 @@ struct PresetCompareView: View {
         .navigationTitle("Compare presets")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(PresetCompareSort.allCases) { option in
+                            Text(option.rawValue).tag(option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .disabled(firstPreset == nil || secondPreset == nil)
+                .accessibilityLabel("Sort addresses")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     shareComparison()
