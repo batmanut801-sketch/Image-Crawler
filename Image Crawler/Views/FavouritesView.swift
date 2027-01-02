@@ -121,6 +121,8 @@ struct FavouritesView: View {
     @State private var tagText = ""
     @State private var showingSelectionTagPrompt = false
     @State private var selectionTagText = ""
+    @State private var showingShownTagPrompt = false
+    @State private var shownTagText = ""
     @State private var galleryFilter = GalleryFilter()
     @State private var showingFilterSheet = false
     @State private var slideshowRequest: SlideshowRequest?
@@ -250,6 +252,16 @@ struct FavouritesView: View {
                         .accessibilityLabel("Play slideshow")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            shownTagText = ""
+                            showingShownTagPrompt = true
+                        } label: {
+                            Image(systemName: "tag")
+                        }
+                        .disabled(displayedGroups.isEmpty)
+                        .accessibilityLabel("Tag shown images")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
                                 showingTrimSheet = true
@@ -347,6 +359,15 @@ struct FavouritesView: View {
                     text: $selectionTagText
                 ) {
                     applyTagsToSelection()
+                }
+            }
+            .sheet(isPresented: $showingShownTagPrompt) {
+                TagEntrySheet(
+                    title: "Tag shown images",
+                    message: "Labels are added to each shown starred image in its own session, keeping the tags it already has.",
+                    text: $shownTagText
+                ) {
+                    applyTagsToShown()
                 }
             }
             .confirmationDialog(
@@ -1287,6 +1308,30 @@ struct FavouritesView: View {
                 await database.close()
             }
             showNotice(chosen.count == 1 ? "Tagged 1 image" : "Tagged \(chosen.count) images")
+            await load()
+        }
+    }
+
+    private func applyTagsToShown() {
+        let targets = displayedGroups
+        let tags = CrawlSettings.terms(from: shownTagText)
+        guard !targets.isEmpty, !tags.isEmpty else { return }
+        Task { @MainActor in
+            var tagged = 0
+            for group in targets {
+                let databaseURL = SessionStore.directory(for: group.summary.id).appendingPathComponent(SessionStore.databaseFileName)
+                guard let database = try? SessionDatabase(fileURL: databaseURL) else { continue }
+                let existing = await database.allImageTags()
+                for record in group.images {
+                    let current = existing[record.id] ?? []
+                    let missing = tags.filter { !current.contains($0) }
+                    guard !missing.isEmpty else { continue }
+                    await database.setTags(ids: [record.id], tags: current + missing)
+                    tagged += 1
+                }
+                await database.close()
+            }
+            showNotice(tagged == 0 ? "The shown images already carry those tags" : (tagged == 1 ? "Tagged 1 image" : "Tagged \(tagged) images"))
             await load()
         }
     }
