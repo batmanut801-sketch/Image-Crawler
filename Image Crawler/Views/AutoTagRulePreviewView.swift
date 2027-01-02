@@ -37,6 +37,7 @@ struct AutoTagRulePreviewView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var slideshowRequest: SlideshowRequest?
+    @State private var browserTarget: BrowserTarget?
     @State private var selectedSessionID: String?
     @State private var sort: AutoTagRulePreviewSort = .newest
 
@@ -246,6 +247,9 @@ struct AutoTagRulePreviewView: View {
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
         }
+        .sheet(item: $browserTarget) { target in
+            InAppBrowserView(url: target.url)
+        }
         .fullScreenCover(item: $slideshowRequest) { request in
             SlideshowView(title: request.title, items: request.items)
         }
@@ -388,12 +392,25 @@ struct AutoTagRulePreviewView: View {
                 if index > 0 {
                     Divider()
                 }
-                Button {
-                    open(record, in: group)
-                } label: {
-                    row(record)
+                HStack(spacing: 8) {
+                    Button {
+                        open(record, in: group)
+                    } label: {
+                        row(record)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        openInBrowser(record)
+                    } label: {
+                        Image(systemName: "globe")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .frame(width: 34, height: 34)
+                            .background(accent.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open image in browser")
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(14)
@@ -574,6 +591,12 @@ struct AutoTagRulePreviewView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    private func openInBrowser(_ record: ImageRecord) {
+        let trimmed = record.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme != nil else { return }
+        browserTarget = BrowserTarget(url: url)
     }
 
     private func open(_ record: ImageRecord, in group: SessionMatch) {
