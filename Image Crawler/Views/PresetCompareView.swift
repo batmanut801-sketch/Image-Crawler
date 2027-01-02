@@ -17,6 +17,12 @@ struct PresetCompareView: View {
         var id: String { rawValue }
     }
 
+    private struct CrawlLaunch: Identifiable {
+        let id = UUID()
+        let addresses: String
+        let settings: CrawlSettings
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var presetStore = PresetStore.shared
 
@@ -27,6 +33,7 @@ struct PresetCompareView: View {
     @State private var sharePayload: SharePayload?
     @State private var browserTarget: BrowserTarget?
     @State private var searchText = ""
+    @State private var crawlLaunch: CrawlLaunch?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -169,6 +176,9 @@ struct PresetCompareView: View {
         }
         .sheet(item: $browserTarget) { target in
             InAppBrowserView(url: target.url)
+        }
+        .sheet(item: $crawlLaunch) { launch in
+            NewCrawlView(initialSettings: launch.settings, initialAddress: launch.addresses)
         }
         .sheet(item: $pickerSlot) { slot in
             PresetComparePicker(
@@ -411,6 +421,14 @@ struct PresetCompareView: View {
         showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
     }
 
+    private func crawlSection(_ addresses: [String], sectionTitle: String, preset: CrawlPreset) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        crawlLaunch = CrawlLaunch(addresses: addresses.joined(separator: "\n"), settings: preset.settings)
+    }
+
     private func saveSectionAsPreset(_ addresses: [String], sectionTitle: String, preset: CrawlPreset) {
         guard !addresses.isEmpty else {
             showNotice("\(sectionTitle) holds no addresses")
@@ -502,6 +520,14 @@ struct PresetCompareView: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         if let preset {
+            Button {
+                crawlSection(addresses, sectionTitle: title, preset: preset)
+            } label: {
+                Label("Crawl these addresses", systemImage: "play.fill")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             Button {
                 saveSectionAsPreset(addresses, sectionTitle: title, preset: preset)
             } label: {
