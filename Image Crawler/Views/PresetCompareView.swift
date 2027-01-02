@@ -25,6 +25,7 @@ struct PresetCompareView: View {
     @State private var pickerSlot: PickerSlot?
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
+    @State private var browserTarget: BrowserTarget?
 
     private var presets: [CrawlPreset] {
         presetStore.presets
@@ -131,6 +132,9 @@ struct PresetCompareView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .sheet(item: $browserTarget) { target in
+            InAppBrowserView(url: target.url)
         }
         .sheet(item: $pickerSlot) { slot in
             PresetComparePicker(
@@ -324,6 +328,34 @@ struct PresetCompareView: View {
         }
     }
 
+    private func addressRow(_ address: String) -> some View {
+        Button {
+            openInBrowser(address)
+        } label: {
+            HStack(spacing: 8) {
+                Text(address)
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                Image(systemName: "globe")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(address) in browser")
+    }
+
+    private func openInBrowser(_ address: String) {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), url.scheme != nil else { return }
+        browserTarget = BrowserTarget(url: url)
+    }
+
     private func sectionCard(title: String, addresses: [String], emptyText: String, showsSaveForLater: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -347,13 +379,7 @@ struct PresetCompareView: View {
                     if index > 0 {
                         Divider()
                     }
-                    Text(address)
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.vertical, 4)
-                        .textSelection(.enabled)
+                    addressRow(address)
                 }
             }
             if showsSaveForLater {
