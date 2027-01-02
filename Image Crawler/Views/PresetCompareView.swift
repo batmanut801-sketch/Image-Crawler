@@ -26,6 +26,11 @@ struct PresetCompareView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var browserTarget: BrowserTarget?
+    @State private var searchText = ""
+
+    private var query: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
 
     private var presets: [CrawlPreset] {
         presetStore.presets
@@ -59,6 +64,32 @@ struct PresetCompareView: View {
         return addresses(of: second).filter { shared.contains($0) }
     }
 
+    private var shownOnlyFirst: [String] {
+        filtered(onlyFirst)
+    }
+
+    private var shownOnlySecond: [String] {
+        filtered(onlySecond)
+    }
+
+    private var shownBoth: [String] {
+        filtered(both)
+    }
+
+    private var hasNoShownMatches: Bool {
+        guard !query.isEmpty else { return false }
+        return shownOnlyFirst.isEmpty && shownOnlySecond.isEmpty && shownBoth.isEmpty
+    }
+
+    private func filtered(_ addresses: [String]) -> [String] {
+        guard !query.isEmpty else { return addresses }
+        return addresses.filter { $0.lowercased().contains(query) }
+    }
+
+    private func sectionEmptyText(_ plain: String) -> String {
+        query.isEmpty ? plain : "No matching addresses"
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -66,12 +97,15 @@ struct PresetCompareView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         pickerRow(first: first, second: second)
-                        if onlyFirst.isEmpty && onlySecond.isEmpty {
+                        searchField
+                        if hasNoShownMatches {
+                            noMatchCard
+                        } else if onlyFirst.isEmpty && onlySecond.isEmpty {
                             sameAddressesCard
                         } else {
-                            sectionCard(title: "Only in A", addresses: onlyFirst, emptyText: "Nothing only in A", showsSaveForLater: true)
-                            sectionCard(title: "Only in B", addresses: onlySecond, emptyText: "Nothing only in B", showsSaveForLater: true)
-                            sectionCard(title: "In both", addresses: both, emptyText: "Nothing in both")
+                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsSaveForLater: true)
+                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsSaveForLater: true)
+                            sectionCard(title: "In both", addresses: shownBoth, emptyText: sectionEmptyText("Nothing in both"))
                         }
                     }
                     .padding(16)
@@ -239,6 +273,56 @@ struct PresetCompareView: View {
         return value
     }
 
+    // MARK: - Search
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            TextField("Search addresses", text: $searchText)
+                .font(.subheadline)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var noMatchCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text("No addresses match your search")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            Text("None of the addresses in this comparison contain the text typed.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Clear search") {
+                searchText = ""
+            }
+            .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+    }
+
     // MARK: - Picker cards
 
     private func pickerRow(first: CrawlPreset, second: CrawlPreset) -> some View {
@@ -296,7 +380,7 @@ struct PresetCompareView: View {
             Text("Both presets hold the same addresses")
                 .font(.headline)
                 .multilineTextAlignment(.center)
-            Text("\(both.count) \(both.count == 1 ? "address is" : "addresses are") shared and neither preset has one the other does not.")
+            Text("\(shownBoth.count) \(shownBoth.count == 1 ? "address is" : "addresses are") shared and neither preset has one the other does not.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
