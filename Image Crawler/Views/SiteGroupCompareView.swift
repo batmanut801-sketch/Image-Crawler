@@ -125,8 +125,8 @@ struct SiteGroupCompareView: View {
                         } else if onlyFirst.isEmpty && onlySecond.isEmpty {
                             sameAddressesCard
                         } else {
-                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsCopy: true)
-                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsCopy: true)
+                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsCopy: true, sourceGroup: first)
+                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsCopy: true, sourceGroup: second)
                             sectionCard(title: "In both", addresses: shownBoth, emptyText: sectionEmptyText("Nothing in both"))
                         }
                     }
@@ -477,8 +477,21 @@ struct SiteGroupCompareView: View {
         }
     }
 
+    private func saveSectionAsGroup(_ addresses: [String], sectionTitle: String, group: SiteGroup) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        let name = "\(group.name) — \(sectionTitle)"
+        guard let created = store.addGroup(name: name, sites: addresses) else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        showNotice("Group “\(created.name)” saved")
+    }
+
     @ViewBuilder
-    private func sectionActionButtons(addresses: [String], title: String) -> some View {
+    private func sectionActionButtons(addresses: [String], title: String, sourceGroup: SiteGroup?) -> some View {
         Button {
             saveForLater(addresses, sectionTitle: title)
         } label: {
@@ -503,9 +516,19 @@ struct SiteGroupCompareView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
+        if let sourceGroup {
+            Button {
+                saveSectionAsGroup(addresses, sectionTitle: title, group: sourceGroup)
+            } label: {
+                Label("Save as group", systemImage: "folder.badge.plus")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
     }
 
-    private func sectionCard(title: String, addresses: [String], emptyText: String, showsCopy: Bool = false) -> some View {
+    private func sectionCard(title: String, addresses: [String], emptyText: String, showsCopy: Bool = false, sourceGroup: SiteGroup? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title)
@@ -534,10 +557,10 @@ struct SiteGroupCompareView: View {
             if showsCopy {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
-                        sectionActionButtons(addresses: addresses, title: title)
+                        sectionActionButtons(addresses: addresses, title: title, sourceGroup: sourceGroup)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        sectionActionButtons(addresses: addresses, title: title)
+                        sectionActionButtons(addresses: addresses, title: title, sourceGroup: sourceGroup)
                     }
                 }
             }
