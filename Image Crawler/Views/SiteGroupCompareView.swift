@@ -398,6 +398,18 @@ struct SiteGroupCompareView: View {
         browserTarget = BrowserTarget(url: url)
     }
 
+    private func saveForLater(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        var added = 0
+        for address in addresses where CrawlLaterStore.shared.add(address) {
+            added += 1
+        }
+        showNotice("Added \(added) \(added == 1 ? "address" : "addresses") to Crawl later")
+    }
+
     private func copyAddresses(_ addresses: [String], sectionTitle: String) {
         guard !addresses.isEmpty else {
             showNotice("\(sectionTitle) holds no addresses")
@@ -415,6 +427,26 @@ struct SiteGroupCompareView: View {
                 copiedNotice = nil
             }
         }
+    }
+
+    @ViewBuilder
+    private func sectionActionButtons(addresses: [String], title: String) -> some View {
+        Button {
+            saveForLater(addresses, sectionTitle: title)
+        } label: {
+            Label("Save for later", systemImage: "clock")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button {
+            copyAddresses(addresses, sectionTitle: title)
+        } label: {
+            Label("Copy addresses", systemImage: "doc.on.doc")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 
     private func sectionCard(title: String, addresses: [String], emptyText: String, showsCopy: Bool = false) -> some View {
@@ -444,14 +476,14 @@ struct SiteGroupCompareView: View {
                 }
             }
             if showsCopy {
-                Button {
-                    copyAddresses(addresses, sectionTitle: title)
-                } label: {
-                    Label("Copy addresses", systemImage: "doc.on.doc")
-                        .font(.footnote.weight(.medium))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        sectionActionButtons(addresses: addresses, title: title)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        sectionActionButtons(addresses: addresses, title: title)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
         .padding(14)
