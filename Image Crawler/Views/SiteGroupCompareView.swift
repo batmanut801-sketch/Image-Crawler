@@ -17,6 +17,11 @@ struct SiteGroupCompareView: View {
         var id: String { rawValue }
     }
 
+    private struct CrawlLaunch: Identifiable {
+        let id = UUID()
+        let addresses: String
+    }
+
     @Environment(\.appAccentColor) private var accent
     @ObservedObject private var store = SiteGroupStore.shared
 
@@ -26,6 +31,7 @@ struct SiteGroupCompareView: View {
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
     @State private var browserTarget: BrowserTarget?
+    @State private var crawlLaunch: CrawlLaunch?
     @State private var searchText = ""
 
     private var query: String {
@@ -167,6 +173,9 @@ struct SiteGroupCompareView: View {
         }
         .sheet(item: $browserTarget) { target in
             InAppBrowserView(url: target.url)
+        }
+        .sheet(item: $crawlLaunch) { launch in
+            NewCrawlView(initialAddress: launch.addresses)
         }
         .sheet(item: $pickerSlot) { slot in
             SiteGroupComparePicker(groups: groups, excludedID: slot == .first ? secondID : firstID) { picked in
@@ -398,6 +407,14 @@ struct SiteGroupCompareView: View {
         browserTarget = BrowserTarget(url: url)
     }
 
+    private func crawlSection(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        crawlLaunch = CrawlLaunch(addresses: addresses.joined(separator: "\n"))
+    }
+
     private func saveForLater(_ addresses: [String], sectionTitle: String) {
         guard !addresses.isEmpty else {
             showNotice("\(sectionTitle) holds no addresses")
@@ -443,6 +460,14 @@ struct SiteGroupCompareView: View {
             copyAddresses(addresses, sectionTitle: title)
         } label: {
             Label("Copy addresses", systemImage: "doc.on.doc")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button {
+            crawlSection(addresses, sectionTitle: title)
+        } label: {
+            Label("Crawl these addresses", systemImage: "play.fill")
                 .font(.footnote.weight(.medium))
         }
         .buttonStyle(.bordered)
