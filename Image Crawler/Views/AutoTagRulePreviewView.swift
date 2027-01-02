@@ -103,6 +103,15 @@ struct AutoTagRulePreviewView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    exportCSV()
+                } label: {
+                    Image(systemName: "tablecells")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Export CSV")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     shareSummary()
                 } label: {
                     Image(systemName: "square.and.arrow.up")
@@ -326,6 +335,41 @@ struct AutoTagRulePreviewView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func exportCSV() {
+        let listed = filteredGroups
+        guard !listed.isEmpty else { return }
+        var lines: [[String]] = [["Session", "Width", "Height", "File size bytes", "URL"]]
+        for group in listed {
+            let trimmedName = group.summary.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sessionName = trimmedName.isEmpty ? "Untitled crawl" : trimmedName
+            for record in group.images {
+                lines.append([
+                    sessionName,
+                    "\(record.width)",
+                    "\(record.height)",
+                    "\(record.byteSize)",
+                    record.url
+                ])
+            }
+        }
+        guard lines.count > 1 else { return }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("rule-preview.csv")
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
+    private func csvField(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
     }
 
     private func copySummary() {
