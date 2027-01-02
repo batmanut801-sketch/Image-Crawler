@@ -436,7 +436,20 @@ struct SiteGroupCompareView: View {
             } label: {
                 Label("Copy address", systemImage: "doc.on.doc")
             }
+            Button {
+                saveAddressForLater(address)
+            } label: {
+                Label("Save for later", systemImage: "clock")
+            }
         }
+    }
+
+    private func saveAddressForLater(_ address: String) {
+        guard CrawlLaterStore.shared.add(address) else {
+            showNotice("The address could not be saved")
+            return
+        }
+        showNotice("Added to Crawl later")
     }
 
     private func copyAddress(_ address: String) {
