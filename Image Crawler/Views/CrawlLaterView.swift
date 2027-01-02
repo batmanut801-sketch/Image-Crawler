@@ -27,6 +27,7 @@ struct CrawlLaterView: View {
     @State private var inputText = ""
     @State private var sort: CrawlLaterSort = .newest
     @State private var pinnedOnly = false
+    @State private var selectedHost: String?
     @State private var target: CrawlTarget?
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
@@ -54,8 +55,28 @@ struct CrawlLaterView: View {
         return ordered.filter { store.isPinned($0) } + ordered.filter { !store.isPinned($0) }
     }
 
+    private var availableHosts: [String] {
+        Array(Set(store.addresses.map { host(of: $0) }))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var activeHost: String? {
+        guard let selectedHost, availableHosts.contains(selectedHost) else { return nil }
+        return selectedHost
+    }
+
+    private var hostSelection: Binding<String?> {
+        Binding(
+            get: { activeHost },
+            set: { selectedHost = $0 }
+        )
+    }
+
     private var filteredAddresses: [String] {
-        let base = pinnedOnly ? displayedAddresses.filter { store.isPinned($0) } : displayedAddresses
+        var base = pinnedOnly ? displayedAddresses.filter { store.isPinned($0) } : displayedAddresses
+        if let hostFilter = activeHost {
+            base = base.filter { host(of: $0) == hostFilter }
+        }
         guard !query.isEmpty else { return base }
         return base.filter { address in
             address.lowercased().contains(query) || host(of: address).lowercased().contains(query)
@@ -87,8 +108,8 @@ struct CrawlLaterView: View {
                     searchField
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
-                    if pinnedOnly {
-                        pinnedFilterChip
+                    if pinnedOnly || activeHost != nil {
+                        filterChipRow
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
                     }
@@ -181,8 +202,14 @@ struct CrawlLaterView: View {
                             Text("All addresses").tag(false)
                             Text("Pinned only").tag(true)
                         }
+                        Picker("Host", selection: hostSelection) {
+                            Text("All hosts").tag(String?.none)
+                            ForEach(availableHosts, id: \.self) { name in
+                                Text(name).tag(String?.some(name))
+                            }
+                        }
                     } label: {
-                        Image(systemName: pinnedOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        Image(systemName: (pinnedOnly || activeHost != nil) ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
                     .accessibilityLabel("Filter addresses")
                 }
@@ -355,35 +382,56 @@ struct CrawlLaterView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private var pinnedFilterChip: some View {
-        HStack {
-            Button {
-                pinnedOnly = false
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                        .font(.caption2)
-                    Text("Pinned only")
-                        .font(.footnote.weight(.medium))
-                        .lineLimit(1)
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.bold))
+    private var filterChipRow: some View {
+        HStack(spacing: 8) {
+            if pinnedOnly {
+                Button {
+                    pinnedOnly = false
+                } label: {
+                    filterChipLabel(icon: "line.3.horizontal.decrease.circle.fill", title: "Pinned only")
                 }
-                .foregroundStyle(accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(accent.opacity(0.12), in: Capsule())
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove Pinned only filter")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove Pinned only filter")
+            if let hostFilter = activeHost {
+                Button {
+                    selectedHost = nil
+                } label: {
+                    filterChipLabel(icon: "globe", title: hostFilter)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove host filter")
+            }
             Spacer(minLength: 0)
         }
+    }
+
+    private func filterChipLabel(icon: String, title: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption2)
+            Text(title)
+                .font(.footnote.weight(.medium))
+                .lineLimit(1)
+            Image(systemName: "xmark")
+                .font(.caption2.weight(.bold))
+        }
+        .foregroundStyle(accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(accent.opacity(0.12), in: Capsule())
     }
 
     private var noMatchText: String {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             return "No address matches “\(trimmed)”."
+        }
+        if pinnedOnly, let hostFilter = activeHost {
+            return "No pinned addresses from \(hostFilter)."
+        }
+        if let hostFilter = activeHost {
+            return "No saved addresses from \(hostFilter)."
         }
         if pinnedOnly {
             return "No pinned addresses yet. Pin an address from its context menu to keep it at the top."
@@ -400,6 +448,13 @@ struct CrawlLaterView: View {
                 if !searchText.isEmpty {
                     Button("Clear search") {
                         searchText = ""
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                if activeHost != nil {
+                    Button("Show all hosts") {
+                        selectedHost = nil
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
