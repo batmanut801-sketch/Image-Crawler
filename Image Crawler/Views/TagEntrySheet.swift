@@ -27,6 +27,7 @@ final class KnownTagsStore: ObservableObject {
         tags = found
         loaded = true
         isLoading = false
+        AppLog.log("Loaded \(found.count) known tags for suggestions")
     }
 
     /// Adds labels that were just saved so they are suggested straight away.
@@ -125,6 +126,7 @@ struct TagSuggestionChips: View {
                     HStack(spacing: 8) {
                         ForEach(suggestions, id: \.self) { tag in
                             Button {
+                                AppLog.log("Selected tag suggestion “\(tag)”")
                                 text = TagSuggestion.adding(tag, to: text)
                             } label: {
                                 suggestionLabel(tag)
@@ -210,6 +212,7 @@ struct TagEntrySheet: View {
             }
         }
         .task {
+            AppLog.log("Opened tag prompt: \(title)")
             await knownTags.loadIfNeeded()
             await tagColors.loadIfNeeded()
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -219,6 +222,7 @@ struct TagEntrySheet: View {
 
     private func save() {
         let labels = CrawlSettings.terms(from: text)
+        AppLog.log("Saving tags: \(labels.joined(separator: ", "))")
         onSave()
         knownTags.remember(labels)
         dismiss()

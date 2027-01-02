@@ -764,6 +764,7 @@ struct AllTagsView: View {
     }
 
     private func load() async {
+        AppLog.log("Loading All tags")
         let summaries = await SessionStore.list()
         sessions = summaries
         var byTag: [String: [GlobalTagSession]] = [:]
@@ -794,5 +795,6 @@ struct AllTagsView: View {
             self.selectedSessionID = nil
         }
         isLoading = false
+        AppLog.log("All tags loaded: \(groups.count) tags across \(summaries.count) sessions")
     }
 }

@@ -205,6 +205,7 @@ struct SessionTagsView: View {
     private func row(_ item: SessionTagCount) -> some View {
         HStack(spacing: 12) {
             Button {
+                AppLog.log("Opened session images for tag “\(item.tag)”")
                 onOpenTag?(item.tag)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -328,6 +329,7 @@ struct SessionTagsView: View {
         let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         renamingTag = nil
         guard !newName.isEmpty, newName != item.tag, !isWorking else { return }
+        AppLog.log("Renaming tag “\(item.tag)” to “\(newName)”")
         isWorking = true
         Task { @MainActor in
             _ = await database.renameTag(item.tag, to: newName)
@@ -340,6 +342,7 @@ struct SessionTagsView: View {
     private func delete(_ item: SessionTagCount) {
         tagToDelete = nil
         guard !isWorking else { return }
+        AppLog.log("Deleting tag “\(item.tag)” from the session")
         isWorking = true
         Task { @MainActor in
             _ = await database.deleteTag(item.tag)

@@ -145,6 +145,7 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        AppLog.log("Opening site group comparison")
                         showingCompare = true
                     } label: {
                         Image(systemName: "square.split.2x1")
@@ -180,6 +181,7 @@ struct SiteGroupsView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        AppLog.log("Checking the addresses of every listed site group")
                         showingAllBrokenLinks = true
                     } label: {
                         Image(systemName: "link")
@@ -526,6 +528,7 @@ struct SiteGroupsView: View {
                     .truncationMode(.middle)
             }
             Button {
+                AppLog.log("Added site group “\(group.name)” (\(group.sites.count) addresses) to a new crawl")
                 onAdd(group)
                 dismiss()
             } label: {
@@ -574,6 +577,7 @@ struct SiteGroupsView: View {
         }
         .contextMenu {
             Button {
+                AppLog.log("Added site group “\(group.name)” (\(group.sites.count) addresses) to a new crawl")
                 onAdd(group)
                 dismiss()
             } label: {
@@ -590,6 +594,7 @@ struct SiteGroupsView: View {
                 Label("Save for later", systemImage: "clock")
             }
             Button {
+                AppLog.log("Checking image links of site group “\(group.name)”")
                 brokenLinksGroup = group
             } label: {
                 Label("Check image links", systemImage: "link")

@@ -12,6 +12,10 @@ struct Image_CrawlerApp: App {
     @StateObject private var lockStore = AppLockStore()
     @StateObject private var appearanceStore = AppearanceStore()
 
+    init() {
+        AppLog.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             AppLockGate {

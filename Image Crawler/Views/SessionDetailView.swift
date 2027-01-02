@@ -2919,6 +2919,7 @@ struct SessionDetailView: View {
     }
 
     private func load() async {
+        AppLog.log("Opening session “\(summary.name)”")
         do {
             let session = try await SessionStore.openExisting(id: summary.id)
             openSession = session

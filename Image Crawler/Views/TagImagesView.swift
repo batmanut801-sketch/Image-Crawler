@@ -1090,6 +1090,7 @@ struct TagImagesView: View {
 
     @MainActor
     private func load() async {
+        AppLog.log("Opening tag gallery for “\(tag)”")
         let summaries = await SessionStore.list()
         var found: [TagSessionImages] = []
         for summary in summaries {
@@ -1114,5 +1115,7 @@ struct TagImagesView: View {
             selection.removeAll()
         }
         isLoading = false
+        let imageCount = found.reduce(0) { $0 + $1.images.count }
+        AppLog.log("Tag gallery for “\(tag)” loaded: \(found.count) sessions, \(imageCount) images")
     }
 }
