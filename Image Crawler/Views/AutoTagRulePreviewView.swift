@@ -28,6 +28,7 @@ struct AutoTagRulePreviewView: View {
     @State private var searchText = ""
     @State private var copiedNotice: String?
     @State private var sharePayload: SharePayload?
+    @State private var slideshowRequest: SlideshowRequest?
 
     private var query: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -94,6 +95,15 @@ struct AutoTagRulePreviewView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    startSlideshow()
+                } label: {
+                    Image(systemName: "play.rectangle")
+                }
+                .disabled(filteredGroups.isEmpty)
+                .accessibilityLabel("Play slideshow")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     copySummary()
                 } label: {
                     Image(systemName: "doc.on.doc")
@@ -137,6 +147,9 @@ struct AutoTagRulePreviewView: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityView(items: payload.urls)
+        }
+        .fullScreenCover(item: $slideshowRequest) { request in
+            SlideshowView(title: request.title, items: request.items)
         }
         .task {
             await tagColors.loadIfNeeded()
@@ -335,6 +348,17 @@ struct AutoTagRulePreviewView: View {
         } catch {
             sharePayload = nil
         }
+    }
+
+    private func startSlideshow() {
+        var items: [SlideshowItem] = []
+        for group in filteredGroups {
+            for record in group.images {
+                items.append(SlideshowItem(sessionID: group.summary.id, imageID: record.id))
+            }
+        }
+        guard !items.isEmpty else { return }
+        slideshowRequest = SlideshowRequest(title: AutoTagMatcher.summary(for: rule), items: items)
     }
 
     private func exportCSV() {
