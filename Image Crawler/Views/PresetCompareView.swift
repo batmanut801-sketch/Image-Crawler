@@ -307,6 +307,26 @@ struct PresetCompareView: View {
         }
     }
 
+    private func exportSectionCSV(_ addresses: [String], sectionTitle: String, preset: CrawlPreset) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        var lines: [[String]] = [["Section", "Preset", "Address"]]
+        for address in addresses {
+            lines.append([sectionTitle, preset.name, address])
+        }
+        let csv = lines.map { line in line.map(csvField).joined(separator: ",") }.joined(separator: "\n") + "\n"
+        let fileName = "preset-comparison-" + sectionTitle.lowercased().replacingOccurrences(of: " ", with: "-") + ".csv"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try csv.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
     private func csvField(_ value: String) -> String {
         if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
             return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
@@ -563,6 +583,14 @@ struct PresetCompareView: View {
                 saveSectionAsPreset(addresses, sectionTitle: title, preset: preset)
             } label: {
                 Label("Save as preset", systemImage: "bookmark")
+                    .font(.footnote.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            Button {
+                exportSectionCSV(addresses, sectionTitle: title, preset: preset)
+            } label: {
+                Label("Export CSV", systemImage: "tablecells")
                     .font(.footnote.weight(.medium))
             }
             .buttonStyle(.bordered)
