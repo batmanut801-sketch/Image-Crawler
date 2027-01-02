@@ -46,10 +46,15 @@ struct PresetsView: View {
                 return (preset.addresses ?? []).contains { $0.lowercased().contains(query) }
             }
         }
-        guard sort == .name else { return matched }
-        return matched.sorted { lhs, rhs in
-            lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        let ordered: [CrawlPreset]
+        if sort == .name {
+            ordered = matched.sorted { lhs, rhs in
+                lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+        } else {
+            ordered = matched
         }
+        return ordered.filter { presetStore.isPinned($0.id) } + ordered.filter { !presetStore.isPinned($0.id) }
     }
 
     var body: some View {
@@ -66,7 +71,11 @@ struct PresetsView: View {
                     } else {
                         List {
                             ForEach(filteredPresets) { preset in
-                                PresetRow(preset: preset, isDefault: presetStore.defaultPresetID == preset.id)
+                                PresetRow(
+                                    preset: preset,
+                                    isDefault: presetStore.defaultPresetID == preset.id,
+                                    isPinned: presetStore.isPinned(preset.id)
+                                )
                                     .contextMenu {
                                         Button {
                                             sharePreset(preset)
@@ -94,6 +103,14 @@ struct PresetsView: View {
                                             copyAddresses(of: preset)
                                         } label: {
                                             Label("Copy addresses", systemImage: "doc.on.doc")
+                                        }
+                                        Button {
+                                            presetStore.setPinned(preset.id, pinned: !presetStore.isPinned(preset.id))
+                                        } label: {
+                                            Label(
+                                                presetStore.isPinned(preset.id) ? "Unpin" : "Pin",
+                                                systemImage: presetStore.isPinned(preset.id) ? "pin.slash" : "pin"
+                                            )
                                         }
                                         if presetStore.defaultPresetID == preset.id {
                                             Button {
@@ -455,12 +472,19 @@ struct PresetsView: View {
 struct PresetRow: View {
     let preset: CrawlPreset
     var isDefault: Bool = false
+    var isPinned: Bool = false
 
     @Environment(\.appAccentColor) private var accent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
+                if isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Pinned")
+                }
                 Text(preset.name)
                     .font(.headline)
                     .lineLimit(1)

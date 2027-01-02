@@ -31,9 +31,11 @@ final class PresetStore: ObservableObject {
 
     @Published private(set) var presets: [CrawlPreset] = []
     @Published private(set) var defaultPresetID: UUID?
+    @Published private(set) var pinnedIDs: Set<UUID> = []
 
     private static let storageKey = "imagecrawler.presets.v1"
     private static let defaultKey = "imagecrawler.defaultPreset.v1"
+    private static let pinnedKey = "imagecrawler.presets.pinned.v1"
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: PresetStore.storageKey),
@@ -45,6 +47,28 @@ final class PresetStore: ObservableObject {
            presets.contains(where: { $0.id == id }) {
             defaultPresetID = id
         }
+        let knownIDs = Set(presets.map { $0.id })
+        let savedPinned = UserDefaults.standard.stringArray(forKey: PresetStore.pinnedKey) ?? []
+        pinnedIDs = Set(savedPinned.compactMap { UUID(uuidString: $0) }.filter { knownIDs.contains($0) })
+    }
+
+    func isPinned(_ id: UUID) -> Bool {
+        pinnedIDs.contains(id)
+    }
+
+    /// Pins or unpins a preset, so pinned presets sit above the rest.
+    func setPinned(_ id: UUID, pinned: Bool) {
+        guard presets.contains(where: { $0.id == id }) else { return }
+        if pinned {
+            guard pinnedIDs.insert(id).inserted else { return }
+        } else {
+            guard pinnedIDs.remove(id) != nil else { return }
+        }
+        persistPinned()
+    }
+
+    private func persistPinned() {
+        UserDefaults.standard.set(pinnedIDs.map { $0.uuidString }.sorted(), forKey: PresetStore.pinnedKey)
     }
 
     func add(name: String, settings: CrawlSettings, addresses: [String] = []) {
@@ -74,6 +98,11 @@ final class PresetStore: ObservableObject {
         presets.removeAll { ids.contains($0.id) }
         if let defaultPresetID, ids.contains(defaultPresetID) {
             setDefault(nil)
+        }
+        let pinnedBefore = pinnedIDs
+        pinnedIDs.subtract(ids)
+        if pinnedIDs != pinnedBefore {
+            persistPinned()
         }
         persist()
     }
