@@ -101,8 +101,8 @@ struct SiteGroupCompareView: View {
                         } else if onlyFirst.isEmpty && onlySecond.isEmpty {
                             sameAddressesCard
                         } else {
-                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"))
-                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"))
+                            sectionCard(title: "Only in A", addresses: shownOnlyFirst, emptyText: sectionEmptyText("Nothing only in A"), showsCopy: true)
+                            sectionCard(title: "Only in B", addresses: shownOnlySecond, emptyText: sectionEmptyText("Nothing only in B"), showsCopy: true)
                             sectionCard(title: "In both", addresses: shownBoth, emptyText: sectionEmptyText("Nothing in both"))
                         }
                     }
@@ -398,7 +398,26 @@ struct SiteGroupCompareView: View {
         browserTarget = BrowserTarget(url: url)
     }
 
-    private func sectionCard(title: String, addresses: [String], emptyText: String) -> some View {
+    private func copyAddresses(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        UIPasteboard.general.string = addresses.joined(separator: "\n")
+        showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
+    }
+
+    private func showNotice(_ message: String) {
+        copiedNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            if copiedNotice == message {
+                copiedNotice = nil
+            }
+        }
+    }
+
+    private func sectionCard(title: String, addresses: [String], emptyText: String, showsCopy: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title)
@@ -423,6 +442,16 @@ struct SiteGroupCompareView: View {
                     }
                     addressRow(address)
                 }
+            }
+            if showsCopy {
+                Button {
+                    copyAddresses(addresses, sectionTitle: title)
+                } label: {
+                    Label("Copy addresses", systemImage: "doc.on.doc")
+                        .font(.footnote.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .padding(14)
