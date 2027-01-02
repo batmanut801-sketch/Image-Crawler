@@ -251,7 +251,7 @@ struct FavouritesView: View {
                         .disabled(displayedGroups.isEmpty)
                         .accessibilityLabel("Play slideshow")
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
                         Button {
                             shownTagText = ""
                             showingShownTagPrompt = true
@@ -260,8 +260,6 @@ struct FavouritesView: View {
                         }
                         .disabled(displayedGroups.isEmpty)
                         .accessibilityLabel("Tag shown images")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
                                 showingTrimSheet = true
@@ -272,8 +270,6 @@ struct FavouritesView: View {
                             Image(systemName: "ellipsis.circle")
                         }
                         .accessibilityLabel("More actions")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
                         if isSavingToAlbum {
                             ProgressView()
                         } else {
