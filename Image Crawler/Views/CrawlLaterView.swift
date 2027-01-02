@@ -83,6 +83,20 @@ struct CrawlLaterView: View {
         }
     }
 
+    private var isListNarrowed: Bool {
+        pinnedOnly || activeHost != nil || !query.isEmpty
+    }
+
+    private var crawlAllAddresses: [String] {
+        isListNarrowed ? filteredAddresses : store.addresses
+    }
+
+    private var crawlAllTitle: String {
+        guard isListNarrowed else { return "Crawl all" }
+        let count = crawlAllAddresses.count
+        return count == 1 ? "Crawl 1 shown address" : "Crawl \(count) shown addresses"
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
@@ -92,13 +106,16 @@ struct CrawlLaterView: View {
                     .padding(.vertical, 8)
                 if !store.addresses.isEmpty {
                     Button {
-                        target = CrawlTarget(address: store.addresses.joined(separator: "\n"))
+                        let targets = crawlAllAddresses
+                        guard !targets.isEmpty else { return }
+                        target = CrawlTarget(address: targets.joined(separator: "\n"))
                     } label: {
-                        Label("Crawl all", systemImage: "play.fill")
+                        Label(crawlAllTitle, systemImage: "play.fill")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(crawlAllAddresses.isEmpty)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
                 }
