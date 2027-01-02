@@ -698,6 +698,143 @@ struct SessionsView: View {
         return ordered.filter { $0.pinned } + ordered.filter { !$0.pinned }
     }
 
+    @ViewBuilder
+    private func sessionLinkRow(_ session: SessionSummary) -> some View {
+        NavigationLink(value: session) {
+            SessionRow(summary: session)
+        }
+        .contextMenu {
+            sessionContextMenu(session)
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button {
+                Task { await togglePinned(session) }
+            } label: {
+                Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+            }
+            .tint(accent)
+        }
+    }
+
+    @ViewBuilder
+    private func sessionContextMenu(_ session: SessionSummary) -> some View {
+        sessionCrawlActions(session)
+        sessionOutputActions(session)
+        sessionStateActions(session)
+        sessionPinLockActions(session)
+    }
+
+    @ViewBuilder
+    private func sessionCrawlActions(_ session: SessionSummary) -> some View {
+        Button {
+            Task { await continueSession(session) }
+        } label: {
+            Label("Continue", systemImage: "arrow.clockwise")
+        }
+        if canRecrawl(session) {
+            Button {
+                recrawlRequest = RecrawlRequest(sessionID: session.id, sessionName: session.name)
+            } label: {
+                Label("Re-crawl for new images", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+        if session.pageCount > 0 {
+            Button {
+                pagesSession = session
+            } label: {
+                Label("Pages", systemImage: "doc.text")
+            }
+        }
+        Button {
+            overviewSession = session
+        } label: {
+            Label("Overview", systemImage: "chart.bar")
+        }
+    }
+
+    @ViewBuilder
+    private func sessionOutputActions(_ session: SessionSummary) -> some View {
+        Button {
+            copyOverviewSummary(for: session)
+        } label: {
+            Label("Copy summary", systemImage: "doc.on.doc")
+        }
+        Button {
+            shareOverviewSummary(for: session)
+        } label: {
+            Label("Share summary", systemImage: "square.and.arrow.up")
+        }
+        Button {
+            copySessionLinks(for: session)
+        } label: {
+            Label("Copy links", systemImage: "link")
+        }
+        Button {
+            duplicatesSession = session
+        } label: {
+            Label("Duplicates", systemImage: "square.on.square")
+        }
+    }
+
+    @ViewBuilder
+    private func sessionStateActions(_ session: SessionSummary) -> some View {
+        if session.deletedCount > 0 {
+            Button {
+                restoreTarget = session
+            } label: {
+                Label("Restore deleted", systemImage: "arrow.uturn.backward")
+            }
+            Button(role: .destructive) {
+                clearTarget = session
+            } label: {
+                Label("Clear deleted", systemImage: "trash.slash")
+            }
+        }
+        Button {
+            renameTarget = session
+            renameText = session.name
+            showingRename = true
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+        Button {
+            duplicateSession(session)
+        } label: {
+            Label("Duplicate", systemImage: "plus.square.on.square")
+        }
+        Button {
+            copyName(session.name)
+        } label: {
+            Label("Copy name", systemImage: "doc.on.doc")
+        }
+    }
+
+    @ViewBuilder
+    private func sessionPinLockActions(_ session: SessionSummary) -> some View {
+        Button {
+            Task { await togglePinned(session) }
+        } label: {
+            Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+        }
+        Button {
+            Task { await toggleLocked(session) }
+        } label: {
+            Label(session.locked ? "Unlock session" : "Lock session", systemImage: session.locked ? "lock.open" : "lock")
+        }
+        if sessions.count > 1 {
+            Button {
+                compareBase = session
+            } label: {
+                Label("Compare with…", systemImage: "rectangle.split.2x1")
+            }
+            Button {
+                imageCompareBase = session
+            } label: {
+                Label("Compare images with…", systemImage: "square.split.2x1")
+            }
+        }
+    }
+
     var body: some View {
         List {
             if !sessions.isEmpty && !startHostCounts.isEmpty {
@@ -761,114 +898,7 @@ struct SessionsView: View {
                         }
                         .buttonStyle(.plain)
                     } else {
-                        NavigationLink(value: session) {
-                            SessionRow(summary: session)
-                        }
-                        .contextMenu {
-                            Button {
-                                Task { await continueSession(session) }
-                            } label: {
-                                Label("Continue", systemImage: "arrow.clockwise")
-                            }
-                            if canRecrawl(session) {
-                                Button {
-                                    recrawlRequest = RecrawlRequest(sessionID: session.id, sessionName: session.name)
-                                } label: {
-                                    Label("Re-crawl for new images", systemImage: "arrow.triangle.2.circlepath")
-                                }
-                            }
-                            if session.pageCount > 0 {
-                                Button {
-                                    pagesSession = session
-                                } label: {
-                                    Label("Pages", systemImage: "doc.text")
-                                }
-                            }
-                            Button {
-                                overviewSession = session
-                            } label: {
-                                Label("Overview", systemImage: "chart.bar")
-                            }
-                            Button {
-                                copyOverviewSummary(for: session)
-                            } label: {
-                                Label("Copy summary", systemImage: "doc.on.doc")
-                            }
-                            Button {
-                                shareOverviewSummary(for: session)
-                            } label: {
-                                Label("Share summary", systemImage: "square.and.arrow.up")
-                            }
-                            Button {
-                                copySessionLinks(for: session)
-                            } label: {
-                                Label("Copy links", systemImage: "link")
-                            }
-                            Button {
-                                duplicatesSession = session
-                            } label: {
-                                Label("Duplicates", systemImage: "square.on.square")
-                            }
-                            if session.deletedCount > 0 {
-                                Button {
-                                    restoreTarget = session
-                                } label: {
-                                    Label("Restore deleted", systemImage: "arrow.uturn.backward")
-                                }
-                                Button(role: .destructive) {
-                                    clearTarget = session
-                                } label: {
-                                    Label("Clear deleted", systemImage: "trash.slash")
-                                }
-                            }
-                            Button {
-                                renameTarget = session
-                                renameText = session.name
-                                showingRename = true
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
-                            }
-                            Button {
-                                duplicateSession(session)
-                            } label: {
-                                Label("Duplicate", systemImage: "plus.square.on.square")
-                            }
-                            Button {
-                                copyName(session.name)
-                            } label: {
-                                Label("Copy name", systemImage: "doc.on.doc")
-                            }
-                            Button {
-                                Task { await togglePinned(session) }
-                            } label: {
-                                Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
-                            }
-                            Button {
-                                Task { await toggleLocked(session) }
-                            } label: {
-                                Label(session.locked ? "Unlock session" : "Lock session", systemImage: session.locked ? "lock.open" : "lock")
-                            }
-                            if sessions.count > 1 {
-                                Button {
-                                    compareBase = session
-                                } label: {
-                                    Label("Compare with…", systemImage: "rectangle.split.2x1")
-                                }
-                                Button {
-                                    imageCompareBase = session
-                                } label: {
-                                    Label("Compare images with…", systemImage: "square.split.2x1")
-                                }
-                            }
-                        }
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            Button {
-                                Task { await togglePinned(session) }
-                            } label: {
-                                Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
-                            }
-                            .tint(accent)
-                        }
+                        sessionLinkRow(session)
                     }
                 }
                 .onDelete(perform: isEditingList ? nil : deleteSessions)
