@@ -467,6 +467,22 @@ struct SiteGroupCompareView: View {
         showNotice(addresses.count == 1 ? "Copied 1 address" : "Copied \(addresses.count) addresses")
     }
 
+    private func shareSection(_ addresses: [String], sectionTitle: String) {
+        guard !addresses.isEmpty else {
+            showNotice("\(sectionTitle) holds no addresses")
+            return
+        }
+        let text = addresses.joined(separator: "\n") + "\n"
+        let fileName = sectionTitle.lowercased().replacingOccurrences(of: " ", with: "-") + ".txt"
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        do {
+            try text.write(to: fileURL, atomically: true, encoding: .utf8)
+            sharePayload = SharePayload(urls: [fileURL])
+        } catch {
+            sharePayload = nil
+        }
+    }
+
     private func showNotice(_ message: String) {
         copiedNotice = message
         Task { @MainActor in
@@ -504,6 +520,14 @@ struct SiteGroupCompareView: View {
             copyAddresses(addresses, sectionTitle: title)
         } label: {
             Label("Copy addresses", systemImage: "doc.on.doc")
+                .font(.footnote.weight(.medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        Button {
+            shareSection(addresses, sectionTitle: title)
+        } label: {
+            Label("Share", systemImage: "square.and.arrow.up")
                 .font(.footnote.weight(.medium))
         }
         .buttonStyle(.bordered)
