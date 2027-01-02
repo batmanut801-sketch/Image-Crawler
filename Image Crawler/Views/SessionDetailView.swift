@@ -538,6 +538,7 @@ struct SessionDetailView: View {
             GalleryThumbnailStore.save(newValue)
         }
         .onAppear {
+            AppLog.log("Session screen appeared: “\(summary.name)”")
             let stored = GalleryFilterStore.shared.filter(for: filterKey)
             if stored != galleryFilter {
                 galleryFilter = stored
@@ -1582,6 +1583,9 @@ struct SessionDetailView: View {
                         pinchColumnWidth = nil
                     }
             )
+        }
+        .onAppear {
+            AppLog.log("Gallery shown: \(displayedRecords.count) images, \(displayedPages.count) pages")
         }
     }
 
@@ -2922,18 +2926,24 @@ struct SessionDetailView: View {
         AppLog.log("Opening session “\(summary.name)”")
         do {
             let session = try await SessionStore.openExisting(id: summary.id)
+            AppLog.log("Session database opened for “\(summary.name)”")
             openSession = session
             database = session.database
             currentName = session.name
             records = await session.database.records()
+            AppLog.log("Session images read: \(records.count)")
             pages = await session.database.pages()
+            AppLog.log("Session pages read: \(pages.count)")
             formatsByImage = await session.database.imageFormats()
             tagsByImage = await session.database.allImageTags()
             availableTags = await session.database.allTags()
+            AppLog.log("Session tags read: \(availableTags.count)")
             sessionNote = (await session.database.meta("note")) ?? ""
             isLocked = session.locked
+            AppLog.log("Session loaded: \(records.count) images, \(pages.count) pages, locked \(isLocked)")
         } catch {
             loadError = error.localizedDescription
+            AppLog.log("Session failed to open: \(error.localizedDescription)")
         }
         isLoading = false
         if isLocked {
